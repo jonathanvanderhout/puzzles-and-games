@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>⚡ Pipe Puzzle</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: #111;
+    color: #eee;
+    font-family: 'SF Mono', Monaco, Consolas, 'Courier New', monospace;
+    padding: 12px;
+  }
+  .wrap { max-width: 720px; margin: 0 auto; transition: max-width 0.15s; }
+  .wrap.editor-open { max-width: 1280px; }
+  .main { display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; }
+  .puzzle-col { flex: 0 0 auto; }
+  .header {
+    display: flex; align-items: center; justify-content: space-between;
+    flex-wrap: wrap; gap: 6px; margin-bottom: 8px;
+  }
+  h1 { margin: 0; font-size: 16px; color: #f5a623; letter-spacing: 1px; }
+  .controls { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+  select {
+    background: #222; color: #eee; border: 1px solid #444;
+    padding: 4px 6px; border-radius: 4px; font-size: 12px; font-family: inherit;
+  }
+  button {
+    background: #222; color: #ccc; border: 1px solid #444;
+    padding: 4px 10px; border-radius: 4px; cursor: pointer; font-size: 12px;
+    font-family: inherit;
+  }
+  button.active { background: #f5a623; color: #000; border-color: #f5a623; }
+  button:disabled { opacity: 0.6; cursor: default; }
+  .stats { display: flex; gap: 10px; margin-bottom: 8px; font-size: 12px; color: #888; }
+  .stats b { color: #f5a623; }
+  .stats b.solved { color: #4f2; }
+  #solvedMsg { color: #4f2; font-weight: bold; }
+  #grid {
+    display: inline-grid; gap: 1px; background: #1a1a1a;
+    border: 1px solid #333; border-radius: 4px; padding: 1px; margin-bottom: 8px;
+  }
+  #grid svg { cursor: pointer; display: block; }
+  #grid rect.bg { /* per-tile fill set inline */ }
+  .editor {
+    background: #0d0d0d; border: 1px solid #333; border-radius: 6px; overflow: hidden;
+    flex: 1 1 360px; min-width: 320px;
+  }
+  .editor.hidden { display: none; }
+  .editor-toolbar {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 6px 10px; background: #1a1a1a; border-bottom: 1px solid #333;
+  }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #f5a623; }
+  .toolbar-left { display: flex; gap: 4px; align-items: center; }
+  .toolbar-left .fname { font-size: 11px; color: #888; }
+  .toolbar-left .hint { font-size: 10px; color: #555; margin-left: 8px; }
+  .toolbar-right { display: flex; gap: 4px; }
+  .toolbar-right button { font-size: 11px; padding: 2px 8px; }
+  #runBtn { font-size: 11px; padding: 2px 10px; }
+  #code {
+    width: 100%; min-height: 200px; max-height: 320px; padding: 10px 12px;
+    background: #0d0d0d; color: #d4d4d4; border: none; outline: none; resize: vertical;
+    font-family: inherit; font-size: 12px; line-height: 1.5; tab-size: 2;
+  }
+  #output {
+    border-top: 1px solid #333; padding: 8px 12px; max-height: 180px;
+    overflow-y: auto; background: #080808;
+  }
+  #output.hidden { display: none; }
+  #output .label { font-size: 10px; color: #555; margin-bottom: 4px; }
+  #output .line {
+    font-size: 11px; line-height: 1.5; white-space: pre-wrap; word-break: break-all; color: #aaa;
+  }
+  #output .line.error { color: #e55; }
+  #output .line.warn { color: #ea3; }
+  #output .line.result { color: #4f2; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="header">
+    <h1>⚡ PIPE PUZZLE</h1>
+    <div class="controls">
+      <select id="sizeSelect"></select>
+      <button id="newBtn">New</button>
+      <button id="editorToggle">▶ Editor</button>
+    </div>
+  </div>
+
+  <div class="stats">
+    <span>Lit: <b id="litStat">0/0</b></span>
+    <span>Moves: <b id="movesStat">0</b></span>
+    <span id="solvedMsg" style="display:none">SOLVED! 🎉</span>
+  </div>
+
+  <div class="main">
+    <div class="puzzle-col">
+      <div id="grid"></div>
+    </div>
+
+    <div class="editor hidden" id="editor">
+    <div class="editor-toolbar">
+      <div class="toolbar-left">
+        <div class="dot"></div>
+        <span class="fname">solver.js</span>
+        <span class="hint">Ctrl/⌘+Enter to run</span>
+      </div>
+      <div class="toolbar-right">
+        <button id="resetBtn">Reset</button>
+        <button id="clearBtn">Clear</button>
+        <button id="runBtn" class="active">▶ Run</button>
+      </div>
+    </div>
+    <textarea id="code" spellcheck="false"></textarea>
+    <div id="output" class="hidden">
+      <div class="label">OUTPUT</div>
+    </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const SVGNS = "http://www.w3.org/2000/svg";
+
+const D = ["N","E","S","W"];
+const DR = {N:-1,E:0,S:1,W:0};
+const DC = {N:0,E:1,S:0,W:-1};
+const OP = {N:"S",E:"W",S:"N",W:"E"};
+const rotD = d => D[(D.indexOf(d)+1)%4];
+const rotSet = s => new Set([...s].map(rotD));
+
+function gen(rows, cols, extraPct = 0.15) {
+  const cr = rows>>1, cc = cols>>1;
+  const cn = Array.from({length:rows},()=>Array.from({length:cols},()=>new Set()));
+  const vis = new Set([`${cr},${cc}`]);
+  const walls = [];
+  const aw = (r,c) => {
+    for(const d of D){const nr=r+DR[d],nc=c+DC[d];
+      if(nr>=0&&nr<rows&&nc>=0&&nc<cols&&!vis.has(`${nr},${nc}`))walls.push([r,c,d,nr,nc]);}
+  };
+  aw(cr,cc);
+  while(walls.length){
+    const i=Math.floor(Math.random()*walls.length);
+    const[r1,c1,d,r2,c2]=walls.splice(i,1)[0];
+    if(vis.has(`${r2},${c2}`))continue;
+    vis.add(`${r2},${c2}`);cn[r1][c1].add(d);cn[r2][c2].add(OP[d]);aw(r2,c2);
+  }
+  const extras = Math.floor(rows*cols*extraPct);
+  for(let e=0;e<extras;e++){
+    const r=Math.floor(Math.random()*rows),c=Math.floor(Math.random()*cols);
+    const d=D[Math.floor(Math.random()*4)];
+    const nr=r+DR[d],nc=c+DC[d];
+    if(nr>=0&&nr<rows&&nc>=0&&nc<cols&&!cn[r][c].has(d)){cn[r][c].add(d);cn[nr][nc].add(OP[d]);}
+  }
+  const tiles=cn.map(row=>row.map(cs=>{let c=new Set(cs);const n=1+Math.floor(Math.random()*3);
+    for(let i=0;i<n;i++)c=rotSet(c);return c;}));
+  return{tiles,rows,cols,cr,cc};
+}
+
+function litMap(tiles,rows,cols,cr,cc){
+  const lit=Array.from({length:rows},()=>Array(cols).fill(false));
+  lit[cr][cc]=true;const q=[[cr,cc]];let i=0;
+  while(i<q.length){const[r,c]=q[i++];
+    for(const d of tiles[r][c]){const nr=r+DR[d],nc=c+DC[d];
+      if(nr>=0&&nr<rows&&nc>=0&&nc<cols&&!lit[nr][nc]&&tiles[nr][nc].has(OP[d])){lit[nr][nc]=true;q.push([nr,nc]);}}}
+  return lit;
+}
+
+// ---- SVG tile rendering ----
+function el(tag, attrs) {
+  const e = document.createElementNS(SVGNS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  return e;
+}
+
+function buildTile(conns, lit, isCenter, sz) {
+  const m = sz/2, cl = lit ? "#f5a623" : "#555", sw = Math.max(sz*0.18,3);
+  const ep = {N:[m,0],E:[sz,m],S:[m,sz],W:[0,m]};
+  const svg = el("svg",{width:sz,height:sz});
+  svg.appendChild(el("rect",{width:sz,height:sz,
+    fill:lit?"rgba(245,166,35,0.07)":"rgba(40,40,40,0.5)",rx:2}));
+  for(const d of conns){
+    svg.appendChild(el("line",{x1:m,y1:m,x2:ep[d][0],y2:ep[d][1],
+      stroke:cl,"stroke-width":sw,"stroke-linecap":"round"}));
+  }
+  if(conns.length>0){
+    svg.appendChild(el("circle",{cx:m,cy:m,r:Math.max(sz*0.14,2.5),fill:cl}));
+  }
+  if(isCenter){
+    svg.appendChild(el("rect",{x:m-sz*.16,y:m-sz*.16,width:sz*.32,height:sz*.32,
+      fill:"#111",stroke:cl,"stroke-width":1.5,rx:2}));
+    svg.appendChild(el("line",{x1:m-sz*.1,y1:m-sz*.1,x2:m+sz*.1,y2:m+sz*.1,stroke:cl,"stroke-width":1.5}));
+    svg.appendChild(el("line",{x1:m-sz*.1,y1:m+sz*.1,x2:m+sz*.1,y2:m-sz*.1,stroke:cl,"stroke-width":1.5}));
+  }
+  return svg;
+}
+
+const SIZES=[{l:"8×8",v:8},{l:"10×10",v:10},{l:"12×12",v:12},{l:"15×15",v:15},{l:"20×20",v:20},{l:"25×25",v:25},{l:"30×30",v:30},{l:"50×50",v:50},{l:"75×75",v:75},{l:"100×100",v:100}];
+
+const STARTER = `// puzzleAPI is available globally
+const state = puzzleAPI.getState();
+const {rows, cols, center, tiles} = state;
+console.log(\`Grid: \${rows}×\${cols}, Center: [\${center.row},\${center.col}]\`);
+
+const litCount = tiles.flat().filter(t => t.lit).length;
+console.log(\`Currently lit: \${litCount}/\${rows * cols}\`);
+
+// Helpers
+const ROTATE = {N:"E", E:"S", S:"W", W:"N"};
+const OPPOSITE = {N:"S", S:"N", E:"W", W:"E"};
+const DR = {N:-1, E:0, S:1, W:0};
+const DC = {N:0, E:1, S:0, W:-1};
+
+function rotateConns(conns, times) {
+  let c = [...conns];
+  for (let i = 0; i < times % 4; i++)
+    c = c.map(d => ROTATE[d]);
+  return c;
+}
+
+// Example: inspect a tile
+const t = puzzleAPI.getTile(0, 0);
+console.log("Tile [0,0]:", t.connections, "lit:", t.lit);
+
+// To rotate: puzzleAPI.rotate(row, col, times)
+// To animate:
+//   for (const [r,c,t] of moves) {
+//     puzzleAPI.rotate(r, c, t);
+//     await sleep(30);
+//   }
+
+// TODO: build your solver here!
+// Hint: edge & corner tiles are the most
+// constrained — start there.
+`;
+
+const AsyncFn = Object.getPrototypeOf(async function(){}).constructor;
+
+// ---- App state ----
+let puzzle = null;
+let size = 12;
+let moves = 0;
+let editorOpen = false;
+let outputLines = [];
+
+// ---- DOM refs ----
+const $ = id => document.getElementById(id);
+const gridEl = $("grid");
+const sizeSelect = $("sizeSelect");
+const litStat = $("litStat");
+const movesStat = $("movesStat");
+const solvedMsg = $("solvedMsg");
+const editorEl = $("editor");
+const editorToggle = $("editorToggle");
+const codeEl = $("code");
+const outputEl = $("output");
+
+function initPuzzle(s){
+  size = s;
+  puzzle = gen(s, s);
+  moves = 0;
+  render();
+}
+
+function rotate(r, c, times=1){
+  const p = puzzle;
+  if(!p || r<0 || r>=p.rows || c<0 || c>=p.cols) return null;
+  let cn = p.tiles[r][c];
+  for(let i=0;i<((times%4+4)%4);i++) cn = rotSet(cn);
+  p.tiles[r][c] = cn;
+  moves++;
+  render();
+  return [...cn];
+}
+
+function render(){
+  const p = puzzle;
+  if(!p) return;
+  const lit = litMap(p.tiles,p.rows,p.cols,p.cr,p.cc);
+  const total = p.rows*p.cols;
+  const litCount = lit.flat().filter(Boolean).length;
+  const solved = litCount === total;
+
+  const maxPuzzleH = 620;
+  const vw = window.innerWidth - 32;
+  // editor sits to the right, so the puzzle is width-limited instead of shrunk
+  const maxW = editorOpen ? Math.min(680, Math.max(280, vw - 380)) : Math.min(680, vw);
+  const tSz = Math.floor(Math.min(maxW/p.cols, maxPuzzleH/p.rows));
+
+  // grid
+  gridEl.style.gridTemplateColumns = `repeat(${p.cols},${tSz}px)`;
+  gridEl.replaceChildren();
+  for(let r=0;r<p.rows;r++){
+    for(let c=0;c<p.cols;c++){
+      const isCenter = r===p.cr && c===p.cc;
+      const svg = buildTile([...p.tiles[r][c]], lit[r][c], isCenter, tSz);
+      svg.addEventListener("click", () => rotate(r,c));
+      gridEl.appendChild(svg);
+    }
+  }
+
+  // stats
+  litStat.textContent = `${litCount}/${total}`;
+  litStat.classList.toggle("solved", solved);
+  movesStat.textContent = moves;
+  solvedMsg.style.display = solved ? "" : "none";
+}
+
+function renderOutput(){
+  outputEl.classList.toggle("hidden", outputLines.length === 0);
+  outputEl.replaceChildren();
+  const label = document.createElement("div");
+  label.className = "label";
+  label.textContent = "OUTPUT";
+  outputEl.appendChild(label);
+  for(const l of outputLines){
+    const div = document.createElement("div");
+    div.className = "line" + (l.type !== "log" ? " " + l.type : "");
+    div.textContent = l.text;
+    outputEl.appendChild(div);
+  }
+}
+
+// ---- puzzleAPI ----
+window.puzzleAPI = {
+  getSize: () => puzzle ? {rows:puzzle.rows, cols:puzzle.cols} : null,
+  getCenter: () => puzzle ? {row:puzzle.cr, col:puzzle.cc} : null,
+  getTile: (r,c) => {
+    const p = puzzle; if(!p) return null;
+    const lit = litMap(p.tiles,p.rows,p.cols,p.cr,p.cc);
+    return {row:r, col:c, connections:[...p.tiles[r][c]], lit:lit[r][c], isCenter:r===p.cr&&c===p.cc};
+  },
+  getState: () => {
+    const p = puzzle; if(!p) return null;
+    const lit = litMap(p.tiles,p.rows,p.cols,p.cr,p.cc);
+    return {rows:p.rows, cols:p.cols, center:{row:p.cr,col:p.cc},
+      tiles:p.tiles.map((row,r)=>row.map((t,c)=>({row:r,col:c,connections:[...t],lit:lit[r][c]})))};
+  },
+  rotate: (r,c,times=1) => rotate(r,c,times),
+  isSolved: () => {
+    const p = puzzle; if(!p) return false;
+    return litMap(p.tiles,p.rows,p.cols,p.cr,p.cc).every(r=>r.every(v=>v));
+  },
+  getMoves: () => moves,
+  newPuzzle: (s) => initPuzzle(s || size),
+  applyMoves: (mvs) => { for(const [r,c,t] of mvs) rotate(r,c,t); },
+};
+
+// ---- code runner ----
+let running = false;
+async function runCode(){
+  if(running) return;
+  running = true;
+  const runBtn = $("runBtn");
+  runBtn.disabled = true;
+  runBtn.textContent = "Running…";
+
+  const logs = [];
+  const mkLog = type => (...args) => {
+    const s = args.map(a => typeof a==="object" ? JSON.stringify(a,null,2) : String(a)).join(" ");
+    logs.push({type, text:s});
+    outputLines = [...logs];
+    renderOutput();
+  };
+  const fakeConsole = {log:mkLog("log"), error:mkLog("error"), warn:mkLog("warn"), info:mkLog("log")};
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  try {
+    const fn = new AsyncFn("console","sleep", codeEl.value);
+    const result = await fn(fakeConsole, sleep);
+    if(result !== undefined) logs.push({type:"result", text:"→ "+JSON.stringify(result,null,2)});
+  } catch(e) {
+    logs.push({type:"error", text:e.message});
+  }
+  outputLines = [...logs];
+  renderOutput();
+  running = false;
+  runBtn.disabled = false;
+  runBtn.textContent = "▶ Run";
+}
+
+// ---- wire up UI ----
+for(const s of SIZES){
+  const opt = document.createElement("option");
+  opt.value = s.v;
+  opt.textContent = s.l;
+  sizeSelect.appendChild(opt);
+}
+sizeSelect.value = size;
+sizeSelect.addEventListener("change", e => initPuzzle(+e.target.value));
+
+$("newBtn").addEventListener("click", () => initPuzzle(size));
+
+editorToggle.addEventListener("click", () => {
+  editorOpen = !editorOpen;
+  editorEl.classList.toggle("hidden", !editorOpen);
+  document.querySelector(".wrap").classList.toggle("editor-open", editorOpen);
+  editorToggle.classList.toggle("active", editorOpen);
+  editorToggle.textContent = editorOpen ? "▼ Editor" : "▶ Editor";
+  render();
+});
+
+$("resetBtn").addEventListener("click", () => { codeEl.value = STARTER; });
+$("clearBtn").addEventListener("click", () => { outputLines = []; renderOutput(); });
+$("runBtn").addEventListener("click", runCode);
+
+codeEl.addEventListener("keydown", e => {
+  if(e.key === "Tab"){
+    e.preventDefault();
+    const ta = e.target, s = ta.selectionStart, end = ta.selectionEnd;
+    ta.value = ta.value.substring(0,s) + "  " + ta.value.substring(end);
+    ta.selectionStart = ta.selectionEnd = s + 2;
+  }
+  if((e.metaKey||e.ctrlKey) && e.key === "Enter"){ e.preventDefault(); runCode(); }
+});
+
+codeEl.value = STARTER;
+window.addEventListener("resize", render);
+
+initPuzzle(size);
+</script>
+</body>
+</html>
