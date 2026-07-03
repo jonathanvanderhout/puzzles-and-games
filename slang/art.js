@@ -309,6 +309,51 @@ function axTongueLimp(ctx, mouth, r, flip){
 //   fade   0..1 — falling/harvested apples fade out
 //   angle  rad — tumble while falling
 // ====================================================================
+// drawWoodPeg — a sawn-off branch stub seen end-on: sturdy, permanent.
+function drawWoodPeg(ctx, x, y, r, o={}){
+  ctx.save();
+  ctx.translate(x, y);
+  if(o.fade !== undefined) ctx.globalAlpha = Math.max(0, Math.min(1, o.fade));
+  ctx.rotate(o.angle || 0);
+  const g = ctx.createRadialGradient(-r*0.3,-r*0.3, r*0.2, 0,0, r);
+  g.addColorStop(0,'#a5805f'); g.addColorStop(.7,'#7a5a3e'); g.addColorStop(1,'#4a3226');
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.arc(0,0,r,0,TAU); ctx.fill();
+  ctx.strokeStyle = '#3a291d'; ctx.lineWidth = Math.max(1.5, r*0.18); ctx.stroke();
+  // growth rings + a knot
+  ctx.strokeStyle = 'rgba(58,41,29,.55)'; ctx.lineWidth = 1;
+  for(const f of [0.62, 0.35]){ ctx.beginPath(); ctx.arc(0,0,r*f,0,TAU); ctx.stroke(); }
+  ctx.fillStyle = 'rgba(58,41,29,.7)';
+  ctx.beginPath(); ctx.arc(r*0.12,-r*0.06, r*0.09, 0, TAU); ctx.fill();
+  ctx.restore();
+}
+
+// drawWindApple — an airy, translucent-blue apple full of wind. Collecting
+// one grants puff charges.
+function drawWindApple(ctx, x, y, r, o={}){
+  ctx.save();
+  ctx.translate(x, y);
+  if(o.fade !== undefined) ctx.globalAlpha = Math.max(0, Math.min(1, o.fade));
+  ctx.rotate(o.angle || 0);
+  // stem + pale leaf
+  ctx.strokeStyle = '#4e7d8a'; ctx.lineWidth = Math.max(1.5, r*0.2); ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(0,-r*0.7); ctx.quadraticCurveTo(r*0.15,-r*1.2, r*0.35,-r*1.45); ctx.stroke();
+  ctx.fillStyle = '#8fd4e8';
+  ctx.beginPath(); ctx.ellipse(r*0.62,-r*1.22, r*0.5, r*0.26, -0.5, 0, TAU); ctx.fill();
+  // fruit — sky-blue and glassy
+  const g = ctx.createRadialGradient(-r*0.35,-r*0.35, r*0.15, 0,0, r*1.15);
+  g.addColorStop(0,'#eaf9ff'); g.addColorStop(.45,'#8fd0f2'); g.addColorStop(1,'#4c8fc4');
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.arc(0,0,r,0,TAU); ctx.fill();
+  // swirl of trapped wind
+  ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.lineWidth = Math.max(1.2, r*0.13);
+  ctx.beginPath(); ctx.arc(-r*0.05, r*0.05, r*0.45, -0.7, 2.4); ctx.stroke();
+  ctx.beginPath(); ctx.arc(r*0.18, -r*0.05, r*0.2, 0.6, 3.6); ctx.stroke();
+  ctx.fillStyle = 'rgba(255,255,255,.6)';
+  ctx.beginPath(); ctx.ellipse(-r*0.4,-r*0.45, r*0.22, r*0.34, -0.6, 0, TAU); ctx.fill();
+  ctx.restore();
+}
+
 function drawAppleSprite(ctx, x, y, r, o={}){
   ctx.save();
   ctx.translate(x, y);

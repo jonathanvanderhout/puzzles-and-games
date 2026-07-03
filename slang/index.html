@@ -66,6 +66,8 @@
     <div id="grp-physics"></div>
     <h2>Sling feel</h2>
     <div id="grp-sling"></div>
+    <h2>Wind puff</h2>
+    <div id="grp-wind"></div>
     <h2>Grab &amp; assist</h2>
     <div id="grp-assist"></div>
     <div class="buttons">
@@ -112,6 +114,11 @@ const PARAMS = {
     {k:'ropeK',       label:'Tongue stiffness',v:40,  min:5,   max:200, step:1},
     {k:'ropeDamp',    label:'Tongue damping', v:1.6,  min:0,   max:5,   step:0.05},
     {k:'grabRadius',  label:'Grab radius',    v:1.0,  min:0.3, max:2,   step:0.05},
+  ],
+  wind: [
+    {k:'puffForce', label:'Puff strength',  v:7.3, min:0,   max:10,  step:0.1},
+    {k:'puffDead',  label:'Puff dead zone', v:1.5, min:0.5, max:4,   step:0.05},
+    {k:'puffPer',   label:'Puffs per apple',v:10,  min:1,   max:30,  step:1},
   ],
   assist: [
     {k:'attachPad',   label:'Apple catch pad',v:0.4,  min:0,   max:1.5, step:0.01},
@@ -285,11 +292,12 @@ const CAM_LINE = 0.58;                         // character rests this far down 
 const SPIKE_H = 0.6;                           // thorns on the ground are the only thing that kills
 let bestH = parseInt(localStorage.getItem('slingBestH')) || 0;
 let apples = 0;
+let puffs = 0;                                 // wind-puff charges (from wind apples)
 
 let world, head, headCollider, wallColliders = [];
 let state, aim = null, aimPrev = null, cooldown = 0, stallFrames = 0;
 let auto = false, autoWait = -1, autoPlan = null;   // auto-climb AI
-let trail = [], particles = [];
+let trail = [], particles = [], winds = [];
 let ticks = 0;
 
 function makeWorld(){
@@ -364,7 +372,12 @@ function genPegsUpTo(yLimit){
     const sparse = Math.min(h/60, 1);           // 0 → 1 difficulty ramp
     const n = Math.random() < 0.8 - sparse*0.6 ? 2 : 1;
     for(let i=0;i<n;i++){
-      const p = {x:1.5+Math.random()*(mx()-3), y:genY+(Math.random()-0.5), lit:false};
+      // most pegs are apples (one shot, then they fall); some are wood
+      // stubs that stay put forever, and a few are wind apples that
+      // recharge the tap-puff
+      const roll = Math.random();
+      const p = {x:1.5+Math.random()*(mx()-3), y:genY+(Math.random()-0.5), lit:false,
+                 type: roll<0.15 ? 'wood' : roll<0.24 ? 'wind' : 'apple'};
       pegs.push(p);
       branches.push(Tree.makeBranch(p, TRUNKS));
     }
@@ -388,11 +401,12 @@ function reset(){
     const L = testing ? testLevel : ALL()[level];
     lvlW = L.w || mx(); lvlH = L.h || my();
     TRUNKS = L.trunks || [lvlW/2];
-    pegs = L.pegs.map(p=>({...p, lit:false}));
+    pegs = L.pegs.map(p=>({...p, lit:false, base:{x:p.x, y:p.y}}));
     exit = L.exit;
     blocks = L.blocks || [];
     polys = L.polys || [];
-    branches = pegs.map(p=>Tree.makeBranch(p, TRUNKS));
+    // patrolling pegs float free — a tree branch can't follow them
+    branches = pegs.filter(p=>!p.patrol).map(p=>Tree.makeBranch(p, TRUNKS));
     // open framed on the start apple, clamped inside the level
     camX = camTargetX = Math.min(Math.max(pegs[0].x - mx()/2, 0), Math.max(lvlW - mx(), 0));
     camY = camTarget  = Math.min(Math.max(pegs[0].y + P.hang - my()*0.5, 0), Math.max(lvlH - my(), 0));
@@ -402,7 +416,8 @@ function reset(){
   attach(pegs[0], true);
   cooldown = 0; stallFrames = 0; aim = null; aimPrev = null;
   autoPlan = null; autoWait = -1;
-  trail = []; particles = [];
+  trail = []; particles = []; winds = [];
+  puffs = 0;
   pendingAdvance = false;
   updateHud();
   document.getElementById('msg').style.display = 'none';
@@ -459,6 +474,9 @@ const sfx = {
   attach(){ tone(500, 330, 0.10, 'sine'); },
   light(){ tone(660, 990, 0.22, 'sine', 0.15); },
   ground(){ tone(240, 170, 0.12, 'sine', 0.08); },
+  slip(){ tone(430, 180, 0.14, 'triangle', 0.1); },
+  puff(){ tone(90, 260, 0.22, 'sawtooth', 0.04); },
+  dud(){ tone(140, 80, 0.08, 'square', 0.03); },
   win(){ [523,659,784,1047].forEach((f,i)=>setTimeout(()=>tone(f, f, 0.28, 'sine', 0.15), i*110)); },
 };
 document.getElementById('mute').onclick = (e)=>{
@@ -473,36 +491,85 @@ function pointer(e){
   const r = cv.getBoundingClientRect();
   return {x: (e.clientX-r.left)*(W/r.width)/S + camX, y: (e.clientY-r.top)*(H/r.height)/S + camY};
 }
-function nearSurface(){
-  // forgiving proximity check: a bouncing ball spends half its time a hair
-  // off the ground, so require "close to" rather than strict contact
-  const t = head.translation(), pad = 0.45;
-  let gap = Math.min(t.x, lvlW-t.x, lvlH-t.y);
-  if(gameMode!=='endless') gap = Math.min(gap, t.y);   // ceiling only in levels
+// nearest point on any solid surface — the tongue anchors HERE, not to the
+// air below the axolotl. If the closest surface is a moving body (kinematic
+// or dynamic polygon), the owner comes back so the anchor can ride along.
+function surfaceAnchor(t){
+  let best = null;
+  const consider = (x, y, d, pb)=>{ if(!best || d < best.dist) best = {x, y, dist:d, pb: pb||null}; };
+  consider(0, t.y, Math.abs(t.x));                       // left wall
+  consider(lvlW, t.y, Math.abs(lvlW-t.x));               // right wall
+  consider(t.x, lvlH, Math.abs(lvlH-t.y));               // floor
+  if(gameMode!=='endless') consider(t.x, 0, Math.abs(t.y));  // ceiling only in levels
   for(const b of blocks){
-    const qx = Math.max(Math.abs(t.x-b.x)-b.hw, 0);
-    const qy = Math.max(Math.abs(t.y-b.y)-b.hh, 0);
-    gap = Math.min(gap, Math.hypot(qx,qy));
+    let cx = Math.min(Math.max(t.x, b.x-b.hw), b.x+b.hw);
+    let cy = Math.min(Math.max(t.y, b.y-b.hh), b.y+b.hh);
+    if(cx===t.x && cy===t.y){                            // inside → nearest face
+      if(b.hw-Math.abs(t.x-b.x) < b.hh-Math.abs(t.y-b.y)) cx = b.x + Math.sign(t.x-b.x || 1)*b.hw;
+      else                                                cy = b.y + Math.sign(t.y-b.y || 1)*b.hh;
+    }
+    consider(cx, cy, Math.hypot(t.x-cx, t.y-cy));
   }
   for(const pb of polyBodies){
     const wv = polyWorldVerts(pb);
-    for(let i=0;i<wv.length;i++)
-      gap = Math.min(gap, distToSeg(t.x, t.y, wv[i], wv[(i+1)%wv.length]));
+    for(let i=0;i<wv.length;i++){
+      const a = wv[i], b = wv[(i+1)%wv.length];
+      const dx=b.x-a.x, dy=b.y-a.y, l2=dx*dx+dy*dy;
+      const u = l2 ? Math.min(Math.max(((t.x-a.x)*dx+(t.y-a.y)*dy)/l2, 0), 1) : 0;
+      const px=a.x+u*dx, py=a.y+u*dy;
+      consider(px, py, Math.hypot(t.x-px, t.y-py), pb);
+    }
   }
-  return gap - P.headRadius < pad;
+  return best;
+}
+function nearSurface(){
+  // forgiving proximity check: a bouncing ball spends half its time a hair
+  // off the ground, so require "close to" rather than strict contact
+  const t = head.translation();
+  return surfaceAnchor(t).dist - P.headRadius < 0.45;
+}
+// anchors stuck onto a moving body carry local coords; refresh world pos
+function followAnchor(){
+  const pg = state.peg;
+  if(!pg || !pg.follow) return;
+  const b = pg.follow.pb.body, tt = b.translation(), rot = b.rotation();
+  const cr = Math.cos(rot), sr = Math.sin(rot);
+  pg.x = tt.x + cr*pg.follow.lx - sr*pg.follow.ly;
+  pg.y = tt.y + sr*pg.follow.lx + cr*pg.follow.ly;
 }
 function down(e){
   if(designing) return;
   const p = pointer(e), t = head.translation();
-  if(Math.hypot(p.x-t.x, p.y-t.y) >= P.grabRadius) return;
+  const dist = Math.hypot(p.x-t.x, p.y-t.y);
+  if(dist >= P.grabRadius){
+    // tap clearly away from the player: a puff of wind blows it toward the tap
+    // (later this will cost air apples; free while we tune the feel)
+    if(dist > P.puffDead &&
+       (state.mode==='flying' || state.mode==='grounded' || state.mode==='resting')){
+      puff(t, p, dist);
+      e.preventDefault();
+    }
+    return;
+  }
   if(state.mode === 'resting'){
     head.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
     state = {mode:'aiming', peg: state.peg, restLen:P.hang};
   } else if(state.mode === 'grounded' || (state.mode === 'flying' && nearSurface())){
     // grab it whenever it's touching a surface — no need to wait for it to
-    // stop; the anchor is the contact point on the ground below it
+    // stop; the anchor is the nearest point ON the surface (a wall counts,
+    // not just the ground), so the tongue never sticks to thin air
     head.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
-    state = {mode:'aiming', peg:{x:t.x, y:t.y + P.headRadius}, restLen:P.headRadius};
+    const a = surfaceAnchor(t);
+    const peg = {x:a.x, y:a.y};
+    if(a.pb && a.pb.def.body !== 'static'){
+      // moving surface: remember the spot in body-local coords so the
+      // anchor rides along with it
+      const tt = a.pb.body.translation(), rot = a.pb.body.rotation();
+      const cr = Math.cos(rot), sr = Math.sin(rot);
+      const dx = a.x-tt.x, dy = a.y-tt.y;
+      peg.follow = {pb:a.pb, lx: cr*dx + sr*dy, ly: -sr*dx + cr*dy};
+    }
+    state = {mode:'aiming', peg, restLen: Math.min(Math.max(a.dist, P.headRadius), P.hang)};
   } else return;
   aim = p;
   aimPrev = {x:t.x, y:t.y};   // sweep origin: where the drag started
@@ -537,8 +604,9 @@ function release(){
   head.setLinvel({x:(dx/d)*tension*P.launch, y:(dy/d)*tension*P.launch}, true);
   head.setLinearDamping(P.airDrag);
   head.setAngularDamping(P.rollResist);
-  if(gameMode==='endless' && pegs.includes(peg)){
-    // harvested apples break off and tumble away — no coming back
+  if(pegs.includes(peg) && peg.type !== 'wood'){
+    // harvested apples break off and tumble away — no coming back;
+    // wood pegs are part of the tree and stay forever
     peg.dead = true; peg.vy = -1; peg.fade = 1;
   }
   // fromPhase tracks the pass back through the origin apple: the axolotl
@@ -679,6 +747,32 @@ function clampAim(){
   }
   return {x, y};
 }
+function puff(t, p, dist){
+  if(puffs <= 0){ sfx.dud(); return; }          // out of wind — collect a wind apple
+  puffs--;
+  const nx = (p.x-t.x)/dist, ny = (p.y-t.y)/dist;
+  // impulse scaled by mass so the slider reads as delta-v in m/s
+  head.applyImpulse({x:nx*P.puffForce*head.mass(), y:ny*P.puffForce*head.mass()}, true);
+  // a nudged "grounded" ball is airborne again — let the normal flying
+  // logic (peg catching, settle-to-grounded) take over
+  if(state.mode==='grounded'){
+    state = {mode:'flying', from:null, fromPhase:2, age:60};
+    stallFrames = 0;
+  }
+  // wind streaks: spawned upwind of the player, streaming past it
+  for(let i=0;i<14;i++){
+    const off = (Math.random()-0.5)*1.8;              // spread across the gust
+    const back = 0.4 + Math.random()*1.3;             // start behind the player
+    const sp = 4 + Math.random()*3.5;
+    winds.push({
+      x: t.x - nx*back - ny*off,
+      y: t.y - ny*back + nx*off,
+      vx: nx*sp, vy: ny*sp,
+      life: 0.55 + Math.random()*0.35,
+    });
+  }
+  sfx.puff();
+}
 function burst(x, y, color, n=18){
   for(let i=0;i<n;i++){
     const a = Math.random()*Math.PI*2, sp = 1+Math.random()*3.5;
@@ -694,7 +788,12 @@ function attach(peg, quiet=false){
   if(!peg.lit){
     peg.lit = true;
     apples++; updateHud();
-    burst(peg.x, peg.y, '#ff8f74');
+    if(peg.type === 'wind'){
+      puffs += P.puffPer;                       // stock up on tap-puffs
+      burst(peg.x, peg.y, '#9fdcff');
+    } else {
+      burst(peg.x, peg.y, '#ff8f74');
+    }
     sfx.light();
   } else if(!quiet){
     sfx.attach();
@@ -749,6 +848,23 @@ function tick(){
     }
   }
 
+  // pegs on patrol duty: same smooth ping-pong as kinematic polygons
+  for(const p of pegs){
+    if(p.patrol && p.base && !p.dead){
+      const d = Math.hypot(p.patrol.dx||0, p.patrol.dy||0);
+      if(d > 0.01){
+        const speed = Math.max(p.patrol.speed||2, 0.01);
+        const period = 2*d/speed;
+        const ph = (ticks*DT % period)/period;
+        const k = ph<0.5 ? ph*2 : 2-ph*2;
+        const e = k*k*(3-2*k);
+        p.x = p.base.x + (p.patrol.dx||0)*e;
+        p.y = p.base.y + (p.patrol.dy||0)*e;
+      }
+    }
+  }
+  followAnchor();   // anchors stuck onto moving bodies ride along
+
   if(state.mode==='aiming'){
     const c = clampAim();
     head.setNextKinematicTranslation(c);
@@ -759,7 +875,14 @@ function tick(){
     // length, so a hard catch stretches it and gets sprung back
     const t = head.translation(), peg = state.peg;
     const dx = t.x-peg.x, dy = t.y-peg.y, d = Math.hypot(dx,dy);
-    if(d > P.hang){
+    if(d > P.hang + P.maxStretch){
+      // a moving anchor (or body shoving the player) stretched the tongue
+      // to its absolute limit — the pad slips off cleanly, no yank
+      head.setLinearDamping(P.airDrag);
+      state = {mode:'flying', from:null, fromPhase:2, age:60};
+      cooldown = 0; stallFrames = 0;
+      sfx.slip();
+    } else if(d > P.hang){
       const nx = dx/d, ny = dy/d;
       const v = head.linvel();
       const vr = v.x*nx + v.y*ny;   // radial (stretch) speed
@@ -850,12 +973,14 @@ function tick(){
       const h = Math.max(0, Math.round(baseY - minY));
       if(h !== lastShownH){ lastShownH = h; document.getElementById('height').textContent = h; }
     }
-    for(const p of pegs){
-      if(p.dead){ p.vy += P.gravity*DT; p.y += p.vy*DT; p.fade -= 0.008; }
-    }
     // unused apples stay forever — you might catch one on the way down;
     // only harvested ones get removed once they've faded out
     pegs = pegs.filter(p => !p.dead || p.fade > 0 || p===state.peg || p===state.from);
+  }
+  // harvested apples tumble away in every mode (levels keep the peg object
+  // around for the score, it just stops drawing once faded out)
+  for(const p of pegs){
+    if(p.dead && p.fade > 0){ p.vy += P.gravity*DT; p.y += p.vy*DT; p.fade -= 0.008; }
   }
   // big levels: the camera follows in both axes, clamped to the level bounds.
   // Frozen while aiming so the world doesn't slide under the player's finger.
@@ -874,6 +999,8 @@ function tick(){
     p.x += p.vx*DT; p.y += p.vy*DT; p.vy += 4*DT; p.life -= 0.022;
   }
   particles = particles.filter(p=>p.life>0);
+  for(const w of winds){ w.x += w.vx*DT; w.y += w.vy*DT; w.life -= 0.028; }
+  winds = winds.filter(w=>w.life>0);
 }
 
 let last = performance.now(), acc = 0;
@@ -1026,16 +1153,29 @@ function draw(now){
 
   // apples (the pegs)
   for(const p of pegs){
+    const sprite = p.type==='wind' ? drawWindApple : drawAppleSprite;
     if(p.dead){
-      drawAppleSprite(ctx, p.x*S, p.y*S, 10, {fade:p.fade, angle:(1-p.fade)*3});
+      if(p.fade > 0) sprite(ctx, p.x*S, p.y*S, 10, {fade:p.fade, angle:(1-p.fade)*3});
       continue;
     }
-    drawAppleSprite(ctx, p.x*S, p.y*S, 10);
+    if(p.type === 'wood') drawWoodPeg(ctx, p.x*S, p.y*S, 9);
+    else sprite(ctx, p.x*S, p.y*S, 10);
     if(p===state.peg && (state.mode==='resting' || state.mode==='aiming')){
       const pulse = 15 + Math.sin(ticks*0.06)*1.5;
       ctx.beginPath(); ctx.arc(p.x*S, p.y*S, pulse, 0, 7);
       ctx.strokeStyle='rgba(255,220,160,.3)'; ctx.lineWidth=1.5; ctx.stroke();
     }
+  }
+
+  // wind streaks — short trailing lines along the gust direction
+  ctx.lineCap = 'round';
+  for(const w of winds){
+    ctx.beginPath();
+    ctx.moveTo((w.x - w.vx*0.14)*S, (w.y - w.vy*0.14)*S);
+    ctx.lineTo(w.x*S, w.y*S);
+    ctx.strokeStyle = `rgba(220,240,255,${Math.min(w.life,1)*0.5})`;
+    ctx.lineWidth = 2;
+    ctx.stroke();
   }
 
   // particles
@@ -1113,6 +1253,24 @@ function draw(now){
   }
 
   ctx.restore();   // camera
+
+  // wind-puff charges — one pip per remaining tap (screen space, top-left)
+  {
+    ctx.font = '15px system-ui,sans-serif'; ctx.textAlign = 'left';
+    ctx.globalAlpha = puffs > 0 ? 1 : 0.35;
+    ctx.fillText('💨', 10, 26);
+    const shown = Math.min(puffs, 20);
+    for(let i=0;i<shown;i++){
+      ctx.fillStyle = 'rgba(160,215,255,.9)';
+      ctx.fillRect(34 + i*9, 14, 6, 12);
+    }
+    if(puffs > 20){
+      ctx.fillStyle = 'rgba(160,215,255,.9)';
+      ctx.font = '12px system-ui,sans-serif';
+      ctx.fillText(`+${puffs-20}`, 34 + 20*9 + 4, 25);
+    }
+    ctx.globalAlpha = 1;
+  }
 
   // big levels: when the vortex is off-screen, point the way (screen space)
   if(exit && state.mode!=='done'){
@@ -1218,7 +1376,11 @@ function finalizeLevel(lvl){
     w: lvl.w, h: lvl.h,
     trunks: trunksFor(lvl.w),
     custom: true,
-    pegs: lvl.pegs.map(p=>({x:p.x, y:p.y})),
+    pegs: lvl.pegs.map(p=>({
+      x:p.x, y:p.y,
+      type: (p.type==='wood' || p.type==='wind') ? p.type : undefined,
+      patrol: p.patrol && (p.patrol.dx || p.patrol.dy) ? {...p.patrol} : undefined,
+    })),
     exit: {...lvl.exit},
     polys: (lvl.polys||[]).map(pl=>({
       verts: pl.verts.map(v=>({x:v.x, y:v.y})),

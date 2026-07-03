@@ -104,7 +104,10 @@ function normalize(def){
   const w = def.w || 19.2, h = def.h || 24;
   const lvl = {
     name: def.name || 'My level', w, h,
-    pegs: (def.pegs && def.pegs.length ? def.pegs : [{x:3, y:h-4}]).map(p=>({x:p.x, y:p.y})),
+    pegs: (def.pegs && def.pegs.length ? def.pegs : [{x:3, y:h-4}]).map(p=>({
+      x:p.x, y:p.y, type: (p.type==='wood' || p.type==='wind') ? p.type : 'apple',
+      patrol: p.patrol ? {...p.patrol} : null,
+    })),
     exit: def.exit ? {x:def.exit.x, y:def.exit.y} : {x:w-3, y:5},
     polys: (def.polys||[]).map(pl=>({
       verts: pl.verts.map(v=>({x:v.x, y:v.y})),
@@ -155,9 +158,9 @@ const CSS = `
 #sdMats{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-top:4px}
 #sdMats button{margin:0;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.7);border-width:2px}
 #sdMats button.on{outline:2px solid #fff}
-#sdBody{display:flex;gap:5px;margin-top:4px}
-#sdBody button{margin:0;padding:6px 4px;font-size:11.5px}
-#sdBody button.on{background:#1d4230;border-color:#4fbf7f;color:#8ef0a0}
+#sdBody,#sdPegType,#sdPegBody{display:flex;gap:5px;margin-top:4px}
+#sdBody button,#sdPegType button,#sdPegBody button{margin:0;padding:6px 4px;font-size:11.5px}
+#sdBody button.on,#sdPegType button.on,#sdPegBody button.on{background:#1d4230;border-color:#4fbf7f;color:#8ef0a0}
 #sdCtx{position:fixed;display:none;z-index:120;min-width:170px;background:rgba(16,22,36,.98);
   border:1px solid #2a3a5c;border-radius:8px;padding:4px 0;font-size:12.5px}
 #sdCtx .it{padding:7px 14px;cursor:pointer}
@@ -195,6 +198,10 @@ function buildDOM(){
           <button id="sdAddPoly" class="half">▰ Polygon</button>
           <button id="sdAddApple" class="half">🍎 Apple</button>
         </div>
+        <div class="duo">
+          <button id="sdAddWood" class="half">🪵 Wood peg</button>
+          <button id="sdAddWind" class="half">💨 Wind apple</button>
+        </div>
       </div>
       <div class="sec">
         <label style="margin-top:0">Material (new + selected)</label>
@@ -210,10 +217,23 @@ function buildDOM(){
             <button data-body="dynamic">Dynamic</button>
             <button data-body="kinematic">Kinematic</button>
           </div>
-          <div id="sdPatrolWrap" style="display:none">
-            <label>Patrol speed (m/s) — drag the ◆ handle to set the path</label>
-            <input id="sdPatrolSpeed" type="number" min="0.2" max="12" step="0.1">
+        </div>
+        <div id="sdPegWrap" style="display:none">
+          <label>Peg type</label>
+          <div id="sdPegType">
+            <button data-ptype="apple">🍎 Apple</button>
+            <button data-ptype="wood">🪵 Wood</button>
+            <button data-ptype="wind">💨 Wind</button>
           </div>
+          <label>Motion</label>
+          <div id="sdPegBody">
+            <button data-pbody="static">Static</button>
+            <button data-pbody="kinematic">Kinematic</button>
+          </div>
+        </div>
+        <div id="sdPatrolWrap" style="display:none">
+          <label>Patrol speed (m/s) — drag the ◆ handle to set the path</label>
+          <input id="sdPatrolSpeed" type="number" min="0.2" max="12" step="0.1">
         </div>
       </div>
       <div class="sec">
@@ -275,13 +295,36 @@ function buildDOM(){
       updateProps();
     };
   });
+  // peg type + motion buttons
+  root.querySelectorAll('#sdPegType button').forEach(b=>{
+    b.onclick = ()=>{
+      const pegSel = st.sel.filter(s=>s.type==='peg');
+      if(!pegSel.length) return;
+      history.beginChange();
+      pegSel.forEach(s=>{ st.lvl.pegs[s.i].type = b.dataset.ptype; });
+      updateProps();
+    };
+  });
+  root.querySelectorAll('#sdPegBody button').forEach(b=>{
+    b.onclick = ()=>{
+      const pegSel = st.sel.filter(s=>s.type==='peg');
+      if(!pegSel.length) return;
+      history.beginChange();
+      pegSel.forEach(s=>{
+        const p = st.lvl.pegs[s.i];
+        if(b.dataset.pbody==='kinematic'){ if(!p.patrol) p.patrol = {dx:3, dy:0, speed:2}; }
+        else p.patrol = null;
+      });
+      updateProps();
+    };
+  });
   root.querySelector('#sdPatrolSpeed').onchange = (e)=>{
     const v = clampf(parseFloat(e.target.value)||2, 0.2, 12);
     e.target.value = v;
     history.beginChange();
-    st.sel.filter(s=>s.type==='poly').forEach(s=>{
-      const pl = st.lvl.polys[s.i];
-      if(pl.patrol) pl.patrol.speed = v;
+    st.sel.forEach(s=>{
+      const o = s.type==='poly' ? st.lvl.polys[s.i] : s.type==='peg' ? st.lvl.pegs[s.i] : null;
+      if(o && o.patrol) o.patrol.speed = v;
     });
   };
 
@@ -293,7 +336,9 @@ function buildDOM(){
 
   // actions
   root.querySelector('#sdAddPoly').onclick = ()=> addPolyAt(null);
-  root.querySelector('#sdAddApple').onclick = ()=> addAppleAt(null);
+  root.querySelector('#sdAddApple').onclick = ()=> addPegAt(null, 'apple');
+  root.querySelector('#sdAddWood').onclick = ()=> addPegAt(null, 'wood');
+  root.querySelector('#sdAddWind').onclick = ()=> addPegAt(null, 'wind');
   root.querySelector('#sdExit').onclick = ()=>{ hide(); opts.onExit && opts.onExit(); };
   root.querySelector('#sdTest').onclick = ()=>{
     saveDraft();
@@ -407,17 +452,27 @@ function selectedPoly(){
   if(st.sel.length!==1 || st.sel[0].type!=='poly') return null;
   return st.lvl.polys[st.sel[0].i] || null;
 }
+function selectedPeg(){
+  if(st.sel.length!==1 || st.sel[0].type!=='peg') return null;
+  return st.lvl.pegs[st.sel[0].i] || null;
+}
 function handleAt(p){
-  const pl = selectedPoly();
-  if(!pl) return null;
   const r = hitRadius();
-  if(pl.body==='kinematic' && pl.patrol){
-    const c = centroidOf(pl.verts);
-    if(Math.hypot(p.x-(c.x+pl.patrol.dx), p.y-(c.y+pl.patrol.dy)) < r*1.3)
-      return {type:'patrol'};
+  const pl = selectedPoly();
+  if(pl){
+    if(pl.body==='kinematic' && pl.patrol){
+      const c = centroidOf(pl.verts);
+      if(Math.hypot(p.x-(c.x+pl.patrol.dx), p.y-(c.y+pl.patrol.dy)) < r*1.3)
+        return {type:'patrol'};
+    }
+    for(let i=0;i<pl.verts.length;i++)
+      if(Math.hypot(p.x-pl.verts[i].x, p.y-pl.verts[i].y) < r) return {type:'vertex', i};
+    return null;
   }
-  for(let i=0;i<pl.verts.length;i++)
-    if(Math.hypot(p.x-pl.verts[i].x, p.y-pl.verts[i].y) < r) return {type:'vertex', i};
+  const pg = selectedPeg();
+  if(pg && pg.patrol &&
+     Math.hypot(p.x-(pg.x+pg.patrol.dx), p.y-(pg.y+pg.patrol.dy)) < r*1.3)
+    return {type:'pegPatrol'};
   return null;
 }
 function edgeAt(p){
@@ -443,10 +498,10 @@ function addPolyAt(pos){
   st.sel = [{type:'poly', i:st.lvl.polys.length-1}];
   updateProps();
 }
-function addAppleAt(pos){
+function addPegAt(pos, type){
   history.beginChange();
   const c = pos || {x:st.cam.x, y:st.cam.y};
-  st.lvl.pegs.push({x:snap(c.x), y:snap(c.y)});
+  st.lvl.pegs.push({x:snap(c.x), y:snap(c.y), type:type||'apple', patrol:null});
   st.sel = [{type:'peg', i:st.lvl.pegs.length-1}];
   updateProps();
 }
@@ -474,7 +529,7 @@ function duplicateSelected(){
   });
   pegSel.forEach(s=>{
     const p = st.lvl.pegs[s.i];
-    st.lvl.pegs.push({x:p.x+1, y:p.y+1});
+    st.lvl.pegs.push({x:p.x+1, y:p.y+1, type:p.type, patrol:p.patrol ? {...p.patrol} : null});
     newSel.push({type:'peg', i:st.lvl.pegs.length-1});
   });
   st.sel = newSel;
@@ -531,17 +586,29 @@ function updateProps(){
 
   const bodyWrap = root.querySelector('#sdBodyWrap');
   bodyWrap.style.display = polySel.length ? '' : 'none';
+  let patrolFirst = null;
   if(polySel.length){
     const first = st.lvl.polys[polySel[0].i];
     root.querySelectorAll('#sdBody button').forEach(b=>
       b.classList.toggle('on', polySel.every(s=> st.lvl.polys[s.i].body===b.dataset.body)));
-    const kin = first && first.body==='kinematic';
-    root.querySelector('#sdPatrolWrap').style.display = kin ? '' : 'none';
-    if(kin && first.patrol) root.querySelector('#sdPatrolSpeed').value = first.patrol.speed;
+    if(first && first.body==='kinematic' && first.patrol) patrolFirst = first.patrol;
     // reflect the first selected poly's material in the palette
     if(first) root.querySelectorAll('#sdMats button').forEach(b=>
       b.classList.toggle('on', b.dataset.mat === first.mat));
   }
+  const pegWrap = root.querySelector('#sdPegWrap');
+  pegWrap.style.display = pegSel.length ? '' : 'none';
+  if(pegSel.length){
+    const firstPeg = st.lvl.pegs[pegSel[0].i];
+    root.querySelectorAll('#sdPegType button').forEach(b=>
+      b.classList.toggle('on', pegSel.every(s=> (st.lvl.pegs[s.i].type||'apple')===b.dataset.ptype)));
+    root.querySelectorAll('#sdPegBody button').forEach(b=>
+      b.classList.toggle('on', pegSel.every(s=>
+        (st.lvl.pegs[s.i].patrol ? 'kinematic' : 'static')===b.dataset.pbody)));
+    if(!patrolFirst && firstPeg && firstPeg.patrol) patrolFirst = firstPeg.patrol;
+  }
+  root.querySelector('#sdPatrolWrap').style.display = patrolFirst ? '' : 'none';
+  if(patrolFirst) root.querySelector('#sdPatrolSpeed').value = patrolFirst.speed;
 }
 
 // ---------------- context menu ----------------
@@ -602,8 +669,20 @@ function contextAt(cx, cy, world){
         }});
     } else if(hit.type==='peg'){
       items.push({label:'Duplicate', action:duplicateSelected});
+      const setPegs = fn => ()=>{
+        history.beginChange();
+        st.sel.filter(s=>s.type==='peg').forEach(s=> fn(st.lvl.pegs[s.i]));
+        updateProps();
+      };
+      const cur = st.lvl.pegs[hit.i].type || 'apple';
+      if(cur!=='apple') items.push({label:'Make apple 🍎 (falls)', action:setPegs(p=>{ p.type='apple'; })});
+      if(cur!=='wood')  items.push({label:'Make wood peg 🪵 (stays)', action:setPegs(p=>{ p.type='wood'; })});
+      if(cur!=='wind')  items.push({label:'Make wind apple 💨 (puffs)', action:setPegs(p=>{ p.type='wind'; })});
+      items.push(pg.patrol
+        ? {label:'Make static', action:setPegs(p=>{ p.patrol=null; })}
+        : {label:'Make kinematic', action:setPegs(p=>{ if(!p.patrol) p.patrol={dx:3, dy:0, speed:2}; })});
       if(hit.i>0){
-        items.push({label:'Delete apple', action:deleteSelected});
+        items.push({label:'Delete peg', action:deleteSelected});
         items.push({label:'Make this the start', action:()=>makeStart(hit.i)});
       }
     }
@@ -611,7 +690,8 @@ function contextAt(cx, cy, world){
   if(!hit && !handle && !edge){
     items = [
       {label:'Add polygon here', action:()=>addPolyAt(world)},
-      {label:'Add apple here', action:()=>addAppleAt(world)},
+      {label:'Add apple here', action:()=>addPegAt(world, 'apple')},
+      {label:'Add wood peg here', action:()=>addPegAt(world, 'wood')},
       '---',
       {label:'Move exit here', action:()=>{
         history.beginChange();
@@ -677,6 +757,13 @@ function onMove(e){
   if(!active) return;
   const world = screenToWorld(e.clientX, e.clientY);
   if(st.mode === 'dragHandle'){
+    if(st.drag.handle.type==='pegPatrol'){
+      const pg = selectedPeg();
+      if(!pg || !pg.patrol){ st.mode='idle'; return; }
+      pg.patrol.dx = snap(world.x - pg.x);
+      pg.patrol.dy = snap(world.y - pg.y);
+      return;
+    }
     const pl = selectedPoly();
     if(!pl){ st.mode='idle'; return; }
     if(st.drag.handle.type==='vertex'){
@@ -868,9 +955,34 @@ function draw(now){
     }
   }
 
-  // apples
+  // pegs (apples + wood stubs)
+  const drawPegSprite = (x, y, p)=>{
+    if(p.type==='wood') drawWoodPeg(ctx, x, y, 0.18*sc);
+    else if(p.type==='wind') drawWindApple(ctx, x, y, 0.2*sc);
+    else drawAppleSprite(ctx, x, y, 0.2*sc);
+  };
   L.pegs.forEach((p,i)=>{
-    drawAppleSprite(ctx, p.x*sc, p.y*sc, 0.2*sc);
+    drawPegSprite(p.x*sc, p.y*sc, p);
+    if(p.patrol){
+      // patrol path + ghost at the far end + diamond handle
+      const tx = p.x+p.patrol.dx, ty = p.y+p.patrol.dy;
+      ctx.setLineDash([5,5]);
+      ctx.strokeStyle = 'rgba(255,215,120,.7)'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(p.x*sc, p.y*sc); ctx.lineTo(tx*sc, ty*sc); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 0.25;
+      drawPegSprite(tx*sc, ty*sc, p);
+      ctx.globalAlpha = 1;
+      ctx.save();
+      ctx.translate(tx*sc, ty*sc); ctx.rotate(Math.PI/4);
+      ctx.fillStyle = '#ffd778';
+      ctx.fillRect(-5,-5,10,10);
+      ctx.restore();
+      ctx.fillStyle = 'rgba(255,215,120,.9)';
+      ctx.font = `${Math.max(9, sc*0.22)}px ui-monospace,monospace`;
+      ctx.textAlign = 'center';
+      ctx.fillText('KIN', p.x*sc, (p.y+0.55)*sc);
+    }
     if(i===0){
       ctx.strokeStyle = 'rgba(142,240,160,.85)'; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.arc(p.x*sc, p.y*sc, 0.34*sc, 0, TAU); ctx.stroke();
