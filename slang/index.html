@@ -173,7 +173,11 @@ let pegs = [], branches = [];
 let camY = 0, camTarget = 0;                   // viewport top edge, meters
 let minY = 16, genY = 0, lastShownH = -1;
 let baseY = 16;                                // height-0 reference (start hang point)
-const START = {x:4.8, y:7};                    // high enough for a full pull-back above the thorns
+// start hang point sits exactly on the camera eye-line (my * CAM_LINE) so the
+// opening frame keeps the ground in view, and stays high enough that a full
+// pull-back (hang + maxStretch ≈ 3.3 m) clears the thorns
+const START = {x:4.8, y:8.5};
+const CAM_LINE = 0.58;                         // character rests this far down the screen
 const SPIKE_H = 0.6;                           // thorns on the ground are the only thing that kills
 let bestH = parseInt(localStorage.getItem('slingBestH')) || 0;
 let apples = 0;
@@ -642,8 +646,10 @@ function tick(){
       minY = Math.min(minY, t.y);
       // camera always follows upward; downward only during a real fall —
       // the axolotl must be loose AND moving down, so neither pulling down to
-      // aim nor the moment just after a launch drags the view down
-      const want = Math.min(t.y - my()*0.42, 0);
+      // aim nor the moment just after a launch drags the view down.
+      // CAM_LINE keeps the axolotl low in the frame so most of the screen
+      // shows the apples above — the ones the next jump is aimed at
+      const want = Math.min(t.y - my()*CAM_LINE, 0);
       const falling = (state.mode==='flying' || state.mode==='grounded') && head.linvel().y > 1;
       if(want < camTarget || falling) camTarget = want;
       genPegsUpTo(camTarget - 15);
