@@ -1,0 +1,533 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Axolotl — art iteration</title>
+<style>
+  html,body{margin:0;height:100%;background:#0b111c;display:flex;
+    align-items:center;justify-content:center;font-family:system-ui,sans-serif}
+  .wrap{position:relative}
+  canvas{background:#12203a;border-radius:14px;display:block;
+    box-shadow:0 14px 50px rgba(0,0,0,.55);max-width:96vw;height:auto}
+  label{position:absolute;top:10px;left:12px;color:#9fb3d1;font-size:13px;
+    user-select:none;display:flex;gap:6px;align-items:center;opacity:.85}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <canvas id="c"></canvas>
+  <label><input type="checkbox" id="tongueToggle" checked> tongue</label>
+</div>
+<script>
+'use strict';
+const W = 720, H = 520;
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const dpr = Math.min(window.devicePixelRatio || 1, 2);
+cv.width = W*dpr; cv.height = H*dpr;
+cv.style.width = W+'px'; cv.style.height = H+'px';
+ctx.scale(dpr, dpr);
+
+const TAU = Math.PI*2;
+const tongueToggle = document.getElementById('tongueToggle');
+
+// ---- axolotl placement (local units, facing right, origin ≈ body centre) ----
+const AX = 315, AY = 300, S = 1.5;
+
+// ---------------------------------------------------------------- scene state
+const bubbles = [], hearts = [], apples = [];
+let lastT = 0, bubbleTimer = 0, appleTimer = 2.0;
+let blinkTimer = 2.5, blink = 0;          // blink: 0 open .. 1 closed
+let gulp = 0;
+const tongue = { state:'idle', prog:0, target:null, tip:{x:0,y:0} };
+
+// ------------------------------------------------------------------- helpers
+function lerp(a,b,t){ return a + (b-a)*t; }
+function easeOut(t){ return 1-(1-t)*(1-t)*(1-t); }
+function mouthWorld(bob){ return { x: AX + 76*S, y: AY + bob + 8*S }; }
+
+// =================================================================== BACKDROP
+function drawWater(t){
+  const g = ctx.createLinearGradient(0,0,0,H);
+  g.addColorStop(0,'#1d3557'); g.addColorStop(.55,'#152743'); g.addColorStop(1,'#0d1a30');
+  ctx.fillStyle = g; ctx.fillRect(0,0,W,H);
+
+  // drifting light shafts
+  for(let i=0;i<3;i++){
+    ctx.save();
+    const sway = Math.sin(t*0.00012 + i*2.1)*0.06;
+    ctx.translate(150 + i*190, -40);
+    ctx.rotate(0.32 + sway);
+    const lg = ctx.createLinearGradient(0,0,0,H*1.2);
+    lg.addColorStop(0,'rgba(160,215,255,.10)'); lg.addColorStop(1,'rgba(160,215,255,0)');
+    ctx.fillStyle = lg;
+    ctx.fillRect(-38,0,76+i*22,H*1.2);
+    ctx.restore();
+  }
+}
+
+function drawFloor(t){
+  ctx.fillStyle = '#0c1526';
+  ctx.beginPath();
+  ctx.moveTo(0,H);
+  ctx.quadraticCurveTo(W*0.3, H-52, W*0.55, H-34);
+  ctx.quadraticCurveTo(W*0.8, H-20, W, H-40);
+  ctx.lineTo(W,H); ctx.closePath(); ctx.fill();
+  // pebbles
+  ctx.fillStyle = 'rgba(122,148,190,.16)';
+  const pebs = [[90,H-22,14,7],[150,H-14,10,5],[520,H-16,16,7],[605,H-24,9,5],[430,H-12,12,5]];
+  for(const [x,y,rx,ry] of pebs){
+    ctx.beginPath(); ctx.ellipse(x,y,rx,ry,0,0,TAU); ctx.fill();
+  }
+}
+
+function kelpStrand(x, h, phase, col, w, t){
+  const sway = Math.sin(t*0.0006 + phase)*20;
+  ctx.strokeStyle = col; ctx.lineCap = 'round';
+  ctx.lineWidth = w;
+  ctx.beginPath();
+  ctx.moveTo(x, H-8);
+  ctx.bezierCurveTo(x + sway*0.3, H-8-h*0.4, x + sway*0.8, H-8-h*0.75, x + sway, H-8-h);
+  ctx.stroke();
+}
+function drawKelp(t){
+  kelpStrand( 48, 150, 0.0, '#1e4a3e', 11, t);
+  kelpStrand( 66, 110, 1.7, '#2a5f4c', 8,  t);
+  kelpStrand( 34,  90, 3.1, '#183c33', 7,  t);
+  kelpStrand(690, 130, 0.9, '#1e4a3e', 10, t);
+  kelpStrand(668,  95, 2.4, '#2a5f4c', 7,  t);
+}
+
+// ------------------------------------------------------------ tree branch (top right)
+function drawBranch(t){
+  ctx.save();
+  ctx.strokeStyle = '#4a3226'; ctx.lineCap = 'round';
+  ctx.lineWidth = 13;
+  ctx.beginPath();
+  ctx.moveTo(W+8, 26);
+  ctx.quadraticCurveTo(640, 46, 548, 66);
+  ctx.stroke();
+  ctx.lineWidth = 7;
+  ctx.beginPath(); ctx.moveTo(636, 46); ctx.quadraticCurveTo(610, 78, 596, 96); ctx.stroke();
+  // leaf clumps
+  const clumps = [[560,52,34],[610,36,40],[598,92,26],[668,30,44],[540,74,22]];
+  for(const [x,y,r] of clumps){
+    const wob = Math.sin(t*0.0009 + x)*2;
+    ctx.fillStyle = 'rgba(46,110,72,.9)';
+    ctx.beginPath(); ctx.ellipse(x+wob, y, r, r*0.72, 0.2, 0, TAU); ctx.fill();
+    ctx.fillStyle = 'rgba(84,158,102,.55)';
+    ctx.beginPath(); ctx.ellipse(x+wob-r*0.25, y-r*0.28, r*0.55, r*0.4, 0.2, 0, TAU); ctx.fill();
+  }
+  // hanging apples (decor — the fallers spawn from here too)
+  drawApple(566, 96 + Math.sin(t*0.0012)*2, 10);
+  drawApple(648, 66 + Math.sin(t*0.0012+2)*2, 9);
+  ctx.restore();
+}
+
+function drawApple(x, y, r){
+  ctx.save();
+  ctx.translate(x,y);
+  // stem + leaf
+  ctx.strokeStyle = '#5b3d22'; ctx.lineWidth = 2.5; ctx.lineCap='round';
+  ctx.beginPath(); ctx.moveTo(0,-r*0.8); ctx.quadraticCurveTo(2,-r-5,4,-r-7); ctx.stroke();
+  ctx.fillStyle = '#4e9e57';
+  ctx.beginPath(); ctx.ellipse(7,-r-4,6,3,-0.5,0,TAU); ctx.fill();
+  // fruit
+  const g = ctx.createRadialGradient(-r*0.35,-r*0.35,r*0.15,0,0,r*1.15);
+  g.addColorStop(0,'#ff8f74'); g.addColorStop(.45,'#ee4b4b'); g.addColorStop(1,'#b3242f');
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.arc(0,0,r,0,TAU); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,.55)';
+  ctx.beginPath(); ctx.ellipse(-r*0.4,-r*0.45,r*0.22,r*0.34,-0.6,0,TAU); ctx.fill();
+  ctx.restore();
+}
+
+// ==================================================================== AXOLOTL
+// A single gradient fills every flesh shape, so overlapping parts merge seamlessly.
+function fleshGradient(){
+  const g = ctx.createRadialGradient(20,-46,10, 0,10,150);
+  g.addColorStop(0,'#ffe0ec');
+  g.addColorStop(.55,'#fbc0d8');
+  g.addColorStop(1,'#f2a2c4');
+  return g;
+}
+
+// -- one feathery gill frond. Local frame: base at origin, extends +x, curls -y.
+function frond(L, curl, t, phase, stalkCol, filCol, tipCol){
+  const N = 12, pts = [];
+  for(let i=0;i<=N;i++){
+    const u = i/N;
+    pts.push({
+      x: L*u,
+      y: -curl*u*u + Math.sin(t*0.0021 + phase + u*2.4)*5.5*u
+    });
+  }
+  // soft glow behind the frond
+  ctx.fillStyle = 'rgba(255,130,178,.10)';
+  ctx.beginPath();
+  ctx.ellipse(L*0.55, pts[Math.floor(N*0.55)].y, L*0.6, L*0.42, -curl/L*0.8, 0, TAU);
+  ctx.fill();
+  // filaments (feather barbs), angled toward the tip
+  ctx.lineCap = 'round';
+  for(let i=1;i<N;i++){
+    const u = i/N, p = pts[i];
+    const tx = pts[i+1].x-pts[i-1].x, ty = pts[i+1].y-pts[i-1].y;
+    const tl = Math.hypot(tx,ty), ux = tx/tl, uy = ty/tl;   // tangent
+    const nx = -uy, ny = ux;                                 // normal
+    const fl = L*0.36*(1-u*0.62);
+    for(const s of [-1,1]){
+      let dx = nx*s + ux*0.55, dy = ny*s + uy*0.55;
+      const dl = Math.hypot(dx,dy); dx/=dl; dy/=dl;
+      ctx.strokeStyle = filCol; ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y);
+      ctx.quadraticCurveTo(p.x+dx*fl*0.5+ux*3, p.y+dy*fl*0.5+uy*3, p.x+dx*fl, p.y+dy*fl);
+      ctx.stroke();
+      ctx.fillStyle = tipCol;
+      ctx.beginPath(); ctx.arc(p.x+dx*fl, p.y+dy*fl, 1.7, 0, TAU); ctx.fill();
+    }
+  }
+  // central stalk, tapered
+  for(let i=0;i<N;i++){
+    ctx.strokeStyle = stalkCol;
+    ctx.lineWidth = lerp(6.2, 1.6, i/N);
+    ctx.beginPath();
+    ctx.moveTo(pts[i].x, pts[i].y); ctx.lineTo(pts[i+1].x, pts[i+1].y);
+    ctx.stroke();
+  }
+  ctx.fillStyle = tipCol;
+  ctx.beginPath(); ctx.arc(pts[N].x, pts[N].y, 3, 0, TAU); ctx.fill();
+}
+
+function gillSet(t, far){
+  const cfg = far
+    ? { ax: 0, ay: -40, sc: 0.8,  stalk:'#c95f8c', fil:'#d9749f', tip:'#eea9c6',
+        fronds: [[-1.55, 46, 16], [-2.05, 54, 13], [-2.55, 46, 10]] }
+    : { ax: 20, ay: -32, sc: 1.0, stalk:'#e56f9e', fil:'#f78fb8', tip:'#ffc9de',
+        fronds: [[-1.82, 50, 18], [-2.32, 60, 14], [-2.80, 50, 10]] };
+  ctx.save();
+  ctx.translate(cfg.ax, cfg.ay);
+  ctx.scale(cfg.sc, cfg.sc);
+  // little gill bar the fronds sprout from
+  ctx.strokeStyle = cfg.stalk; ctx.lineWidth = 8; ctx.lineCap='round';
+  ctx.beginPath(); ctx.moveTo(2,-6); ctx.lineTo(-4,10); ctx.stroke();
+  cfg.fronds.forEach(([ang, L, curl], i)=>{
+    ctx.save();
+    ctx.rotate(ang + Math.sin(t*0.0017 + i*1.9 + (far?2:0))*0.075);
+    frond(L, curl, t, i*2.3 + (far?4:0), cfg.stalk, cfg.fil, cfg.tip);
+    ctx.restore();
+  });
+  ctx.restore();
+}
+
+function leg(x, y, far, front, t){
+  ctx.save();
+  ctx.translate(x,y);
+  const wob = Math.sin(t*0.0014 + x)*0.06;
+  ctx.rotate(wob + (front? 0.15 : -0.12));
+  const flesh = far ? '#d98cb0' : '#f6acc9';
+  const toe   = far ? '#c977a0' : '#ef98bd';
+  // stubby limb
+  ctx.strokeStyle = flesh; ctx.lineCap = 'round'; ctx.lineWidth = 15;
+  ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(3,22); ctx.stroke();
+  // splayed little digits (4 front / 5 back — comically underpowered)
+  const n = front ? 4 : 5;
+  ctx.strokeStyle = toe; ctx.lineWidth = 4.5;
+  for(let i=0;i<n;i++){
+    const a = lerp(-0.85, 0.85, n===1?0.5:i/(n-1)) + Math.PI/2;
+    ctx.beginPath();
+    ctx.moveTo(3,24);
+    ctx.lineTo(3+Math.cos(a)*9.5, 24+Math.sin(a)*9.5);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function tailShape(t){
+  // spine: from tail root, sweeping left with a lazy S-wave
+  const N = 16, spine = [];
+  for(let i=0;i<=N;i++){
+    const u = i/N;
+    spine.push({
+      x: -72 - 128*u,
+      y: 8 - 30*u*u + Math.sin(t*0.0013 + u*3.4)*11*u,
+      u
+    });
+  }
+  const outline = ws => {
+    ctx.beginPath();
+    for(let i=0;i<=N;i++){ const p=spine[i], w=ws(p.u); ctx[i?'lineTo':'moveTo'](p.x, p.y-w); }
+    for(let i=N;i>=0;i--){ const p=spine[i], w=ws(p.u); ctx.lineTo(p.x, p.y+w); }
+    ctx.closePath();
+  };
+  // translucent fin ridge (top + bottom), like an eel's
+  ctx.fillStyle = 'rgba(250,178,210,.5)';
+  outline(u => 24*(1-u) + 3 + 17*Math.pow(Math.sin(Math.PI*u), 0.8));
+  ctx.fill();
+  // fleshy core
+  ctx.fillStyle = fleshGradient();
+  outline(u => 24*(1-u) + 2.5);
+  ctx.fill();
+}
+
+function drawAxolotl(t, bob, dt){
+  ctx.save();
+  ctx.translate(AX, AY + bob);
+  ctx.scale(S, S);
+
+  // resting shadow on the floor (world-ish, cheap and cheerful)
+  ctx.save();
+  ctx.fillStyle = 'rgba(0,0,0,.22)';
+  ctx.beginPath(); ctx.ellipse(-20, (H-30-AY-bob)/S, 120, 14, 0, 0, TAU); ctx.fill();
+  ctx.restore();
+
+  // far limbs + far gills peek out from behind the body
+  leg(-26, 26, true, false, t);
+  leg( 72, 20, true, true,  t);
+  gillSet(t, true);
+
+  // tail (with fins), then the body blob it merges into
+  tailShape(t);
+
+  ctx.fillStyle = fleshGradient();
+  ctx.beginPath(); ctx.ellipse(-20,  6, 76, 42, 0, 0, TAU); ctx.fill();  // torso
+  ctx.beginPath(); ctx.ellipse( 45, -6, 56, 48, 0, 0, TAU); ctx.fill();  // head
+  // low dorsal ridge along the back
+  ctx.fillStyle = 'rgba(250,178,210,.45)';
+  ctx.beginPath();
+  ctx.moveTo(-64,-22);
+  ctx.quadraticCurveTo(-30,-52, 4,-42);
+  ctx.quadraticCurveTo(-30,-40, -64,-22);
+  ctx.closePath(); ctx.fill();
+  // soft belly light
+  ctx.fillStyle = 'rgba(255,236,244,.5)';
+  ctx.beginPath(); ctx.ellipse(0, 30, 70, 16, 0, 0, TAU); ctx.fill();
+  // rim light along the top
+  ctx.strokeStyle = 'rgba(255,255,255,.28)'; ctx.lineWidth = 3; ctx.lineCap='round';
+  ctx.beginPath(); ctx.arc(45, -6, 50, -2.5, -1.0); ctx.stroke();
+  ctx.beginPath(); ctx.arc(-20, 6, 70, -2.4, -1.6); ctx.stroke();
+  // faint speckles
+  ctx.fillStyle = 'rgba(255,255,255,.16)';
+  for(const [sx,sy,sr] of [[-46,-16,2.4],[-12,-26,2],[16,-34,2.6],[-30,-30,1.7],[58,-34,2],[-58,2,1.8]]){
+    ctx.beginPath(); ctx.arc(sx,sy,sr,0,TAU); ctx.fill();
+  }
+
+  // near limbs
+  leg(-42, 36, false, false, t);
+  leg( 56, 34, false, true,  t);
+
+  // near gills — the star of the show
+  gillSet(t, false);
+
+  // ---------------- face ----------------
+  const open = 1 - blink;
+  for(const [ex,ey,er] of [[34,-24,7.5],[74,-18,8.5]]){   // far eye, near eye
+    ctx.save();
+    ctx.translate(ex,ey);
+    ctx.scale(1, Math.max(0.08, open));
+    ctx.fillStyle = '#241420';
+    ctx.beginPath(); ctx.arc(0,0,er,0,TAU); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,.9)';
+    ctx.beginPath(); ctx.arc(-er*0.3,-er*0.32,er*0.32,0,TAU); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,.5)';
+    ctx.beginPath(); ctx.arc(er*0.3,er*0.3,er*0.16,0,TAU); ctx.fill();
+    ctx.restore();
+  }
+  // blush
+  ctx.fillStyle = `rgba(255,110,155,${0.32 + gulp*0.25})`;
+  ctx.beginPath(); ctx.ellipse(86,  4, 10, 7, 0.2, 0, TAU); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(24,  0,  9, 6,-0.2, 0, TAU); ctx.fill();
+
+  const tongueOut = tongue.state !== 'idle';
+  if(tongueOut){
+    // open, delighted mouth (tongue is drawn in world space, over everything)
+    ctx.fillStyle = '#7c2f50';
+    ctx.beginPath(); ctx.ellipse(76, 8, 9, 11, 0.15, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#5e2038';
+    ctx.beginPath(); ctx.ellipse(76, 10, 6, 7, 0.15, 0, TAU); ctx.fill();
+  }else{
+    // the permanent gentle smile
+    ctx.strokeStyle = '#b25577'; ctx.lineWidth = 3.5; ctx.lineCap='round';
+    ctx.beginPath();
+    ctx.arc(55, -4, 24 + gulp*4, 0.35, Math.PI - 0.55);
+    ctx.stroke();
+    if(gulp > 0.05){ // happy squish after a snack
+      ctx.beginPath(); ctx.arc(55, -4, 18, 0.5, Math.PI - 0.7); ctx.stroke();
+    }
+  }
+
+  ctx.restore();
+}
+
+// ------------------------------------------------------------------- tongue
+function updateTongue(dt, bob){
+  const m = mouthWorld(bob);
+  const on = tongueToggle.checked;
+  if(tongue.state === 'idle'){
+    if(!on) return;
+    // pick a snaggable apple
+    for(const a of apples){
+      if(a.state !== 'falling') continue;
+      const d = Math.hypot(a.x-m.x, a.y-m.y);
+      if(a.y > 150 && a.y < 400 && d < 265){
+        tongue.state = 'out'; tongue.prog = 0; tongue.target = a;
+        break;
+      }
+    }
+  }else if(tongue.state === 'out'){
+    tongue.prog += dt*6.5;                       // fast flick out
+    const a = tongue.target;
+    if(!a || a.state === 'gone'){ tongue.state='back'; return; }
+    const e = easeOut(Math.min(1,tongue.prog));
+    tongue.tip.x = lerp(m.x, a.x, e);
+    tongue.tip.y = lerp(m.y, a.y, e);
+    if(tongue.prog >= 1){ a.state = 'grabbed'; tongue.state = 'back'; tongue.prog = 1; }
+  }else if(tongue.state === 'back'){
+    tongue.prog -= dt*3.2;                       // slower reel-in
+    const e = easeOut(Math.max(0,tongue.prog));
+    tongue.tip.x = lerp(m.x, tongue.tip.x, 0.0) ; // tip follows prog below
+    const a = tongue.target;
+    const txx = a && a.state==='grabbed' ? null : null;
+    tongue.tip.x = lerp(m.x, (a? a.grabX : tongue.tip.x), e);
+    tongue.tip.y = lerp(m.y, (a? a.grabY : tongue.tip.y), e);
+    if(a && a.state === 'grabbed'){ a.x = tongue.tip.x; a.y = tongue.tip.y; }
+    if(tongue.prog <= 0){
+      if(a && a.state === 'grabbed'){
+        a.state = 'gone';
+        gulp = 1;
+        hearts.push({x:m.x+8, y:m.y-26, age:0});
+        bubbles.push(mkBubble(m.x+14, m.y-10, 2.5), mkBubble(m.x+20, m.y-4, 1.8));
+      }
+      tongue.state = 'idle'; tongue.target = null;
+    }
+  }
+}
+
+function drawTongue(bob){
+  if(tongue.state === 'idle') return;
+  const m = mouthWorld(bob);
+  const tx = tongue.tip.x, ty = tongue.tip.y;
+  const midx = (m.x+tx)/2, midy = (m.y+ty)/2 + 14;   // slight sag
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = '#d6497e'; ctx.lineWidth = 11;
+  ctx.beginPath(); ctx.moveTo(m.x,m.y); ctx.quadraticCurveTo(midx,midy,tx,ty); ctx.stroke();
+  ctx.strokeStyle = '#ff7fa8'; ctx.lineWidth = 6.5;
+  ctx.beginPath(); ctx.moveTo(m.x,m.y); ctx.quadraticCurveTo(midx,midy,tx,ty); ctx.stroke();
+  // sticky tip
+  ctx.fillStyle = '#ff5c8d';
+  ctx.beginPath(); ctx.arc(tx,ty,7.5,0,TAU); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,.5)';
+  ctx.beginPath(); ctx.arc(tx-2.5,ty-2.5,2.4,0,TAU); ctx.fill();
+}
+
+// ------------------------------------------------------------- apples & fx
+function spawnApple(t){
+  apples.push({
+    x: 540 + Math.sin(t*0.37)*70 + 60,   // somewhere under the canopy
+    y: 92, vy: 0.12, r: 11,
+    phase: t*0.001,
+    state: 'falling', fade: 1, grabX:0, grabY:0
+  });
+}
+function updateApples(dt){
+  for(const a of apples){
+    if(a.state === 'falling'){
+      a.vy = Math.min(a.vy + dt*0.16, 0.85);
+      a.y += a.vy * dt*60;
+      a.x += Math.sin(a.y*0.045 + a.phase)*0.45;   // sinking wobble
+      a.grabX = a.x; a.grabY = a.y;
+      if(a.y > H-42){ a.y = H-42; a.state = 'rest'; }
+    }else if(a.state === 'grabbed'){
+      a.grabX = a.x; a.grabY = a.y;
+    }else if(a.state === 'rest'){
+      a.fade -= dt*0.4;
+      if(a.fade <= 0) a.state = 'gone';
+    }
+  }
+  for(let i=apples.length-1;i>=0;i--) if(apples[i].state==='gone') apples.splice(i,1);
+}
+function drawApples(){
+  for(const a of apples){
+    ctx.save();
+    ctx.globalAlpha = a.fade;
+    drawApple(a.x, a.y, a.r);
+    ctx.restore();
+  }
+}
+
+function mkBubble(x,y,r){ return {x,y,r,phase:x*0.1,age:0}; }
+function updateFx(dt, t, bob){
+  bubbleTimer -= dt;
+  if(bubbleTimer <= 0){
+    bubbleTimer = 1.4 + Math.sin(t*0.001)*0.6;
+    const gx = AX + 30*S, gy = AY + bob - 55*S;   // near the gills
+    bubbles.push(mkBubble(gx + Math.sin(t)*14, gy, 2 + Math.abs(Math.sin(t*0.7))*2.5));
+  }
+  for(const b of bubbles){
+    b.age += dt;
+    b.y -= (14 + b.r*7)*dt;
+    b.x += Math.sin(b.age*3 + b.phase)*0.4;
+  }
+  for(let i=bubbles.length-1;i>=0;i--) if(bubbles[i].y < 14) bubbles.splice(i,1);
+  for(const h of hearts) { h.age += dt; h.y -= 26*dt; }
+  for(let i=hearts.length-1;i>=0;i--) if(hearts[i].age > 1.4) hearts.splice(i,1);
+}
+function drawFx(){
+  for(const b of bubbles){
+    ctx.strokeStyle = 'rgba(205,235,255,.4)'; ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.arc(b.x,b.y,b.r,0,TAU); ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,.35)';
+    ctx.beginPath(); ctx.arc(b.x-b.r*0.35,b.y-b.r*0.35,b.r*0.28,0,TAU); ctx.fill();
+  }
+  for(const h of hearts){
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, 1 - h.age/1.4);
+    ctx.fillStyle = '#ff7fa8';
+    ctx.font = `${16 + h.age*8}px sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.fillText('♥', h.x, h.y);
+    ctx.restore();
+  }
+}
+
+function drawVignette(){
+  const g = ctx.createRadialGradient(W/2,H/2, H*0.45, W/2,H/2, H*0.85);
+  g.addColorStop(0,'rgba(0,0,0,0)'); g.addColorStop(1,'rgba(0,0,0,.32)');
+  ctx.fillStyle = g; ctx.fillRect(0,0,W,H);
+}
+
+// ==================================================================== frame
+function frame(t){
+  const dt = Math.min(0.05, (t - lastT)/1000 || 0.016);
+  lastT = t;
+
+  // timers
+  appleTimer -= dt;
+  if(appleTimer <= 0){ appleTimer = 3.6 + Math.sin(t*0.0003)*1.2; spawnApple(t*0.001); }
+  blinkTimer -= dt;
+  if(blinkTimer <= 0) blinkTimer = 2.8 + Math.abs(Math.sin(t*0.0007))*2.5;
+  blink = blinkTimer < 0.22 ? Math.sin((0.22-blinkTimer)/0.22*Math.PI) : 0;
+  gulp = Math.max(0, gulp - dt*1.6);
+
+  const bob = Math.sin(t*0.0011)*7;
+
+  updateApples(dt);
+  updateTongue(dt, bob);
+  updateFx(dt, t*0.001, bob);
+
+  drawWater(t);
+  drawFloor(t);
+  drawKelp(t);
+  drawBranch(t);
+  drawAxolotl(t, bob, dt);
+  drawTongue(bob);
+  drawApples();
+  drawFx();
+  drawVignette();
+
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Branches — endless climb backdrop</title>
+<style>
+  html,body{margin:0;height:100%;background:#0e1420;display:flex;
+    align-items:center;justify-content:center}
+  canvas{border-radius:14px;box-shadow:0 10px 40px rgba(0,0,0,.5)}
+</style>
+</head>
+<body>
+<canvas id="c" width="400" height="720"></canvas>
+<script>
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const W = 400, Hc = 720;
+const TILE = 260;                 // vertical repeat unit
+let scroll = 0;
+
+// deterministic randomness keyed to an integer seed → stable as it loops
+function rng(n){ const s = Math.sin(n*127.1 + 311.7)*43758.5453; return s - Math.floor(s); }
+
+function leafClump(x, y, s, col){
+  ctx.fillStyle = col;
+  for(let k=0;k<4;k++){
+    const a = k/4*Math.PI*2 + s, rx = Math.cos(a)*s*0.6, ry = Math.sin(a)*s*0.5;
+    ctx.beginPath(); ctx.ellipse(x+rx, y+ry, s*0.6, s*0.48, a, 0, 7); ctx.fill();
+  }
+}
+
+// one branch: enters from a side edge, tapers inward, forks a little.
+// seed drives every choice so a given branch is identical each loop.
+function drawBranch(seed, yBase, opts){
+  const side = rng(seed*1.3) < 0.5 ? -1 : 1;
+  const yr = yBase + rng(seed*2.1)*TILE;                  // vertical spot in tile
+  const startX = side < 0 ? -10 : W+10;
+  const dir = -side;                                       // grows toward centre
+  const len = opts.len*(0.7 + rng(seed*3.7)*0.6);
+  const droop = (rng(seed*4.9)-0.5)*1.4;                   // upward / downward angle
+  const tipX = startX + dir*len;
+  const tipY = yr + droop*len*0.5;
+  const midX = startX + dir*len*0.5;
+  const midY = yr + droop*len*0.18 - 18;                  // slight arc
+
+  ctx.strokeStyle = opts.bark; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  // main limb, tapered by drawing twice
+  ctx.lineWidth = opts.w;
+  ctx.beginPath();
+  ctx.moveTo(startX, yr);
+  ctx.quadraticCurveTo(midX, midY, tipX, tipY);
+  ctx.stroke();
+  ctx.lineWidth = opts.w*0.45; ctx.strokeStyle = opts.barkHi;
+  ctx.stroke();
+
+  // a couple of child twigs off the main limb
+  const forks = 1 + Math.floor(rng(seed*6.3)*2);
+  for(let f=0; f<forks; f++){
+    const t = 0.4 + rng(seed*7.1+f)*0.45;
+    const bx = startX + (tipX-startX)*t, by = yr + (tipY-yr)*t - 10*t;
+    const twLen = len*(0.2 + rng(seed*8.9+f)*0.22);
+    const twAng = (rng(seed*9.7+f)-0.5)*2.2 - 0.4;
+    const ex = bx + dir*Math.cos(twAng)*twLen;
+    const ey = by + Math.sin(twAng)*twLen - twLen*0.3;
+    ctx.strokeStyle = opts.bark; ctx.lineWidth = opts.w*0.5;
+    ctx.beginPath(); ctx.moveTo(bx,by); ctx.lineTo(ex,ey); ctx.stroke();
+    if(opts.leaves) leafClump(ex, ey, opts.leafS*(0.7+rng(seed*10.1+f)*0.6), opts.leaf);
+  }
+  if(opts.leaves) leafClump(tipX, tipY, opts.leafS, opts.leaf);
+}
+
+function layer(speed, perTile, seedBase, opts){
+  const s = scroll*speed;
+  const first = Math.floor((s - TILE)/TILE);
+  const last  = Math.ceil((s + Hc)/TILE);
+  for(let i=first; i<=last; i++){
+    const yTop = i*TILE - s;
+    for(let j=0; j<perTile; j++){
+      drawBranch(seedBase + i*13.7 + j*4.3, yTop, opts);
+    }
+  }
+}
+
+function draw(){
+  scroll += 0.7;                                  // auto-climb to reveal the loop
+
+  const sky = ctx.createLinearGradient(0,0,0,Hc);
+  sky.addColorStop(0, '#1c2a44'); sky.addColorStop(1, '#0e1420');
+  ctx.fillStyle = sky; ctx.fillRect(0,0,W,Hc);
+
+  // far layer — thin, dark, slow, no leaves (depth haze)
+  layer(0.4, 2, 1000, {len:150, w:5, bark:'rgba(52,70,58,.5)',
+    barkHi:'rgba(70,92,74,.4)', leaves:false});
+
+  // mid layer — medium branches with sparse dim foliage
+  layer(0.7, 2, 5000, {len:190, w:8, bark:'#4a3628', barkHi:'#5e4634',
+    leaves:true, leaf:'rgba(47,93,58,.55)', leafS:16});
+
+  // near layer — bold branches, richer leaves, fastest
+  layer(1.0, 1, 9000, {len:230, w:12, bark:'#5a4130', barkHi:'#74543c',
+    leaves:true, leaf:'#3c7049', leafS:22});
+
+  requestAnimationFrame(draw);
+}
+draw();
+</script>
+</body>
+</html>
