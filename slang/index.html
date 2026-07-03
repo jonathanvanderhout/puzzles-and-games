@@ -3,27 +3,31 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Sling — tuning prototype</title>
+<title>Axolotl Apple Climb — tuning prototype</title>
 <style>
   html,body{margin:0;height:100%;background:#0e1420;color:#cdd6e4;
     font-family:system-ui,Segoe UI,Roboto,sans-serif;overflow:hidden}
   #app{display:flex;height:100%;gap:0}
-  #stage{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;min-width:0}
-  canvas{background:#141d2e;border-radius:12px;box-shadow:0 10px 40px rgba(0,0,0,.5);touch-action:none;
-    width:min(900px, calc(100% - 24px));aspect-ratio:3/2}
-  #hud{display:flex;gap:20px;align-items:center;font-size:14px;flex-wrap:wrap;justify-content:center}
+  #stage{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-width:0}
+  canvas{background:linear-gradient(#1d3557 0%,#152743 55%,#0f1d33 100%);
+    border-radius:12px;box-shadow:0 10px 40px rgba(0,0,0,.5);touch-action:none;
+    width:min(480px, calc(100vw - 12px), calc((100vh - 120px) * 0.6));aspect-ratio:3/5}
+  #hud{display:flex;gap:14px;align-items:center;font-size:13px;flex-wrap:wrap;justify-content:center;padding:0 8px}
   #hud b{color:#8ef0a0}
-  button{background:#24314a;color:#cdd6e4;border:1px solid #38496b;padding:6px 14px;
+  button{background:#24314a;color:#cdd6e4;border:1px solid #38496b;padding:6px 12px;
     border-radius:8px;cursor:pointer;font-size:13px}
   button:hover{background:#2f3f5e}
   button.on{background:#1d4230;border-color:#4fbf7f;color:#8ef0a0}
   #msg{position:fixed;inset:0;display:none;align-items:center;justify-content:center;
-    background:rgba(8,12,20,.7);font-size:34px;color:#8ef0a0;flex-direction:column;gap:16px;z-index:20}
-  .hint{opacity:.6;font-size:12px;max-width:520px}
+    background:rgba(8,12,20,.7);font-size:28px;color:#8ef0a0;flex-direction:column;gap:16px;z-index:20;
+    text-align:center;padding:0 16px}
+  .hint{opacity:.6;font-size:12px;max-width:480px;text-align:center}
+  @media (max-height:700px), (max-width:600px){ .hint{display:none} }
 
-  /* --- tuning panel --- */
+  /* --- tuning panel (desktop only) --- */
   #panel{width:280px;background:#0b111b;border-left:1px solid #1e2942;padding:14px 16px;
     overflow-y:auto;display:flex;flex-direction:column;gap:2px}
+  @media (max-width:860px){ #panel{display:none} }
   #panel h2{font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:#7f8db0;
     margin:14px 0 6px}
   #panel h2:first-child{margin-top:0}
@@ -41,16 +45,16 @@
 <div id="app">
   <div id="stage">
     <div id="hud">
-      <span>Level <b id="lvl">1</b></span>
-      <button id="modeBtn">Continuous</button>
-      <button id="autoBtn" style="display:none" title="Let the AI climb for you">🤖 Auto climb</button>
-      <span id="pegBox">Pegs lit: <b id="score">0</b> / <span id="total">0</span></span>
-      <span id="heightBox" style="display:none">Height: <b id="height">0</b> m · Best <span id="best">0</span> m</span>
-      <span class="hint">Drag the goo and release to sling <b>through</b> its anchor. Light pegs, reach the vortex. Whenever it touches the ground you can grab it right there — even mid-roll. <b>R</b> restarts the level.</span>
+      <button id="modeBtn" title="Switch play mode">Levels</button>
+      <span id="pegBox" style="display:none">Level <b id="lvl">1</b> · 🍎 <b id="score">0</b>/<span id="total">0</span></span>
+      <span id="endlessBox">🍎 <b id="apples">0</b> · Height: <b id="height">0</b> m · Best <span id="best">0</span> m</span>
+      <button id="autoBtn" title="Let the AI climb for you">🤖 Auto</button>
       <button id="reset">Reset</button>
       <button id="mute" title="Toggle sound">🔊</button>
     </div>
-    <canvas id="c" width="900" height="600"></canvas>
+    <canvas id="c" width="480" height="800"></canvas>
+    <span class="hint">Drag the axolotl and release to sling it <b>through</b> its tongue anchor.
+      Whenever it touches something you can grab it right there. <b>R</b> restarts.</span>
   </div>
 
   <div id="panel">
@@ -67,18 +71,20 @@
     <div class="note">Sliders are live. “Copy values” dumps the current constants to your clipboard so we can bake them in once it feels right.</div>
   </div>
 </div>
-<div id="msg"><div id="msgtext">You made it! 🎉</div><button id="again">Play again</button></div>
+<div id="msg"><div id="msgtext"></div><button id="again">Climb again</button></div>
 
+<script src="art.js"></script>
+<script src="tree.js"></script>
 <script type="module">
 import RAPIER from 'https://cdn.jsdelivr.net/npm/@dimforge/rapier2d-compat@0.14.0/+esm';
 await RAPIER.init();
 
 const cv = document.getElementById('c'), ctx = cv.getContext('2d');
-const W = 900, H = 600, S = 50;                       // 50 px per physics-meter
+const W = 480, H = 800, S = 50;                       // 50 px per physics-meter
 const dpr = Math.min(window.devicePixelRatio || 1, 2);
 cv.width = W*dpr; cv.height = H*dpr;
 ctx.setTransform(dpr,0,0,dpr,0,0);
-const mx = () => W/S, my = () => H/S;                 // world size in meters
+const mx = () => W/S, my = () => H/S;                 // world size in meters (9.6 × 16)
 const DT = 1/60;
 
 // -------------------------------------------------------------------
@@ -88,22 +94,22 @@ const PARAMS = {
   physics: [
     {k:'gravity',      label:'Gravity',         v:14,   min:0,   max:30,  step:0.1},
     {k:'restitution',  label:'Bounciness',      v:0.3,  min:0,   max:1,   step:0.01},
-    {k:'friction',     label:'Goo friction',    v:0.8,  min:0,   max:2,   step:0.01},
+    {k:'friction',     label:'Skin friction',   v:0.8,  min:0,   max:2,   step:0.01},
     {k:'floorFriction',label:'Floor friction',  v:1.0,  min:0,   max:2,   step:0.01},
     {k:'rollResist',   label:'Roll resist',     v:1.2,  min:0,   max:5,   step:0.05},
     {k:'airDrag',      label:'Air drag',        v:0.05, min:0,   max:3,   step:0.01},
-    {k:'headRadius',   label:'Goo size',        v:0.3,  min:0.15,max:0.8, step:0.01},
+    {k:'headRadius',   label:'Axolotl size',    v:0.3,  min:0.15,max:0.8, step:0.01},
   ],
   sling: [
     {k:'launch',      label:'Launch power',   v:7.5,  min:1,   max:16,  step:0.1},
     {k:'maxStretch',  label:'Max stretch',    v:2.5,  min:0.5, max:5,   step:0.05},
-    {k:'hang',        label:'Rope length',    v:0.8,  min:0.2, max:2,   step:0.01},
-    {k:'ropeK',       label:'Rope stiffness', v:40,   min:5,   max:200, step:1},
-    {k:'ropeDamp',    label:'Rope damping',   v:1.6,  min:0,   max:5,   step:0.05},
+    {k:'hang',        label:'Tongue length',  v:0.8,  min:0.2, max:2,   step:0.01},
+    {k:'ropeK',       label:'Tongue stiffness',v:40,  min:5,   max:200, step:1},
+    {k:'ropeDamp',    label:'Tongue damping', v:1.6,  min:0,   max:5,   step:0.05},
     {k:'grabRadius',  label:'Grab radius',    v:1.0,  min:0.3, max:2,   step:0.05},
   ],
   assist: [
-    {k:'attachPad',   label:'Peg catch pad',  v:0.4,  min:0,   max:1.5, step:0.01},
+    {k:'attachPad',   label:'Apple catch pad',v:0.4,  min:0,   max:1.5, step:0.01},
     {k:'cooldown',    label:'Re-grab delay',  v:10,   min:0,   max:40,  step:1},
     {k:'exitRadius',  label:'Vortex radius',  v:0.7,  min:0.3, max:2,   step:0.05},
     {k:'settle',      label:'Settle→grab (s)',v:0.4,  min:0.1, max:3,   step:0.1},
@@ -114,74 +120,66 @@ for(const g of Object.values(PARAMS)) for(const p of g) P[p.k] = p.v;
 const DEFAULTS = {...P};
 
 // -------------------------------------------------------------------
-// Levels (positions in meters, world is 18 × 12, y points down).
+// Levels (positions in meters, world is 9.6 × 16, y points down).
 // pegs[0] is the start anchor. blocks are static obstacles {x,y,hw,hh}.
 // -------------------------------------------------------------------
 const LEVELS = [
   {name:'First swings',
-    pegs:[{x:3,y:4},{x:8,y:5},{x:13,y:4}],
-    exit:{x:16,y:6}},
+    pegs:[{x:2.5,y:4},{x:7,y:5.5},{x:4,y:8}],
+    exit:{x:7.5,y:11}},
   {name:'The classic',
-    pegs:[{x:2.2,y:3},{x:6.5,y:5.6},{x:10.5,y:3.2},{x:13.8,y:7},{x:9,y:9.4}],
-    exit:{x:15.6,y:10.4}},
+    pegs:[{x:2,y:3},{x:7.5,y:4.5},{x:4.5,y:7},{x:7.5,y:9.5},{x:3,y:11}],
+    exit:{x:7.5,y:13.5}},
   {name:'The climb',
-    pegs:[{x:3,y:10},{x:5.5,y:7.5},{x:3.5,y:5},{x:7,y:3.5},{x:11,y:5}],
-    exit:{x:15.5,y:2.5}},
+    pegs:[{x:3,y:13},{x:6.5,y:11},{x:3.5,y:8.5},{x:6.5,y:6},{x:3.5,y:3.5}],
+    exit:{x:7.5,y:2}},
   {name:'Over the wall',
-    pegs:[{x:3,y:5},{x:6,y:8},{x:12.5,y:8},{x:15,y:5}],
-    exit:{x:16.2,y:10},
-    blocks:[{x:9,y:8,hw:0.4,hh:4}]},
+    pegs:[{x:2.5,y:5},{x:2.5,y:10},{x:7,y:10},{x:7,y:5}],
+    exit:{x:8,y:13},
+    blocks:[{x:4.8,y:9,hw:0.4,hh:4}]},
   {name:'Under the shelf',
-    pegs:[{x:2.5,y:6},{x:7,y:7.5},{x:11.5,y:6.5},{x:15,y:8.5}],
-    exit:{x:17,y:1.4},
-    blocks:[{x:9,y:2.5,hw:7,hh:0.4}]},
+    pegs:[{x:2.5,y:6},{x:7,y:7.5},{x:3,y:10},{x:7,y:12}],
+    exit:{x:8.2,y:2.5},
+    blocks:[{x:4.8,y:4,hw:3.5,hh:0.35}]},
   {name:'Pinball',
-    pegs:[{x:2.5,y:3},{x:8,y:9},{x:14,y:3.5}],
-    exit:{x:16,y:10},
-    blocks:[{x:6,y:6,hw:0.6,hh:0.6},{x:10,y:4,hw:0.6,hh:0.6},{x:12,y:8,hw:0.6,hh:0.6}]},
-  {name:'The pit',
-    pegs:[{x:2.5,y:3},{x:6,y:4.5}],
-    exit:{x:16.5,y:2.5}},
+    pegs:[{x:2.5,y:3},{x:7,y:8},{x:2.5,y:12}],
+    exit:{x:7.5,y:14},
+    blocks:[{x:4.5,y:5.5,hw:0.5,hh:0.5},{x:6,y:10,hw:0.5,hh:0.5},{x:3,y:8,hw:0.5,hh:0.5}]},
   {name:'Rooftops',
-    pegs:[{x:1.8,y:3},{x:14,y:2.5}],
-    exit:{x:17,y:4.5},
-    blocks:[{x:4,y:8,hw:2.2,hh:0.45},{x:9.5,y:5.5,hw:2.2,hh:0.45},{x:14.5,y:8.5,hw:2,hh:0.45}]},
-  {name:'Terraces',
-    pegs:[{x:1.5,y:7},{x:8.5,y:5}],
-    exit:{x:16.5,y:5.5},
-    blocks:[{x:3,y:11.2,hw:3,hh:0.8},{x:9,y:9.7,hw:3,hh:0.8},{x:15,y:8.2,hw:3,hh:0.8}]},
-  {name:'The canyon',
-    pegs:[{x:2,y:6},{x:9,y:3.5},{x:16,y:6}],
-    exit:{x:9,y:11},
-    blocks:[{x:3.5,y:10.75,hw:3.5,hh:1.25},{x:14.5,y:10.75,hw:3.5,hh:1.25}]},
-  {name:'Staircase',
-    pegs:[{x:2.5,y:10.5},{x:4,y:8.4},{x:8,y:6.4},{x:12,y:4.4}],
-    exit:{x:16,y:3},
-    blocks:[{x:4,y:10,hw:1.5,hh:0.35},{x:8,y:8,hw:1.5,hh:0.35},{x:12,y:6,hw:1.5,hh:0.35}]},
+    pegs:[{x:2,y:3},{x:7.5,y:3}],
+    exit:{x:8.2,y:5.5},
+    blocks:[{x:3,y:8,hw:1.8,hh:0.4},{x:6.5,y:11,hw:1.8,hh:0.4},{x:3,y:13.5,hw:1.8,hh:0.4}]},
   {name:'The slot',
-    pegs:[{x:3,y:6},{x:7.5,y:4},{x:7.5,y:8.5},{x:10.5,y:6}],
-    exit:{x:16.5,y:6},
-    blocks:[{x:13.5,y:2.6,hw:0.4,hh:2.6},{x:13.5,y:9.4,hw:0.4,hh:2.6}]},
+    pegs:[{x:2.5,y:5},{x:7,y:3.5},{x:2.5,y:9},{x:6,y:7}],
+    exit:{x:4.8,y:14},
+    blocks:[{x:2.2,y:11.5,hw:2.2,hh:0.35},{x:7.4,y:11.5,hw:2.2,hh:0.35}]},
+  {name:'Staircase',
+    pegs:[{x:2,y:13.5},{x:3.5,y:11},{x:6,y:8.5},{x:3.5,y:6}],
+    exit:{x:7,y:3},
+    blocks:[{x:3.5,y:12.2,hw:1.3,hh:0.3},{x:6,y:9.7,hw:1.3,hh:0.3},{x:3.5,y:7.2,hw:1.3,hh:0.3}]},
   {name:'Gauntlet',
-    pegs:[{x:2.5,y:9},{x:4.5,y:3},{x:9,y:6},{x:10.5,y:10.5},{x:14.5,y:3.5}],
-    exit:{x:16.5,y:10.5},
-    blocks:[{x:6.5,y:4,hw:0.4,hh:3.5},{x:12,y:8.5,hw:0.4,hh:3.5}]},
+    pegs:[{x:2.5,y:12},{x:7,y:10},{x:2.5,y:7},{x:7,y:4.5}],
+    exit:{x:4.8,y:2},
+    blocks:[{x:4.8,y:8.5,hw:0.35,hh:2.8},{x:4.8,y:13,hw:0.35,hh:1.6}]},
 ];
-
 let level = 0, pendingAdvance = false;
-let pegs = [], exit = {x:0,y:0}, blocks = [];
+let gameMode = 'endless';                      // 'endless' (default) | 'levels'
+let exit = null, blocks = [];
 
-// continuous (endless climb) mode
-let gameMode = 'levels';                       // 'levels' | 'endless'
+// -------------------------------------------------------------------
+// Continuous climb state (world is 9.6 × 16 m, y points down)
+// -------------------------------------------------------------------
+let pegs = [], branches = [];
 let camY = 0, camTarget = 0;                   // viewport top edge, meters
-let minY = 12, genY = 0, lastShownH = -1;
-let baseY = 12;                                // height-0 reference (start hang point)
-const ENDLESS_START = {x:9, y:7};              // high enough for a full pull-back above the spikes
-const SPIKE_H = 0.6;                           // spikes on the ground are the only thing that kills
+let minY = 16, genY = 0, lastShownH = -1;
+let baseY = 16;                                // height-0 reference (start hang point)
+const START = {x:4.8, y:7};                    // high enough for a full pull-back above the thorns
+const SPIKE_H = 0.6;                           // thorns on the ground are the only thing that kills
 let bestH = parseInt(localStorage.getItem('slingBestH')) || 0;
+let apples = 0;
 
 let world, head, headCollider, wallColliders = [];
-let state, aim = null, cooldown = 0, stallFrames = 0;
+let state, aim = null, aimPrev = null, cooldown = 0, stallFrames = 0;
 let auto = false, autoWait = -1, autoPlan = null;   // auto-climb AI
 let trail = [], particles = [];
 let ticks = 0;
@@ -201,8 +199,8 @@ function makeWorld(){
   };
   const t = 0.5;
   if(gameMode==='endless'){
-    wall(mx()/2, my()+t, mx()/2, t);        // floor only — the sky is open
-    wall(-t, my()-500, t, 501);             // side walls run 1000 m up
+    wall(mx()/2, my()+t, mx()/2, t);      // floor only — the sky is open
+    wall(-t, my()-500, t, 501);           // side walls run 1000 m up
     wall(mx()+t, my()-500, t, 501);
   } else {
     wall(mx()/2, -t, mx()/2, t);          // top
@@ -212,7 +210,7 @@ function makeWorld(){
     for(const b of blocks) wall(b.x, b.y, b.hw, b.hh);
   }
 
-  // goo starts hanging BELOW its peg (gravity is +y = down)
+  // the axolotl starts hanging BELOW its apple (gravity is +y = down)
   const start = pegs[0];
   const bd = RAPIER.RigidBodyDesc.dynamic()
     .setTranslation(start.x, start.y + P.hang)
@@ -226,54 +224,60 @@ function makeWorld(){
 function genPegsUpTo(yLimit){
   while(genY > yLimit){
     // dense at the start, thinning out over the first ~60 m of climb
-    const h = Math.max(0, ENDLESS_START.y - genY);   // meters above the start peg
+    const h = Math.max(0, START.y - genY);      // meters above the start apple
     const sparse = Math.min(h/60, 1);           // 0 → 1 difficulty ramp
     const n = Math.random() < 0.8 - sparse*0.6 ? 2 : 1;
-    for(let i=0;i<n;i++)
-      pegs.push({x:1.5+Math.random()*(mx()-3), y:genY+(Math.random()-0.5), lit:false});
+    for(let i=0;i<n;i++){
+      const p = {x:1.5+Math.random()*(mx()-3), y:genY+(Math.random()-0.5), lit:false};
+      pegs.push(p);
+      branches.push(Tree.makeBranch(p, mx()));
+    }
     genY -= 1.2 + sparse*2.2 + Math.random()*(0.8 + sparse*1.4);
   }
 }
 function reset(){
   if(gameMode==='endless'){
-    pegs = [{...ENDLESS_START, lit:false}];
+    pegs = [{...START, lit:false}];
     exit = null; blocks = [];
-    genY = ENDLESS_START.y - 2.5;
-    baseY = ENDLESS_START.y + P.hang; minY = baseY; lastShownH = -1;
+    branches = [Tree.makeBranch(pegs[0], mx())];
+    genY = START.y - 2.5;
+    baseY = START.y + P.hang; minY = baseY; lastShownH = -1;
     genPegsUpTo(-15);
+    apples = 0;
   } else {
     const L = LEVELS[level];
     pegs = L.pegs.map(p=>({...p, lit:false}));
     exit = L.exit;
     blocks = L.blocks || [];
+    branches = pegs.map(p=>Tree.makeBranch(p, mx()));
   }
   camY = 0; camTarget = 0;
   makeWorld();
   pegs[0].lit = true;
   attach(pegs[0], true);
-  cooldown = 0; stallFrames = 0; aim = null;
+  cooldown = 0; stallFrames = 0; aim = null; aimPrev = null;
   autoPlan = null; autoWait = -1;
   trail = []; particles = [];
   pendingAdvance = false;
-  updateScore();
+  updateHud();
   document.getElementById('msg').style.display = 'none';
 }
-function updateScore(){
+function updateHud(){
   if(gameMode==='endless'){
-    document.getElementById('lvl').textContent = '∞ · Continuous';
+    document.getElementById('apples').textContent = apples;
     document.getElementById('best').textContent = bestH;
   } else {
     document.getElementById('score').textContent = pegs.filter(p=>p.lit).length;
     document.getElementById('total').textContent = pegs.length;
-    document.getElementById('lvl').textContent = `${level+1}/${LEVELS.length} · ${LEVELS[level].name}`;
+    document.getElementById('lvl').textContent = `${level+1}/${LEVELS.length}`;
   }
 }
 document.getElementById('modeBtn').onclick = ()=>{
   gameMode = gameMode==='levels' ? 'endless' : 'levels';
   document.getElementById('modeBtn').textContent = gameMode==='levels' ? 'Continuous' : 'Levels';
   document.getElementById('pegBox').style.display = gameMode==='levels' ? '' : 'none';
-  document.getElementById('heightBox').style.display = gameMode==='levels' ? 'none' : '';
-  document.getElementById('autoBtn').style.display = gameMode==='endless' ? '' : 'none';
+  document.getElementById('endlessBox').style.display = gameMode==='levels' ? 'none' : '';
+  autoBtn.style.display = gameMode==='endless' ? '' : 'none';
   if(gameMode==='levels') setAuto(false);
   reset();
 };
@@ -342,6 +346,7 @@ function down(e){
     state = {mode:'aiming', peg:{x:t.x, y:t.y + P.headRadius}, restLen:P.headRadius};
   } else return;
   aim = p;
+  aimPrev = {x:t.x, y:t.y};   // sweep origin: where the drag started
   cv.setPointerCapture?.(e.pointerId);
   e.preventDefault();
 }
@@ -355,12 +360,12 @@ function release(){
   const peg = state.peg, a = clampAim();
   let dx = peg.x - a.x, dy = peg.y - a.y;             // sling fires THROUGH the anchor
   const d = Math.hypot(dx,dy) || 1e-3;
-  // only the pull beyond the rope's natural rest length creates tension
+  // only the pull beyond the tongue's natural rest length creates tension
   const tension = Math.min(d - state.restLen, P.maxStretch);
   head.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
-  aim = null;
+  aim = null; aimPrev = null;
   if(tension < 0.05){
-    // no tension in the string — nothing to launch, just let go
+    // no tension in the tongue — nothing to launch, just let go
     head.setLinvel({x:0, y:0}, true);
     if(pegs.includes(peg)){ attach(peg, true); }
     else { head.setLinearDamping(P.airDrag); state = {mode:'grounded'}; }
@@ -370,12 +375,12 @@ function release(){
   head.setLinearDamping(P.airDrag);
   head.setAngularDamping(P.rollResist);
   if(gameMode==='endless' && pegs.includes(peg)){
-    // used pegs break off and tumble away — no coming back
+    // harvested apples break off and tumble away — no coming back
     peg.dead = true; peg.vy = -1; peg.fade = 1;
   }
-  // fromPhase tracks the pass back through the origin peg: the goo fires
-  // straight through it, so it only becomes re-grabbable once it has entered
-  // and then left the catch radius again (age is a safety fallback).
+  // fromPhase tracks the pass back through the origin apple: the axolotl
+  // fires straight through it, so it only becomes re-grabbable once it has
+  // entered and then left the catch radius again (age is a safety fallback).
   state = {mode:'flying', from: pegs.includes(peg) ? peg : null, fromPhase: 0, age: 0};
   cooldown = P.cooldown; stallFrames = 0;
   sfx.launch();
@@ -389,7 +394,7 @@ document.getElementById('reset').onclick = reset;
 document.getElementById('again').onclick = ()=>{
   if(gameMode==='levels'){
     if(pendingAdvance) level++;
-    else level = 0;
+    else if(state.result==='win') level = 0;   // beat the last level → start over
   }
   reset();
 };
@@ -397,7 +402,7 @@ document.getElementById('again').onclick = ()=>{
 // -------------------------------------------------------------------
 // Auto climb — sweeps launch angle × tension, simulates each shot with
 // the same integration the physics uses, and takes the one that catches
-// the highest peg. Shots that would clip a wall or the spikes are out.
+// the highest apple. Shots that would clip a wall or the thorns are out.
 // -------------------------------------------------------------------
 function autoThink(){
   const peg = state.peg;
@@ -412,16 +417,16 @@ function autoThink(){
     const cx = Math.cos(ang), cy = Math.sin(ang);
     for(let ti = 1; ti <= TENSIONS; ti++){
       const s = P.maxStretch * ti/TENSIONS;
-      // pull-back point sits opposite the launch direction, past rope rest length
+      // pull-back point sits opposite the launch direction, past tongue rest length
       const ax = peg.x - cx*(P.hang + s), ay = peg.y - cy*(P.hang + s);
       if(ax < r || ax > mx()-r) continue;
-      if(ay + r > my() - SPIKE_H) continue;               // don't dip into the spikes
+      if(ay + r > my() - SPIKE_H) continue;               // don't dip into the thorns
       let px = ax, py = ay, vx = cx*s*P.launch, vy = cy*s*P.launch;
       for(let i = 0; i < 240; i++){
         vy += P.gravity*DT; vx *= damp; vy *= damp;
         px += vx*DT; py += vy*DT;
         if(px < r || px > mx()-r) break;                  // wall bounces are a gamble — pass
-        if(py + r > my() - SPIKE_H + 0.15) break;         // spiked
+        if(py + r > my() - SPIKE_H + 0.15) break;         // thorned
         let hit = null;
         for(const p of targets){
           if(Math.hypot(px-p.x, py-p.y) < CR){ hit = p; break; }
@@ -443,16 +448,17 @@ function startAutoShot(){
   head.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
   state = {mode:'aiming', peg: state.peg, restLen: P.hang};
   aim = {x: t.x, y: t.y};
+  aimPrev = {x: t.x, y: t.y};
   autoPlan = {a: plan.a, target: plan.target, from: {x: t.x, y: t.y}, t: 0, dur: 34, hold: 12};
 }
 const autoBtn = document.getElementById('autoBtn');
 function setAuto(on){
   auto = on;
-  autoBtn.textContent = on ? '🤖 Auto: on' : '🤖 Auto climb';
+  autoBtn.textContent = on ? '🤖 Auto: on' : '🤖 Auto';
   autoBtn.classList.toggle('on', on);
   autoWait = -1;
   if(!on && autoPlan){
-    // cancelled mid-pull: let go gently and settle back onto the peg
+    // cancelled mid-pull: let go gently and settle back onto the apple
     autoPlan = null; aim = null;
     head.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
     attach(state.peg, true);
@@ -472,14 +478,30 @@ function clampAim(){
   let x = Math.min(Math.max(peg.x+dx, r), mx()-r);
   let y = Math.min(peg.y+dy, my()-r);
   if(gameMode!=='endless') y = Math.max(y, r);   // no ceiling in endless mode
-  // keep the drag out of the block platforms too
-  for(const b of blocks){
-    const ix = (b.hw + r) - Math.abs(x - b.x);
-    const iy = (b.hh + r) - Math.abs(y - b.y);
-    if(ix > 0 && iy > 0){
-      if(ix < iy) x = b.x + Math.sign(x - b.x || 1)*(b.hw + r);
-      else y = b.y + Math.sign(y - b.y || 1)*(b.hh + r);
+  // sweep from the previous drag position so the pull can't tunnel through a
+  // block: each substep pushes back out on the side the drag came from
+  if(blocks.length && aimPrev){
+    let px = aimPrev.x, py = aimPrev.y;
+    const steps = 6;
+    for(let i=1;i<=steps;i++){
+      let nx = aimPrev.x + (x-aimPrev.x)*i/steps;
+      let ny = aimPrev.y + (y-aimPrev.y)*i/steps;
+      for(const b of blocks){
+        if(Math.abs(nx-b.x) < b.hw+r && Math.abs(ny-b.y) < b.hh+r){
+          const outX = Math.abs(px-b.x) - (b.hw+r);   // ≥0 → came from outside on x
+          const outY = Math.abs(py-b.y) - (b.hh+r);
+          if(outX >= outY) nx = b.x + Math.sign(px-b.x || 1)*(b.hw+r);
+          else             ny = b.y + Math.sign(py-b.y || 1)*(b.hh+r);
+          // corner case: still overlapping → clamp the other axis too
+          if(Math.abs(nx-b.x) < b.hw+r && Math.abs(ny-b.y) < b.hh+r){
+            if(outX >= outY) ny = b.y + Math.sign(py-b.y || 1)*(b.hh+r);
+            else             nx = b.x + Math.sign(px-b.x || 1)*(b.hw+r);
+          }
+        }
+      }
+      px = nx; py = ny;
     }
+    x = px; y = py;
   }
   return {x, y};
 }
@@ -490,20 +512,36 @@ function burst(x, y, color, n=18){
   }
 }
 function attach(peg, quiet=false){
-  // the goo keeps its momentum: the soft rope in tick() catches it,
+  // the axolotl keeps its momentum: the soft tongue in tick() catches it,
   // stretching under load and springing back as it swings in
   head.setLinearDamping(P.ropeDamp);
   state = {mode:'resting', peg};
   stallFrames = 0;
   if(!peg.lit){
-    peg.lit = true; updateScore();
-    burst(peg.x, peg.y, '#8ef0a0');
+    peg.lit = true;
+    apples++; updateHud();
+    burst(peg.x, peg.y, '#ff8f74');
     sfx.light();
   } else if(!quiet){
     sfx.attach();
   }
 }
 function reachedExit(t){ return exit && Math.hypot(t.x-exit.x, t.y-exit.y) < P.exitRadius; }
+function win(){
+  const lit = pegs.filter(p=>p.lit).length;
+  pendingAdvance = level+1 < LEVELS.length;
+  const perfect = pegs.every(p=>p.lit) ? 'Perfect! ' : '';
+  document.getElementById('msgtext').textContent = pendingAdvance
+    ? `${perfect}Level ${level+1} complete! ✨ (🍎 ${lit}/${pegs.length})`
+    : `${perfect}You beat all ${LEVELS.length} levels! 🏆`;
+  document.getElementById('again').textContent = pendingAdvance ? 'Next level' : 'Play again';
+  document.getElementById('msg').style.display = 'flex';
+  head.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
+  burst(exit.x, exit.y, '#78b4ff', 30);
+  sfx.win();
+  updateHud();
+  state = {mode:'done', result:'win'};
+}
 
 // -------------------------------------------------------------------
 // Main loop — fixed 60 Hz physics, draw once per animation frame
@@ -513,7 +551,7 @@ function tick(){
   cooldown = Math.max(0, cooldown-1);
   world.gravity = {x:0, y:P.gravity};   // live gravity tuning
 
-  // auto climb: a beat of rest on each peg, an eased pull-back, then release
+  // auto climb: a beat of rest on each apple, an eased pull-back, then release
   if(auto && gameMode==='endless' && state.mode!=='done'){
     if(state.mode==='resting'){
       if(autoWait < 0) autoWait = 50;
@@ -531,10 +569,12 @@ function tick(){
   }
 
   if(state.mode==='aiming'){
-    head.setNextKinematicTranslation(clampAim());
+    const c = clampAim();
+    head.setNextKinematicTranslation(c);
+    aimPrev = c;                     // next sweep starts from the resolved spot
   }
   if(state.mode==='resting'){
-    // soft rope: tension only exists once the rope is stretched past its rest
+    // soft tongue: tension only exists once it's stretched past its rest
     // length, so a hard catch stretches it and gets sprung back
     const t = head.translation(), peg = state.peg;
     const dx = t.x-peg.x, dy = t.y-peg.y, d = Math.hypot(dx,dy);
@@ -543,7 +583,7 @@ function tick(){
       const v = head.linvel();
       const vr = v.x*nx + v.y*ny;   // radial (stretch) speed
       // spring + radial damping so the stretch-bounce dissipates quickly;
-      // clamped at zero because a rope can only pull, never push
+      // clamped at zero because a tongue can only pull, never push
       const fd = 0.45 * 2*Math.sqrt(P.ropeK * head.mass()) * vr;
       const f = Math.max(P.ropeK * (d - P.hang) + fd, 0) * DT;
       head.applyImpulse({x:-nx*f, y:-ny*f}, true);
@@ -571,7 +611,7 @@ function tick(){
         }
         if(d < CR){ attach(p); landed = true; break; }
       }
-      // once the goo has rolled to a stop it becomes grabbable in place
+      // once the axolotl has rolled to a stop it becomes grabbable in place
       if(!landed){
         const v = head.linvel();
         if(Math.hypot(v.x,v.y) < 0.5){
@@ -583,7 +623,7 @@ function tick(){
       }
     }
   } else if(state.mode==='grounded' || state.mode==='resting'){
-    // still dynamic: it can swing or roll into a peg or the vortex
+    // still dynamic: it can swing or roll into an apple or the vortex
     const t = head.translation();
     if(reachedExit(t)){ win(); }
     else if(state.mode==='grounded'){
@@ -595,19 +635,19 @@ function tick(){
     }
   }
 
-  // endless mode: camera ratchets upward, pegs spawn ahead and fall away behind
+  // endless mode: camera ratchets upward, apples spawn ahead and fall away behind
   if(gameMode==='endless'){
     if(state.mode!=='done'){
       const t = head.translation();
       minY = Math.min(minY, t.y);
       // camera always follows upward; downward only during a real fall —
-      // the ball must be loose AND moving down, so neither pulling down to
+      // the axolotl must be loose AND moving down, so neither pulling down to
       // aim nor the moment just after a launch drags the view down
       const want = Math.min(t.y - my()*0.42, 0);
       const falling = (state.mode==='flying' || state.mode==='grounded') && head.linvel().y > 1;
       if(want < camTarget || falling) camTarget = want;
       genPegsUpTo(camTarget - 15);
-      // only the spikes on the ground kill you
+      // only the thorns on the ground kill you
       if(state.mode!=='aiming' && t.y + P.headRadius > my() - SPIKE_H + 0.15){ gameOver(); }
       const h = Math.max(0, Math.round(baseY - minY));
       if(h !== lastShownH){ lastShownH = h; document.getElementById('height').textContent = h; }
@@ -615,8 +655,8 @@ function tick(){
     for(const p of pegs){
       if(p.dead){ p.vy += P.gravity*DT; p.y += p.vy*DT; p.fade -= 0.008; }
     }
-    // unused pegs stay forever — you might catch one on the way down;
-    // only broken ones get removed once they've faded out
+    // unused apples stay forever — you might catch one on the way down;
+    // only harvested ones get removed once they've faded out
     pegs = pegs.filter(p => !p.dead || p.fade > 0 || p===state.peg || p===state.from);
   }
   camY += (camTarget - camY)*0.08;
@@ -635,7 +675,7 @@ function frame(now){
   acc = Math.min(acc + (now - last), 250);   // cap catch-up after tab switch
   last = now;
   while(acc >= 1000/60){ tick(); acc -= 1000/60; }
-  draw();
+  draw(now);
   requestAnimationFrame(frame);
 }
 
@@ -643,41 +683,29 @@ function gameOver(){
   const h = Math.max(0, Math.round(baseY - minY));
   bestH = Math.max(bestH, h);
   localStorage.setItem('slingBestH', bestH);
-  document.getElementById('best').textContent = bestH;
-  document.getElementById('msgtext').textContent = `💥 Spiked! You climbed ${h} m · Best: ${bestH} m`;
+  document.getElementById('msgtext').textContent =
+    `💥 Thorned! ${h} m · 🍎 ${apples} · Best: ${bestH} m`;
   document.getElementById('again').textContent = 'Climb again';
   document.getElementById('msg').style.display = 'flex';
+  updateHud();
   head.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
   sfx.ground();
-  state = {mode:'done'};
-}
-
-function win(){
-  const lit = pegs.filter(p=>p.lit).length;
-  pendingAdvance = level+1 < LEVELS.length;
-  const perfect = pegs.every(p=>p.lit) ? 'Perfect! ' : '';
-  document.getElementById('msgtext').textContent = pendingAdvance
-    ? `${perfect}Level ${level+1} complete! ✨ (${lit}/${pegs.length} pegs)`
-    : `${perfect}You beat all ${LEVELS.length} levels! 🏆`;
-  document.getElementById('again').textContent = pendingAdvance ? 'Next level' : 'Play again';
-  document.getElementById('msg').style.display = 'flex';
-  head.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
-  burst(exit.x, exit.y, '#78b4ff', 30);
-  sfx.win();
-  state = {mode:'done'};
+  state = {mode:'done', result:'ko'};
 }
 
 // -------------------------------------------------------------------
 // Rendering
 // -------------------------------------------------------------------
-function draw(){
-  const spin = ticks*0.03;
+function draw(now){
   ctx.clearRect(0,0,W,H);
   ctx.save();
-  ctx.translate(0, -camY*S);          // camera (fixed at 0 in levels mode)
+  ctx.translate(0, -camY*S);          // camera
 
-  // altitude markers (endless mode)
+  // the tree — trunk climbs forever, one branch per apple
+  Tree.draw(ctx, {camY, mxm:mx(), mym:my(), S, branches});
+
   if(gameMode==='endless'){
+    // altitude markers
     ctx.font='11px system-ui,sans-serif'; ctx.textAlign='left';
     for(let h=10; h<100000; h+=10){
       const yw = baseY - h;
@@ -690,7 +718,7 @@ function draw(){
       ctx.fillStyle='rgba(255,255,255,.25)';
       ctx.fillText(`${h} m`, 8, yw*S - 4);
     }
-    // spikes along the ground
+    // thorns along the ground
     const tip = (my()-SPIKE_H)*S, base = my()*S, w = 0.6*S;
     ctx.beginPath();
     ctx.moveTo(0, base);
@@ -700,7 +728,7 @@ function draw(){
     ctx.strokeStyle='rgba(255,140,160,.35)'; ctx.lineWidth=1; ctx.stroke();
   }
 
-  // obstacle blocks
+  // obstacle blocks (levels)
   for(const b of blocks){
     const x=(b.x-b.hw)*S, y=(b.y-b.hh)*S, w=b.hw*2*S, h=b.hh*2*S;
     ctx.beginPath();
@@ -709,15 +737,9 @@ function draw(){
     ctx.strokeStyle='#38496b'; ctx.lineWidth=1.5; ctx.stroke();
   }
 
-  // trail behind the flying goo
-  for(const q of trail){
-    ctx.beginPath(); ctx.arc(q.x*S, q.y*S, P.headRadius*S*q.life*0.55, 0, 7);
-    ctx.fillStyle = `rgba(142,240,160,${q.life*0.22})`; ctx.fill();
-  }
-
-  // exit vortex
+  // exit vortex (levels)
   if(exit){
-    const ex=exit.x*S, ey=exit.y*S;
+    const ex=exit.x*S, ey=exit.y*S, spin=ticks*0.03;
     for(let i=3;i>=0;i--){
       ctx.beginPath();
       ctx.arc(ex,ey,10+i*7,spin*(i+1)*0.4, spin*(i+1)*0.4 + Math.PI*1.6);
@@ -727,22 +749,23 @@ function draw(){
     ctx.strokeStyle='rgba(120,180,255,.12)'; ctx.lineWidth=1; ctx.stroke();
   }
 
-  // pegs
+  // trail behind the flying axolotl
+  for(const q of trail){
+    ctx.beginPath(); ctx.arc(q.x*S, q.y*S, P.headRadius*S*q.life*0.55, 0, 7);
+    ctx.fillStyle = `rgba(255,159,196,${q.life*0.22})`; ctx.fill();
+  }
+
+  // apples (the pegs)
   for(const p of pegs){
     if(p.dead){
-      ctx.globalAlpha = Math.max(p.fade, 0);
-      ctx.beginPath(); ctx.arc(p.x*S,p.y*S,9,0,7);
-      ctx.fillStyle='#44506b'; ctx.fill();
-      ctx.globalAlpha = 1;
+      drawAppleSprite(ctx, p.x*S, p.y*S, 10, {fade:p.fade, angle:(1-p.fade)*3});
       continue;
     }
-    ctx.beginPath(); ctx.arc(p.x*S,p.y*S,9,0,7);
-    ctx.fillStyle = p.lit ? '#8ef0a0' : '#5d6b86'; ctx.fill();
-    ctx.strokeStyle='rgba(255,255,255,.25)'; ctx.stroke();
-    if(p.lit){
-      const pulse = 14 + Math.sin(spin*2 + p.x)*1.5;
-      ctx.beginPath(); ctx.arc(p.x*S,p.y*S,pulse,0,7);
-      ctx.strokeStyle='rgba(142,240,160,.25)'; ctx.stroke();
+    drawAppleSprite(ctx, p.x*S, p.y*S, 10);
+    if(p===state.peg && (state.mode==='resting' || state.mode==='aiming')){
+      const pulse = 15 + Math.sin(ticks*0.06)*1.5;
+      ctx.beginPath(); ctx.arc(p.x*S, p.y*S, pulse, 0, 7);
+      ctx.strokeStyle='rgba(255,220,160,.3)'; ctx.lineWidth=1.5; ctx.stroke();
     }
   }
 
@@ -757,31 +780,11 @@ function draw(){
   const t = head.translation();
   const hx=t.x*S, hy=t.y*S;
 
-  // rope: only while tethered (resting on the rope joint, or aiming)
-  if(state.peg && (state.mode==='resting' || state.mode==='aiming')){
-    let ropeColor = '#7fe6a8', width = 2;
-    if(state.mode==='aiming'){
-      // color shifts green→red with tension
-      const a = clampAim();
-      const f = Math.min(Math.max(Math.hypot(a.x-state.peg.x, a.y-state.peg.y)-state.restLen, 0)/P.maxStretch, 1);
-      const r = Math.round(127 + f*128), g = Math.round(230 - f*140);
-      ropeColor = `rgb(${r},${g},110)`; width = 3 + f*4;
-    } else {
-      // resting: warm tint + thinning as the soft rope stretches under load
-      const d = Math.hypot(t.x-state.peg.x, t.y-state.peg.y);
-      const f = Math.min(Math.max(d-P.hang, 0)/1.2, 1);
-      ropeColor = `rgb(${127+Math.round(f*128)},${230-Math.round(f*60)},${168-Math.round(f*80)})`;
-      width = 2 - f*0.8;
-    }
-    ctx.beginPath(); ctx.moveTo(state.peg.x*S, state.peg.y*S); ctx.lineTo(hx,hy);
-    ctx.strokeStyle = ropeColor; ctx.lineWidth = width; ctx.stroke();
-  }
-
-  // AI's chosen peg gets a pulsing marker while it lines up the shot
+  // AI's chosen apple gets a pulsing marker while it lines up the shot
   if(autoPlan){
     const p = autoPlan.target;
     ctx.beginPath(); ctx.setLineDash([4,4]);
-    ctx.arc(p.x*S, p.y*S, 14 + Math.sin(ticks*0.15)*2, 0, 7);
+    ctx.arc(p.x*S, p.y*S, 16 + Math.sin(ticks*0.15)*2, 0, 7);
     ctx.strokeStyle='rgba(255,215,120,.8)'; ctx.lineWidth=2; ctx.stroke();
     ctx.setLineDash([]);
   }
@@ -817,21 +820,29 @@ function draw(){
     ctx.setLineDash([]);
   }
 
-  // head (the goo) — rigid circle; rotating spots make rolling visible
-  const R = P.headRadius*S;
-  ctx.save();
-  ctx.translate(hx,hy);
-  ctx.beginPath(); ctx.arc(0,0,R,0,7);
-  const g=ctx.createRadialGradient(-R*0.3,-R*0.3,2,0,0,R);
-  g.addColorStop(0,'#b6ffcf'); g.addColorStop(1,'#3fbf6f');
-  ctx.fillStyle=g; ctx.fill();
-  ctx.rotate(head.rotation());
-  ctx.fillStyle='rgba(16,74,44,.55)';
-  for(let i=0;i<3;i++){
-    const a = i*Math.PI*2/3;
-    ctx.beginPath(); ctx.arc(Math.cos(a)*R*0.55, Math.sin(a)*R*0.55, R*0.2, 0, 7); ctx.fill();
+  // the axolotl — its tongue replaces the rope
+  {
+    let axState = 'grounded', tongue = null, tension = 0;
+    if(state.mode==='resting' || state.mode==='aiming'){
+      axState = state.mode;
+      tongue = {x: state.peg.x*S, y: state.peg.y*S};
+      const d = Math.hypot(t.x-state.peg.x, t.y-state.peg.y);
+      tension = state.mode==='aiming'
+        ? Math.min(Math.max((d - state.restLen)/P.maxStretch, 0), 1)
+        : Math.min(Math.max((d - P.hang)/1.2, 0), 1);   // hard-catch stretch
+    } else if(state.mode==='flying'){
+      axState = 'flying';
+    } else if(state.mode==='done'){
+      axState = state.result==='win' ? 'win' : 'ko';
+    }
+    const v = head.linvel();
+    drawAxolotl(ctx, {
+      x: hx, y: hy, r: P.headRadius*S, t: now,
+      state: axState, tongue, tension,
+      vx: v.x*S, vy: v.y*S, seed: 0
+    });
   }
-  ctx.restore();
+
   ctx.restore();   // camera
 }
 

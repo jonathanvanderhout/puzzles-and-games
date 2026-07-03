@@ -1,0 +1,316 @@
+// art.js — the axolotl character + apple sprites.
+// Everything scales to `r`, the physics ball radius in px (headRadius * S).
+'use strict';
+const TAU = Math.PI*2;
+
+// ====================================================================
+// drawAxolotl(ctx, opts)
+//   x, y      px — centre of the physics ball
+//   r         px — physics ball radius; art scales to it
+//   t         ms — clock for ambient animation (breathing, gill sway, blink)
+//   state     'resting' | 'aiming' | 'flying' | 'grounded' | 'win' | 'ko'
+//   tongue    {x,y} px | null — peg / anchor the tongue is holding (replaces the rope)
+//   tension   0..1  — aiming pull; straightens the tongue, squashes the body,
+//                     puts on the determined face
+//   vx, vy    px/s  — velocity while flying: tilt, stretch, gills stream back
+//   showTongue        master toggle (the "no tongue" art variant)
+//   seed      any number — de-syncs ambient animation between instances
+// ====================================================================
+function drawAxolotl(ctx, o){
+  const r = o.r, state = o.state || 'resting';
+  const T = (o.t||0)*0.001 + (o.seed||0)*7.31;
+  const tension = Math.min(Math.max(o.tension||0, 0), 1);
+  const vx = o.vx||0, vy = o.vy||0;
+  const speed = Math.hypot(vx, vy);
+  const hasTongue = o.showTongue !== false && !!o.tongue && state !== 'ko';
+
+  // ---------------- pose per state ----------------
+  let ang = 0, sx = 1, sy = 1, flip = 1;
+  let gillDrift = {x:0, y:0}, gillSpread = 1;
+  let legSplay = 0.3, legLen = 1, tailMode = 'idle';
+  let eyes = 'dot', mouth = 'smile';
+  const bph = (T + 0.9) % 4.1;
+  let blink = bph < 0.22 ? Math.sin(bph/0.22*Math.PI) : 0;
+
+  if(state === 'resting'){
+    ang = Math.sin(T*1.6)*0.06;
+    sy = 1 + Math.sin(T*2.1)*0.025; sx = 2 - sy;          // breathing
+    gillDrift = {x: Math.sin(T*1.1)*0.12, y: 0};
+    if(hasTongue) mouth = 'open';
+  }
+  else if(state === 'aiming'){
+    if(o.tongue){
+      const a = Math.atan2(o.tongue.y-o.y, o.tongue.x-o.x);
+      ang = Math.sin(a + Math.PI/2)*0.35*tension;          // lean into the pull
+    }
+    sy = 1 + 0.16*tension; sx = 1 - 0.11*tension;          // stretched on the line
+    gillSpread = 1 - 0.3*tension;                          // gills pin back
+    eyes = 'narrow'; mouth = hasTongue ? 'open' : 'tight';
+    blink = 0;
+  }
+  else if(state === 'flying'){
+    flip = vx < -20 ? -1 : 1;
+    const tilt = Math.atan2(vy, Math.abs(vx) || 1);
+    ang = tilt*0.5*flip;
+    const st = Math.min(speed/700, 1)*0.22;
+    sx = 1 + st; sy = 1 - st*0.7;
+    const gs = Math.min(speed/350, 1);
+    gillDrift = {x: -0.9*gs, y: 0.1*gs};                   // streaming behind
+    legSplay = 0; legLen = 0.45;                           // tucked in
+    tailMode = 'flying';
+    mouth = 'open'; blink = 0;                             // wheee
+  }
+  else if(state === 'grounded'){
+    sy = 0.88 + Math.sin(T*2.3)*0.02; sx = 2 - sy;         // squashed flat, breathing
+    legSplay = 0.55; tailMode = 'grounded';
+    gillDrift = {x: Math.sin(T*1.3)*0.1, y: -0.05};
+  }
+  else if(state === 'win'){
+    const b = Math.abs(Math.sin(T*3.4));
+    sy = 1 + b*0.09; sx = 1 - b*0.055;
+    ang = Math.sin(T*3.4)*0.06;
+    gillDrift = {x: Math.sin(T*4)*0.2, y: -0.15};          // gills perk up
+    eyes = 'happy'; mouth = 'open';
+  }
+  else if(state === 'ko'){
+    ang = 0.14; sy = 0.9; sx = 1.1;
+    gillDrift = {x: 0.05, y: 0.85};                        // gills wilt
+    legSplay = 0.8; legLen = 0.8;
+    eyes = 'x'; mouth = 'o'; blink = 0;
+  }
+
+  // mouth in world space (local (0, .34) through the same transform) — the
+  // tongue is drawn last, in world space, so it lies over the body
+  const mw = {
+    x: o.x - Math.sin(ang)*0.34*sy*r,
+    y: o.y + Math.cos(ang)*0.34*sy*r
+  };
+
+  ctx.save();
+  ctx.translate(o.x, o.y);
+  ctx.rotate(ang);
+  ctx.scale(r*sx*flip, r*sy);
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+
+  axTail(ctx, T, tailMode);
+  axGills(ctx, gillSpread, gillDrift, T);
+  axLegs(ctx, legSplay, legLen, r);
+  axBody(ctx, r);
+  axFace(ctx, eyes, mouth, blink, r);
+
+  ctx.restore();
+
+  if(hasTongue) axTongue(ctx, mw, o.tongue, tension, r);
+  else if(state === 'ko') axTongueLimp(ctx, mw, r, flip);
+}
+
+// ---- pieces (unit space: body radius = 1) --------------------------
+function axBody(c, r){
+  const g = c.createRadialGradient(-0.35,-0.4,0.1, 0,0,1.12);
+  g.addColorStop(0,'#ffe2ee'); g.addColorStop(.55,'#f9bcd7'); g.addColorStop(1,'#ee9ac0');
+  c.fillStyle = g;
+  c.beginPath(); c.arc(0,0,1,0,TAU); c.fill();
+  c.fillStyle = 'rgba(255,238,246,.5)';                      // soft belly
+  c.beginPath(); c.ellipse(0,0.48,0.6,0.32,0,0,TAU); c.fill();
+  c.strokeStyle = 'rgba(255,255,255,.3)'; c.lineWidth = 0.055; // rim light
+  c.beginPath(); c.arc(0,0,0.9,-2.35,-0.85); c.stroke();
+  if(r >= 18){                                               // speckles at bigger sizes
+    c.fillStyle = 'rgba(255,255,255,.18)';
+    for(const [px,py,pr] of [[-0.5,-0.42,0.05],[-0.14,-0.62,0.04],[0.3,-0.55,0.055],[0.58,-0.3,0.04]]){
+      c.beginPath(); c.arc(px,py,pr,0,TAU); c.fill();
+    }
+  }
+}
+
+function axFrond(c, bx, by, dirA, len, drift, T, ph){
+  const N = 6, pts = [];
+  for(let i=0;i<=N;i++){
+    const u = i/N, sw = Math.sin(T*2.2 + ph + u*2)*0.05*u;
+    pts.push({
+      x: bx + Math.cos(dirA)*len*u - Math.sin(dirA)*sw + drift.x*u*u*0.6,
+      y: by + Math.sin(dirA)*len*u + Math.cos(dirA)*sw + drift.y*u*u*0.6
+    });
+  }
+  // feathery barbs with pale tips
+  for(const u of [0.3, 0.55, 0.8]){
+    const i = Math.round(u*N), p = pts[i];
+    let tx = pts[i+1].x-pts[i-1].x, ty = pts[i+1].y-pts[i-1].y;
+    const tl = Math.hypot(tx,ty)||1; tx/=tl; ty/=tl;
+    const bl = len*0.42*(1-u*0.55);
+    for(const s of [-1,1]){
+      let dx = -ty*s + tx*0.5, dy = tx*s + ty*0.5;
+      const dl = Math.hypot(dx,dy); dx/=dl; dy/=dl;
+      c.strokeStyle = '#f78fb8'; c.lineWidth = 0.055;
+      c.beginPath(); c.moveTo(p.x,p.y); c.lineTo(p.x+dx*bl, p.y+dy*bl); c.stroke();
+      c.fillStyle = '#ffc9de';
+      c.beginPath(); c.arc(p.x+dx*bl, p.y+dy*bl, 0.033, 0, TAU); c.fill();
+    }
+  }
+  // tapered stalk
+  c.strokeStyle = '#e26f9c';
+  c.lineWidth = 0.09;
+  c.beginPath(); c.moveTo(pts[0].x,pts[0].y);
+  for(let i=1;i<=N;i++) c.lineTo(pts[i].x,pts[i].y);
+  c.stroke();
+  c.lineWidth = 0.13;
+  c.beginPath(); c.moveTo(pts[0].x,pts[0].y); c.lineTo(pts[2].x,pts[2].y); c.stroke();
+  c.fillStyle = '#ffc9de';
+  c.beginPath(); c.arc(pts[N].x,pts[N].y,0.05,0,TAU); c.fill();
+}
+
+function axGills(c, spread, drift, T){
+  // the signature: three feathery fronds per side, fanned from behind the head
+  for(const s of [-1,1]){
+    for(let i=0;i<3;i++){
+      const bA = -Math.PI/2 + s*(0.45 + i*0.4);
+      const dA = -Math.PI/2 + s*(0.35 + i*0.6)*spread;
+      axFrond(c, Math.cos(bA)*0.86, Math.sin(bA)*0.86, dA,
+              [0.58,0.66,0.52][i], drift, T, i*1.7 + (s+1)*2.4);
+    }
+  }
+}
+
+function axLegs(c, splay, lenF, r){
+  c.strokeStyle = '#f2a2c4';
+  for(const s of [-1,1]){
+    // stubby front leg
+    let a = Math.PI/2 - s*splay;
+    const fx = s*0.38, fy = 0.72, fl = 0.3*lenF;
+    c.lineWidth = 0.2;
+    c.beginPath(); c.moveTo(fx,fy); c.lineTo(fx+Math.cos(a)*fl, fy+Math.sin(a)*fl); c.stroke();
+    if(r >= 20 && lenF > 0.6){                       // comically small toes
+      c.fillStyle = '#ef98bd';
+      for(let f=-1; f<=1; f++){
+        const ta = a + f*0.5;
+        c.beginPath();
+        c.arc(fx+Math.cos(a)*fl+Math.cos(ta)*0.06, fy+Math.sin(a)*fl+Math.sin(ta)*0.06, 0.045, 0, TAU);
+        c.fill();
+      }
+    }
+    // hind foot peeking out the side
+    a = Math.PI/2 - s*(0.55 + splay*0.9);
+    c.lineWidth = 0.16;
+    c.beginPath(); c.moveTo(s*0.74,0.40);
+    c.lineTo(s*0.74+Math.cos(a)*0.24*lenF, 0.40+Math.sin(a)*0.24*lenF); c.stroke();
+  }
+}
+
+function axTail(c, T, mode){
+  const wag = Math.sin(T*3.1)*0.1;
+  let tipX = -1.32, tipY = 0.34+wag, top = 0.16, bot = 0.52;
+  if(mode === 'flying'){ tipX = -1.58; tipY = 0.05 + Math.sin(T*9)*0.14; top = 0.0; bot = 0.45; }
+  if(mode === 'grounded'){ tipX = -1.35; tipY = 0.55 + wag*0.4; top = 0.3; bot = 0.62; }
+  // translucent fin membrane, then the fleshy core
+  c.fillStyle = 'rgba(250,178,210,.5)';
+  c.beginPath();
+  c.moveTo(-0.6, top-0.08);
+  c.quadraticCurveTo((tipX-0.6)*0.55, top-0.24, tipX, tipY);
+  c.quadraticCurveTo((tipX-0.6)*0.55, bot+0.18, -0.6, bot+0.08);
+  c.closePath(); c.fill();
+  c.fillStyle = '#f4a8c8';
+  c.beginPath();
+  c.moveTo(-0.6, top+0.06);
+  c.quadraticCurveTo(-1.0, (top+bot)/2-0.14, tipX, tipY);
+  c.quadraticCurveTo(-1.0, (top+bot)/2+0.16, -0.6, bot-0.04);
+  c.closePath(); c.fill();
+}
+
+function axFace(c, eyes, mouth, blink, r){
+  for(const s of [-1,1]){
+    c.save(); c.translate(s*0.36, -0.16);
+    if(eyes === 'x'){
+      c.strokeStyle = '#241420'; c.lineWidth = 0.07;
+      c.beginPath();
+      c.moveTo(-0.1,-0.1); c.lineTo(0.1,0.1);
+      c.moveTo(0.1,-0.1);  c.lineTo(-0.1,0.1);
+      c.stroke();
+    } else if(eyes === 'happy'){
+      c.strokeStyle = '#241420'; c.lineWidth = 0.075;
+      c.beginPath(); c.arc(0, 0.06, 0.13, Math.PI, TAU); c.stroke();
+    } else {
+      const open = (eyes === 'narrow' ? 0.55 : 1)*(1-blink);
+      c.scale(1, Math.max(0.12, open));
+      c.fillStyle = '#241420';
+      c.beginPath(); c.arc(0,0,0.14,0,TAU); c.fill();
+      c.fillStyle = 'rgba(255,255,255,.9)';
+      c.beginPath(); c.arc(-0.045,-0.05,0.05,0,TAU); c.fill();
+      c.fillStyle = 'rgba(255,255,255,.55)';
+      c.beginPath(); c.arc(0.05,0.05,0.026,0,TAU); c.fill();
+    }
+    c.restore();
+    if(eyes === 'narrow'){                                    // determined brows
+      c.strokeStyle = '#c76a92'; c.lineWidth = 0.05;
+      c.beginPath(); c.moveTo(s*0.22,-0.36); c.lineTo(s*0.5,-0.29); c.stroke();
+    }
+  }
+  // permanent blush
+  c.fillStyle = 'rgba(255,110,155,.4)';
+  for(const s of [-1,1]){ c.beginPath(); c.ellipse(s*0.6,0.1,0.15,0.1,0,0,TAU); c.fill(); }
+  // mouth
+  if(mouth === 'open'){
+    c.fillStyle = '#7c2f50';
+    c.beginPath(); c.ellipse(0,0.33,0.14,0.16,0,0,TAU); c.fill();
+    c.fillStyle = '#ff7fa8';
+    c.beginPath(); c.ellipse(0,0.41,0.09,0.065,0,0,TAU); c.fill();
+  } else if(mouth === 'o'){
+    c.fillStyle = '#7c2f50';
+    c.beginPath(); c.ellipse(0,0.32,0.08,0.09,0,0,TAU); c.fill();
+  } else if(mouth === 'tight'){
+    c.strokeStyle = '#b25577'; c.lineWidth = 0.07;
+    c.beginPath(); c.arc(0,0.18,0.2,0.5,Math.PI-0.5); c.stroke();
+  } else {
+    // the famous gentle upturned smile
+    c.strokeStyle = '#b25577'; c.lineWidth = 0.07;
+    c.beginPath(); c.arc(0,0.1,0.3,0.35,Math.PI-0.35); c.stroke();
+  }
+}
+
+// tongue in world space: a straight taut line from mouth to anchor,
+// thinning as aiming tension rises. This IS the rope.
+function axTongue(ctx, mouth, target, tension, r){
+  const w = Math.max(2.2, r*0.2)*(1 - 0.35*tension);
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = '#d6497e'; ctx.lineWidth = w;
+  ctx.beginPath(); ctx.moveTo(mouth.x,mouth.y); ctx.lineTo(target.x,target.y); ctx.stroke();
+  ctx.strokeStyle = '#ff7fa8'; ctx.lineWidth = w*0.55;
+  ctx.beginPath(); ctx.moveTo(mouth.x,mouth.y); ctx.lineTo(target.x,target.y); ctx.stroke();
+  // sticky pad wrapped over the anchor
+  ctx.fillStyle = '#ff5c8d';
+  ctx.beginPath(); ctx.arc(target.x,target.y, Math.max(3, r*0.24), 0, TAU); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,.45)';
+  ctx.beginPath(); ctx.arc(target.x-r*0.06, target.y-r*0.06, Math.max(1.2, r*0.08), 0, TAU); ctx.fill();
+}
+
+function axTongueLimp(ctx, mouth, r, flip){
+  ctx.strokeStyle = '#ff7fa8'; ctx.lineWidth = Math.max(2, r*0.16); ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(mouth.x, mouth.y);
+  ctx.quadraticCurveTo(mouth.x + flip*r*0.22, mouth.y + r*0.3, mouth.x + flip*r*0.3, mouth.y + r*0.55);
+  ctx.stroke();
+}
+
+// ====================================================================
+// drawAppleSprite(ctx, x, y, r, opts) — the pegs.
+//   r      px — visual apple radius
+//   fade   0..1 — falling/harvested apples fade out
+//   angle  rad — tumble while falling
+// ====================================================================
+function drawAppleSprite(ctx, x, y, r, o={}){
+  ctx.save();
+  ctx.translate(x, y);
+  if(o.fade !== undefined) ctx.globalAlpha = Math.max(0, Math.min(1, o.fade));
+  ctx.rotate(o.angle || 0);
+  // stem + leaf
+  ctx.strokeStyle = '#5b3d22'; ctx.lineWidth = Math.max(1.5, r*0.2); ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(0,-r*0.7); ctx.quadraticCurveTo(r*0.15,-r*1.2, r*0.35,-r*1.45); ctx.stroke();
+  ctx.fillStyle = '#4e9e57';
+  ctx.beginPath(); ctx.ellipse(r*0.62,-r*1.22, r*0.5, r*0.26, -0.5, 0, TAU); ctx.fill();
+  // fruit
+  const g = ctx.createRadialGradient(-r*0.35,-r*0.35, r*0.15, 0,0, r*1.15);
+  g.addColorStop(0,'#ff8f74'); g.addColorStop(.45,'#ee4b4b'); g.addColorStop(1,'#b3242f');
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.arc(0,0,r,0,TAU); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,.55)';
+  ctx.beginPath(); ctx.ellipse(-r*0.4,-r*0.45, r*0.22, r*0.34, -0.6, 0, TAU); ctx.fill();
+  ctx.restore();
+}

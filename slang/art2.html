@@ -299,20 +299,15 @@ function axFace(c, eyes, mouth, blink, r){
   }
 }
 
-// tongue in world space: bows around the cheek so it never crosses the face,
-// straightening and thinning as aiming tension rises. This IS the rope.
+// tongue in world space: a straight taut line from mouth to anchor,
+// thinning as aiming tension rises. This IS the rope.
 function axTongue(ctx, mouth, target, tension, r){
-  const dx = target.x-mouth.x, dy = target.y-mouth.y, d = Math.hypot(dx,dy)||1;
-  const px = -dy/d, py = dx/d;
-  const bow = d*0.22*(1 - tension*0.85);
-  const sag = d*0.10*(1 - tension);
-  const cx = mouth.x + dx/2 + px*bow, cy = mouth.y + dy/2 + py*bow + sag;
   const w = Math.max(2.2, r*0.2)*(1 - 0.35*tension);
   ctx.lineCap = 'round';
   ctx.strokeStyle = '#d6497e'; ctx.lineWidth = w;
-  ctx.beginPath(); ctx.moveTo(mouth.x,mouth.y); ctx.quadraticCurveTo(cx,cy,target.x,target.y); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(mouth.x,mouth.y); ctx.lineTo(target.x,target.y); ctx.stroke();
   ctx.strokeStyle = '#ff7fa8'; ctx.lineWidth = w*0.55;
-  ctx.beginPath(); ctx.moveTo(mouth.x,mouth.y); ctx.quadraticCurveTo(cx,cy,target.x,target.y); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(mouth.x,mouth.y); ctx.lineTo(target.x,target.y); ctx.stroke();
   // sticky pad wrapped over the peg
   ctx.fillStyle = '#ff5c8d';
   ctx.beginPath(); ctx.arc(target.x,target.y, Math.max(3, r*0.24), 0, TAU); ctx.fill();
