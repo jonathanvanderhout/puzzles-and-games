@@ -24,14 +24,6 @@
     background:rgba(8,12,20,.7);font-size:28px;color:#8ef0a0;flex-direction:column;gap:16px;z-index:20;
     text-align:center;padding:0 16px}
   .hint{opacity:.6;font-size:12px;max-width:480px;text-align:center}
-  #editBar{display:none;flex-direction:column;gap:6px;align-items:center;font-size:12px;padding:0 8px}
-  #editBar .erow{display:flex;gap:6px;flex-wrap:wrap;justify-content:center;align-items:center}
-  #editBar input{background:#1a2438;border:1px solid #38496b;color:#cdd6e4;border-radius:6px;
-    padding:5px 6px;font-size:12px}
-  #editBar input[type=number]{width:58px}
-  #editBar label{color:#aab6d4;display:flex;gap:4px;align-items:center}
-  #editBar button.mat{border-width:2px;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.6)}
-  #editBar button.mat.on{outline:2px solid #fff}
   @media (max-height:700px), (max-width:600px){ .hint{display:none} }
 
   /* --- tuning panel (desktop only) --- */
@@ -64,28 +56,6 @@
       <button id="editBtn" title="Level editor">✏️</button>
       <button id="mute" title="Toggle sound">🔊</button>
     </div>
-    <div id="editBar">
-      <div class="erow" id="edTools">
-        <button data-tool="select" class="on" title="Drag things around; drag empty space to pan">✥ Move</button>
-        <button data-tool="block" title="Drag out a rectangle">▭ Block</button>
-        <button data-tool="apple" title="Click to place an apple">🍎 Apple</button>
-        <button data-tool="exit" title="Click to place the goal">🌀 Exit</button>
-        <button data-tool="erase" title="Click a thing to remove it">✖ Erase</button>
-      </div>
-      <div class="erow" id="edMats"></div>
-      <div class="erow">
-        <label>W <input id="edW" type="number" min="9.6" max="96" step="0.1"></label>
-        <label>H <input id="edH" type="number" min="16" max="96" step="0.1"></label>
-        <input id="edName" placeholder="Level name" maxlength="24" style="width:110px">
-        <button id="edTest">▶ Test</button>
-        <button id="edSave">💾 Save</button>
-      </div>
-      <div class="erow">
-        <button id="edNew">✚ New</button>
-        <select id="edLoad"><option value="">Load saved…</option></select>
-        <button id="edDel" title="Delete the level chosen in Load">🗑</button>
-      </div>
-    </div>
     <canvas id="c" width="480" height="800"></canvas>
     <span class="hint">Drag the axolotl and release to sling it <b>through</b> its tongue anchor.
       Whenever it touches something you can grab it right there. <b>R</b> restarts.</span>
@@ -109,6 +79,7 @@
 
 <script src="art.js"></script>
 <script src="tree.js"></script>
+<script src="designer.js"></script>
 <script type="module">
 import RAPIER from 'https://cdn.jsdelivr.net/npm/@dimforge/rapier2d-compat@0.14.0/+esm';
 await RAPIER.init();
@@ -153,18 +124,7 @@ const P = {};   // flat live values
 for(const g of Object.values(PARAMS)) for(const p of g) P[p.k] = p.v;
 const DEFAULTS = {...P};
 
-// -------------------------------------------------------------------
-// Materials — what a block is made of. Physics + look in one place.
-// fRule:'min' lets low friction win the contact (ice actually slides);
-// rRule:'max' lets high restitution win (bouncy actually launches).
-// Blocks without a material use the tuning-panel defaults (old levels).
-// -------------------------------------------------------------------
-const MATERIALS = {
-  stone:  {label:'Stone',  friction:1.0,  restitution:0.3,  fill:'#22304d', stroke:'#38496b'},
-  wood:   {label:'Wood',   friction:1.2,  restitution:0.15, fill:'#4a3226', stroke:'#6b4a36'},
-  ice:    {label:'Ice',    friction:0.04, restitution:0.05, fill:'#274c66', stroke:'#7fd4ff', fRule:'min'},
-  bouncy: {label:'Bouncy', friction:0.9,  restitution:0.95, fill:'#5a2440', stroke:'#ff7fa8', rRule:'max'},
-};
+// MATERIALS comes from art.js — shared with the level designer.
 
 // -------------------------------------------------------------------
 // Levels (positions in meters, world is 9.6 × 16, y points down).
@@ -250,6 +210,65 @@ function trunksFor(w){                          // one tree per ~screen of width
 let lvlW = 9.6, lvlH = 16;                     // current world bounds (= screen unless a big level)
 let TRUNKS = [4.8];                            // tree trunk x positions
 
+// ---- designer-made polygon obstacles ----
+// {verts:[{x,y}...], mat, body:'static'|'dynamic'|'kinematic', patrol:{dx,dy,speed}}
+let polys = [], polyBodies = [];
+function polyCentroid(v){
+  let x=0, y=0;
+  for(const p of v){ x+=p.x; y+=p.y; }
+  return {x:x/v.length, y:y/v.length};
+}
+function pointInPoly(x, y, v){
+  let inside = false;
+  for(let i=0, j=v.length-1; i<v.length; j=i++){
+    if((v[i].y>y) !== (v[j].y>y) &&
+       x < (v[j].x-v[i].x)*(y-v[i].y)/(v[j].y-v[i].y) + v[i].x) inside = !inside;
+  }
+  return inside;
+}
+function pointInTri(px, py, a, b, c){
+  const d1=(px-b.x)*(a.y-b.y)-(a.x-b.x)*(py-b.y);
+  const d2=(px-c.x)*(b.y-c.y)-(b.x-c.x)*(py-c.y);
+  const d3=(px-a.x)*(c.y-a.y)-(c.x-a.x)*(py-a.y);
+  return !(((d1<0)||(d2<0)||(d3<0)) && ((d1>0)||(d2>0)||(d3>0)));
+}
+// ear clipping: concave polygons become fans of triangle colliders
+function triangulate(vertsIn){
+  let v = vertsIn.slice();
+  let area = 0;
+  for(let i=0;i<v.length;i++){ const j=(i+1)%v.length; area += v[i].x*v[j].y - v[j].x*v[i].y; }
+  if(area < 0) v = v.slice().reverse();
+  const idx = v.map((_,i)=>i), tris = [];
+  let guard = 0;
+  while(idx.length > 3 && guard++ < 500){
+    let clipped = false;
+    for(let i=0;i<idx.length;i++){
+      const ia = idx[(i+idx.length-1)%idx.length], ib = idx[i], ic = idx[(i+1)%idx.length];
+      const a=v[ia], b=v[ib], c=v[ic];
+      if((b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x) <= 1e-9) continue;   // reflex/degenerate
+      let ear = true;
+      for(const k of idx){
+        if(k===ia||k===ib||k===ic) continue;
+        if(pointInTri(v[k].x, v[k].y, a, b, c)){ ear=false; break; }
+      }
+      if(ear){ tris.push([a,b,c]); idx.splice(i,1); clipped = true; break; }
+    }
+    if(!clipped) break;                       // self-intersecting — keep what we have
+  }
+  if(idx.length===3) tris.push([v[idx[0]],v[idx[1]],v[idx[2]]]);
+  return tris;
+}
+function polyWorldVerts(pb){
+  const t = pb.body.translation(), rot = pb.body.rotation();
+  const cr = Math.cos(rot), sr = Math.sin(rot);
+  return pb.local.map(p=>({x:t.x + cr*p.x - sr*p.y, y:t.y + sr*p.x + cr*p.y}));
+}
+function distToSeg(x, y, a, b){
+  const dx=b.x-a.x, dy=b.y-a.y, l2=dx*dx+dy*dy;
+  const t = l2 ? Math.min(Math.max(((x-a.x)*dx+(y-a.y)*dy)/l2, 0), 1) : 0;
+  return Math.hypot(x-(a.x+t*dx), y-(a.y+t*dy));
+}
+
 // -------------------------------------------------------------------
 // Continuous climb state (world is 9.6 × 16 m, y points down)
 // -------------------------------------------------------------------
@@ -302,6 +321,31 @@ function makeWorld(){
     for(const b of blocks) wall(b.x, b.y, b.hw, b.hh, b.mat);
   }
 
+  // designer polygons: any shape, any material, static/dynamic/kinematic
+  polyBodies = [];
+  for(const pl of polys){
+    if(!pl.verts || pl.verts.length < 3) continue;
+    const M = MATERIALS[pl.mat] || MATERIALS.stone;
+    const c = polyCentroid(pl.verts);
+    const local = pl.verts.map(p=>({x:p.x-c.x, y:p.y-c.y}));
+    const bd = pl.body==='dynamic'   ? RAPIER.RigidBodyDesc.dynamic().setLinearDamping(0.05).setAngularDamping(0.2)
+             : pl.body==='kinematic' ? RAPIER.RigidBodyDesc.kinematicPositionBased()
+             : RAPIER.RigidBodyDesc.fixed();
+    bd.setTranslation(c.x, c.y);
+    const body = world.createRigidBody(bd);
+    for(const tri of triangulate(local)){
+      const desc = RAPIER.ColliderDesc.triangle(tri[0], tri[1], tri[2])
+        .setRestitution(M.restitution)
+        .setFriction(M.friction)
+        .setDensity(M.density || 1)
+        .setFrictionCombineRule(M.fRule==='min'
+          ? RAPIER.CoefficientCombineRule.Min : RAPIER.CoefficientCombineRule.Max);
+      if(M.rRule==='max') desc.setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Max);
+      world.createCollider(desc, body);
+    }
+    polyBodies.push({body, def:pl, local, base:c});
+  }
+
   // the axolotl starts hanging BELOW its apple (gravity is +y = down)
   const start = pegs[0];
   const bd = RAPIER.RigidBodyDesc.dynamic()
@@ -331,7 +375,7 @@ function reset(){
   if(gameMode==='endless'){
     lvlW = mx(); lvlH = my(); TRUNKS = [mx()/2];
     pegs = [{...START, lit:false}];
-    exit = null; blocks = [];
+    exit = null; blocks = []; polys = [];
     branches = [Tree.makeBranch(pegs[0], TRUNKS)];
     genY = START.y - 2.5;
     baseY = START.y + P.hang; minY = baseY; lastShownH = -1;
@@ -347,6 +391,7 @@ function reset(){
     pegs = L.pegs.map(p=>({...p, lit:false}));
     exit = L.exit;
     blocks = L.blocks || [];
+    polys = L.polys || [];
     branches = pegs.map(p=>Tree.makeBranch(p, TRUNKS));
     // open framed on the start apple, clamped inside the level
     camX = camTargetX = Math.min(Math.max(pegs[0].x - mx()/2, 0), Math.max(lvlW - mx(), 0));
@@ -384,7 +429,7 @@ function syncModeUI(){
 document.getElementById('modeBtn').onclick = ()=>{
   gameMode = gameMode==='levels' ? 'endless' : 'levels';
   testing = false;
-  if(ed.active) exitEditor();
+  if(designing){ Designer.close(); designing = false; }
   if(gameMode==='levels') setAuto(false);
   syncModeUI();
   reset();
@@ -439,10 +484,15 @@ function nearSurface(){
     const qy = Math.max(Math.abs(t.y-b.y)-b.hh, 0);
     gap = Math.min(gap, Math.hypot(qx,qy));
   }
+  for(const pb of polyBodies){
+    const wv = polyWorldVerts(pb);
+    for(let i=0;i<wv.length;i++)
+      gap = Math.min(gap, distToSeg(t.x, t.y, wv[i], wv[(i+1)%wv.length]));
+  }
   return gap - P.headRadius < pad;
 }
 function down(e){
-  if(ed.active){ edDown(e); e.preventDefault(); return; }
+  if(designing) return;
   const p = pointer(e), t = head.translation();
   if(Math.hypot(p.x-t.x, p.y-t.y) >= P.grabRadius) return;
   if(state.mode === 'resting'){
@@ -460,11 +510,11 @@ function down(e){
   e.preventDefault();
 }
 function move(e){
-  if(ed.active){ edMove(e); return; }
+  if(designing) return;
   if(state.mode==='aiming'){ aim = pointer(e); e.preventDefault(); }
 }
 function up(e){
-  if(ed.active){ edUp(e); return; }
+  if(designing) return;
   if(state.mode!=='aiming' || autoPlan) return;   // the AI owns its own shot
   release();
   e.preventDefault();
@@ -503,7 +553,7 @@ cv.addEventListener('pointermove', move);
 cv.addEventListener('pointerup', up);
 window.addEventListener('pointerup', up);
 window.addEventListener('keydown', e=>{
-  if(ed.active || (e.target && /INPUT|SELECT|TEXTAREA/.test(e.target.tagName))) return;
+  if(designing || (e.target && /INPUT|SELECT|TEXTAREA/.test(e.target.tagName))) return;
   if(e.key==='r' || e.key==='R') reset();
 });
 document.getElementById('reset').onclick = reset;
@@ -596,7 +646,7 @@ function clampAim(){
   if(gameMode!=='endless') y = Math.max(y, r);   // no ceiling in endless mode
   // sweep from the previous drag position so the pull can't tunnel through a
   // block: each substep pushes back out on the side the drag came from
-  if(blocks.length && aimPrev){
+  if((blocks.length || polyBodies.length) && aimPrev){
     let px = aimPrev.x, py = aimPrev.y;
     const steps = 6;
     for(let i=1;i<=steps;i++){
@@ -614,6 +664,14 @@ function clampAim(){
             else             nx = b.x + Math.sign(px-b.x || 1)*(b.hw+r);
           }
         }
+      }
+      // solid polygons just stop the drag at the surface (no slide)
+      for(const pb of polyBodies){
+        if(pb.def.body === 'dynamic') continue;
+        const t = pb.body.translation(), rot = pb.body.rotation();
+        const cr = Math.cos(rot), sr = Math.sin(rot);
+        const dxp = nx-t.x, dyp = ny-t.y;
+        if(pointInPoly(cr*dxp + sr*dyp, -sr*dxp + cr*dyp, pb.local)){ nx = px; ny = py; break; }
       }
       px = nx; py = ny;
     }
@@ -712,6 +770,21 @@ function tick(){
       head.applyImpulse({x:-nx*f, y:-ny*f}, true);
     }
   }
+  // kinematic polygons patrol: smooth ping-pong between rest pose and offset
+  for(const pb of polyBodies){
+    const pat = pb.def.body==='kinematic' && pb.def.patrol;
+    if(pat){
+      const d = Math.hypot(pat.dx||0, pat.dy||0);
+      if(d > 0.01){
+        const speed = Math.max(pat.speed||2, 0.01);
+        const period = 2*d/speed;
+        const ph = (ticks*DT % period)/period;
+        const k = ph<0.5 ? ph*2 : 2-ph*2;
+        const e = k*k*(3-2*k);              // smoothstep eases the reversals
+        pb.body.setNextKinematicTranslation({x:pb.base.x+(pat.dx||0)*e, y:pb.base.y+(pat.dy||0)*e});
+      }
+    }
+  }
   world.step();
 
   if(state.mode==='flying'){
@@ -805,9 +878,8 @@ function tick(){
 
 let last = performance.now(), acc = 0;
 function frame(now){
-  if(ed.active){                             // editor pauses the game entirely
+  if(designing){                             // designer overlay pauses the game
     last = now; acc = 0;
-    edDraw(now);
     requestAnimationFrame(frame);
     return;
   }
@@ -861,6 +933,39 @@ function drawBlock(b){
     ctx.stroke(); ctx.restore();
   }
 }
+function drawPolyBody(pb){
+  const M = MATERIALS[pb.def.mat] || MATERIALS.stone;
+  const t = pb.body.translation(), rot = pb.body.rotation();
+  ctx.save();
+  ctx.translate(t.x*S, t.y*S);
+  ctx.rotate(rot);
+  ctx.beginPath();
+  pb.local.forEach((p,i)=> ctx[i?'lineTo':'moveTo'](p.x*S, p.y*S));
+  ctx.closePath();
+  ctx.fillStyle = M.fill; ctx.fill();
+  ctx.strokeStyle = M.stroke; ctx.lineWidth = 1.5; ctx.stroke();
+  if(pb.def.mat === 'ice' || pb.def.mat === 'wood'){
+    // texture streaks clipped to the shape
+    let x0=1e9, y0=1e9, x1=-1e9, y1=-1e9;
+    for(const p of pb.local){
+      x0=Math.min(x0,p.x); y0=Math.min(y0,p.y);
+      x1=Math.max(x1,p.x); y1=Math.max(y1,p.y);
+    }
+    ctx.save(); ctx.clip();
+    ctx.strokeStyle = pb.def.mat==='ice' ? 'rgba(200,240,255,.25)' : 'rgba(20,12,8,.3)';
+    ctx.lineWidth = pb.def.mat==='ice' ? 2 : 1;
+    ctx.beginPath();
+    const span = (x1-x0) + (y1-y0);
+    for(let o = x0 - (y1-y0); o < x1; o += Math.max(span/5, 0.4)){
+      ctx.moveTo(o*S, y1*S); ctx.lineTo((o + (y1-y0))*S, y0*S);
+    }
+    ctx.stroke(); ctx.restore();
+  } else if(pb.def.mat === 'bouncy'){
+    ctx.strokeStyle = 'rgba(255,127,168,.5)'; ctx.lineWidth = 3.5;
+    ctx.stroke();                              // thick inner glow on the outline
+  }
+  ctx.restore();
+}
 function drawVortex(wx, wy, spin){
   const ex=wx*S, ey=wy*S;
   for(let i=3;i>=0;i--){
@@ -906,6 +1011,9 @@ function draw(now){
 
   // obstacle blocks (levels)
   for(const b of blocks) drawBlock(b);
+
+  // designer polygons — drawn at their live physics pose
+  for(const pb of polyBodies) drawPolyBody(pb);
 
   // exit vortex (levels)
   if(exit) drawVortex(exit.x, exit.y, ticks*0.03);
@@ -1101,278 +1209,64 @@ function buildLevelSelect(){
 lvlSel.onchange = ()=>{ level = parseInt(lvlSel.value,10); testing = false; reset(); };
 
 // ===================================================================
-// Level editor — place apples, blocks (with materials) and the exit,
-// pan around, test instantly, save to localStorage.
+// Designer wiring — the rich editor itself lives in designer.js
 // ===================================================================
-const ed = { active:false, tool:'select', mat:'wood', lvl:null, sel:null, drag:null, camX:0, camY:0 };
-function edDefaultLevel(){
-  return {name:'My level', w:19.2, h:24,
-    pegs:[{x:3,y:20}], exit:{x:16,y:5},
-    blocks:[{x:9.6,y:15,hw:3,hh:0.4,mat:'wood'}]};
-}
-ed.lvl = edDefaultLevel();
-
-const editBar = document.getElementById('editBar');
-const editBtn = document.getElementById('editBtn');
-const edW = document.getElementById('edW'), edH = document.getElementById('edH');
-const edName = document.getElementById('edName');
-const edLoad = document.getElementById('edLoad');
-const clampf = (v,lo,hi)=>Math.min(Math.max(v,lo),Math.max(lo,hi));
-const snap = v => Math.round(v*5)/5;
-
-function edCenterCam(){
-  ed.camX = clampf(ed.lvl.pegs[0].x - mx()/2, -1, ed.lvl.w - mx() + 1);
-  ed.camY = clampf(ed.lvl.pegs[0].y - my()*0.5, -1, ed.lvl.h - my() + 1);
-}
-function enterEditor(){
-  ed.active = true; testing = false;
-  editBar.style.display = 'flex';
-  editBtn.classList.add('on');
-  document.getElementById('msg').style.display = 'none';
-  edSyncInputs(); edCenterCam();
-}
-function exitEditor(){
-  ed.active = false;
-  editBar.style.display = 'none';
-  editBtn.classList.remove('on');
-}
-editBtn.onclick = ()=>{
-  if(ed.active){ exitEditor(); syncModeUI(); reset(); }
-  else enterEditor();
-};
-
-// tool + material palettes
-document.querySelectorAll('#edTools button').forEach(b=>{
-  b.onclick = ()=>{
-    document.querySelectorAll('#edTools button').forEach(x=>x.classList.remove('on'));
-    b.classList.add('on');
-    ed.tool = b.dataset.tool;
-  };
-});
-{
-  const host = document.getElementById('edMats');
-  for(const [k,M] of Object.entries(MATERIALS)){
-    const b = document.createElement('button');
-    b.className = 'mat' + (k===ed.mat ? ' on' : '');
-    b.dataset.mat = k;
-    b.textContent = M.label;
-    b.style.background = M.fill; b.style.borderColor = M.stroke;
-    b.onclick = ()=>{
-      ed.mat = k;
-      host.querySelectorAll('button').forEach(x=>x.classList.toggle('on', x===b));
-      if(ed.sel && ed.sel.type==='block') ed.lvl.blocks[ed.sel.i].mat = k;
-    };
-    host.appendChild(b);
-  }
-}
-function edReflectMat(m){
-  ed.mat = m;
-  document.querySelectorAll('#edMats button').forEach(x=>
-    x.classList.toggle('on', x.dataset.mat===m));
-}
-
-function edSyncInputs(){
-  edW.value = ed.lvl.w; edH.value = ed.lvl.h; edName.value = ed.lvl.name;
-}
-edW.onchange = ()=>{ ed.lvl.w = Math.max(9.6, parseFloat(edW.value)||9.6); edW.value = ed.lvl.w; };
-edH.onchange = ()=>{ ed.lvl.h = Math.max(16, parseFloat(edH.value)||16); edH.value = ed.lvl.h; };
-edName.oninput = ()=>{ ed.lvl.name = edName.value; };
-
-// ---- serialize / test / save / load / delete ----
-function edSerialize(){
+let designing = false;
+function finalizeLevel(lvl){
   return {
-    name: (ed.lvl.name||'').trim() || 'Untitled',
-    w: ed.lvl.w, h: ed.lvl.h,
-    trunks: trunksFor(ed.lvl.w),
+    name: (lvl.name||'').trim() || 'Untitled',
+    w: lvl.w, h: lvl.h,
+    trunks: trunksFor(lvl.w),
     custom: true,
-    pegs: ed.lvl.pegs.map(p=>({x:p.x, y:p.y})),
-    exit: {...ed.lvl.exit},
-    blocks: ed.lvl.blocks.map(b=>({...b})),
+    pegs: lvl.pegs.map(p=>({x:p.x, y:p.y})),
+    exit: {...lvl.exit},
+    polys: (lvl.polys||[]).map(pl=>({
+      verts: pl.verts.map(v=>({x:v.x, y:v.y})),
+      mat: pl.mat, body: pl.body||'static',
+      patrol: pl.patrol ? {...pl.patrol} : undefined,
+    })),
   };
 }
-document.getElementById('edTest').onclick = ()=>{
-  testLevel = edSerialize();
-  testing = true;
-  gameMode = 'levels';
-  setAuto(false);
-  exitEditor();
-  syncModeUI();
-  reset();
-};
-document.getElementById('edSave').onclick = ()=>{
-  const lvl = edSerialize();
-  const i = customLevels.findIndex(L=>L.name===lvl.name);
-  if(i>=0) customLevels[i] = lvl; else customLevels.push(lvl);
-  localStorage.setItem('slingCustomLevels', JSON.stringify(customLevels));
-  buildLevelSelect(); buildLoadSelect();
-  const b = document.getElementById('edSave'), o = b.textContent;
-  b.textContent = 'Saved ✓'; setTimeout(()=>b.textContent = o, 900);
-};
-function buildLoadSelect(){
-  edLoad.innerHTML = '<option value="">Load saved…</option>';
-  customLevels.forEach((L,i)=>{
-    const o = document.createElement('option');
-    o.value = i; o.textContent = L.name;
-    edLoad.appendChild(o);
+const editBtn = document.getElementById('editBtn');
+editBtn.onclick = ()=>{
+  if(designing){ Designer.close(); designing = false; syncModeUI(); return; }
+  designing = true;
+  Designer.open({
+    getCurrent: ()=> gameMode==='levels' ? (testing ? testLevel : ALL()[level]) : null,
+    store: {
+      list: ()=> customLevels,
+      save(lvl){
+        const L = finalizeLevel(lvl);
+        const i = customLevels.findIndex(c=>c.name===L.name);
+        if(i>=0) customLevels[i] = L; else customLevels.push(L);
+        localStorage.setItem('slingCustomLevels', JSON.stringify(customLevels));
+        buildLevelSelect();
+        return L.name;
+      },
+      remove(name){
+        const i = customLevels.findIndex(c=>c.name===name);
+        if(i>=0){
+          customLevels.splice(i,1);
+          localStorage.setItem('slingCustomLevels', JSON.stringify(customLevels));
+          level = Math.min(level, ALL().length-1);
+          buildLevelSelect();
+        }
+      },
+    },
+    onTest(lvl){
+      designing = false;
+      testLevel = finalizeLevel(lvl);
+      testing = true;
+      gameMode = 'levels';
+      setAuto(false);
+      syncModeUI();
+      reset();
+    },
+    onExit(){ designing = false; },
   });
-}
-edLoad.onchange = ()=>{
-  if(edLoad.value==='') return;
-  const L = customLevels[+edLoad.value];
-  ed.lvl = {name:L.name, w:L.w, h:L.h,
-    pegs:L.pegs.map(p=>({...p})), exit:{...L.exit},
-    blocks:(L.blocks||[]).map(b=>({...b}))};
-  ed.sel = null;
-  edSyncInputs(); edCenterCam();
 };
-document.getElementById('edDel').onclick = ()=>{
-  if(edLoad.value==='') return;
-  customLevels.splice(+edLoad.value, 1);
-  localStorage.setItem('slingCustomLevels', JSON.stringify(customLevels));
-  level = Math.min(level, ALL().length-1);
-  buildLevelSelect(); buildLoadSelect();
-};
-document.getElementById('edNew').onclick = ()=>{
-  ed.lvl = edDefaultLevel(); ed.sel = null;
-  edSyncInputs(); edCenterCam();
-};
-
-// ---- editor pointer handling ----
-function edPointer(e){
-  const r = cv.getBoundingClientRect();
-  return {x:(e.clientX-r.left)*(W/r.width)/S + ed.camX,
-          y:(e.clientY-r.top)*(H/r.height)/S + ed.camY};
-}
-function edHit(p){
-  for(let i=ed.lvl.pegs.length-1;i>=0;i--)
-    if(Math.hypot(p.x-ed.lvl.pegs[i].x, p.y-ed.lvl.pegs[i].y) < 0.5) return {type:'peg', i};
-  if(Math.hypot(p.x-ed.lvl.exit.x, p.y-ed.lvl.exit.y) < 0.8) return {type:'exit'};
-  for(let i=ed.lvl.blocks.length-1;i>=0;i--){
-    const b = ed.lvl.blocks[i];
-    if(Math.abs(p.x-b.x)<b.hw && Math.abs(p.y-b.y)<b.hh) return {type:'block', i};
-  }
-  return null;
-}
-function edDown(e){
-  const p = edPointer(e);
-  if(ed.tool==='block'){
-    ed.drag = {type:'new', x0:snap(p.x), y0:snap(p.y), x1:snap(p.x), y1:snap(p.y)};
-  } else if(ed.tool==='apple'){
-    ed.lvl.pegs.push({x:snap(p.x), y:snap(p.y)});
-    ed.sel = {type:'peg', i:ed.lvl.pegs.length-1};
-    ed.drag = {type:'move', h:ed.sel};
-  } else if(ed.tool==='exit'){
-    ed.lvl.exit = {x:snap(p.x), y:snap(p.y)};
-    ed.sel = {type:'exit'};
-    ed.drag = {type:'move', h:ed.sel};
-  } else if(ed.tool==='erase'){
-    const h = edHit(p);
-    if(h){
-      if(h.type==='peg' && h.i>0) ed.lvl.pegs.splice(h.i,1);   // start apple stays
-      else if(h.type==='block') ed.lvl.blocks.splice(h.i,1);
-      ed.sel = null;
-    }
-  } else {                                   // select: move things, pan empty space
-    const h = edHit(p);
-    ed.sel = h;
-    if(h){
-      ed.drag = {type:'move', h};
-      if(h.type==='block') edReflectMat(ed.lvl.blocks[h.i].mat || 'stone');
-    } else {
-      ed.drag = {type:'pan', sx:e.clientX, sy:e.clientY, cx:ed.camX, cy:ed.camY};
-    }
-  }
-  cv.setPointerCapture?.(e.pointerId);
-}
-function edMove(e){
-  if(!ed.drag) return;
-  const p = edPointer(e);
-  if(ed.drag.type==='new'){ ed.drag.x1 = snap(p.x); ed.drag.y1 = snap(p.y); }
-  else if(ed.drag.type==='move'){
-    const h = ed.drag.h;
-    if(h.type==='peg' && ed.lvl.pegs[h.i]){ ed.lvl.pegs[h.i].x = snap(p.x); ed.lvl.pegs[h.i].y = snap(p.y); }
-    else if(h.type==='exit'){ ed.lvl.exit.x = snap(p.x); ed.lvl.exit.y = snap(p.y); }
-    else if(h.type==='block' && ed.lvl.blocks[h.i]){ ed.lvl.blocks[h.i].x = snap(p.x); ed.lvl.blocks[h.i].y = snap(p.y); }
-  } else if(ed.drag.type==='pan'){
-    const r = cv.getBoundingClientRect(), k = (W/r.width)/S;
-    ed.camX = clampf(ed.drag.cx - (e.clientX-ed.drag.sx)*k, -2, ed.lvl.w - mx() + 2);
-    ed.camY = clampf(ed.drag.cy - (e.clientY-ed.drag.sy)*k, -2, ed.lvl.h - my() + 2);
-  }
-}
-function edUp(){
-  if(ed.drag && ed.drag.type==='new'){
-    const d = ed.drag;
-    const hw = Math.abs(d.x1-d.x0)/2, hh = Math.abs(d.y1-d.y0)/2;
-    if(hw >= 0.2 && hh >= 0.2){
-      ed.lvl.blocks.push({x:(d.x0+d.x1)/2, y:(d.y0+d.y1)/2, hw, hh, mat:ed.mat});
-      ed.sel = {type:'block', i:ed.lvl.blocks.length-1};
-    }
-  }
-  ed.drag = null;
-}
-
-// ---- editor rendering ----
-function edDraw(now){
-  const L = ed.lvl;
-  ctx.clearRect(0,0,W,H);
-  ctx.save();
-  ctx.translate(-ed.camX*S, -ed.camY*S);
-  // meter grid + level bounds
-  ctx.strokeStyle = 'rgba(255,255,255,.05)'; ctx.lineWidth = 1;
-  ctx.beginPath();
-  for(let gx=0; gx<=L.w; gx+=1){ ctx.moveTo(gx*S,0); ctx.lineTo(gx*S,L.h*S); }
-  for(let gy=0; gy<=L.h; gy+=1){ ctx.moveTo(0,gy*S); ctx.lineTo(L.w*S,gy*S); }
-  ctx.stroke();
-  const trunks = trunksFor(L.w);
-  Tree.draw(ctx, {camY:ed.camY, viewH:my(), groundY:L.h, trunks, S,
-                  branches: L.pegs.map(p=>Tree.makeBranch(p, trunks))});
-  ctx.fillStyle = '#1d2a20';                                // ground
-  ctx.fillRect(0, L.h*S, L.w*S, 0.8*S);
-  ctx.setLineDash([8,6]);
-  ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = 2;
-  ctx.strokeRect(0, 0, L.w*S, L.h*S);
-  ctx.setLineDash([]);
-  for(const b of L.blocks) drawBlock(b);
-  drawVortex(L.exit.x, L.exit.y, now*0.002);
-  L.pegs.forEach((p,i)=>{
-    drawAppleSprite(ctx, p.x*S, p.y*S, 10);
-    if(i===0){
-      ctx.strokeStyle = 'rgba(142,240,160,.8)'; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.arc(p.x*S, p.y*S, 16, 0, 7); ctx.stroke();
-      ctx.fillStyle = 'rgba(142,240,160,.9)';
-      ctx.font = '10px system-ui,sans-serif'; ctx.textAlign = 'center';
-      ctx.fillText('START', p.x*S, p.y*S - 22);
-    }
-  });
-  if(ed.sel){                                               // selection halo
-    ctx.setLineDash([4,4]); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5;
-    if(ed.sel.type==='peg' && L.pegs[ed.sel.i]){
-      const o = L.pegs[ed.sel.i];
-      ctx.beginPath(); ctx.arc(o.x*S, o.y*S, 14, 0, 7); ctx.stroke();
-    } else if(ed.sel.type==='exit'){
-      ctx.beginPath(); ctx.arc(L.exit.x*S, L.exit.y*S, 26, 0, 7); ctx.stroke();
-    } else if(ed.sel.type==='block' && L.blocks[ed.sel.i]){
-      const b = L.blocks[ed.sel.i];
-      ctx.strokeRect((b.x-b.hw)*S-3, (b.y-b.hh)*S-3, b.hw*2*S+6, b.hh*2*S+6);
-    }
-    ctx.setLineDash([]);
-  }
-  if(ed.drag && ed.drag.type==='new'){                      // block being dragged out
-    const d = ed.drag;
-    const x = Math.min(d.x0,d.x1)*S, y = Math.min(d.y0,d.y1)*S;
-    const w = Math.abs(d.x1-d.x0)*S, h = Math.abs(d.y1-d.y0)*S;
-    ctx.fillStyle = 'rgba(255,255,255,.12)';
-    ctx.strokeStyle = MATERIALS[ed.mat].stroke; ctx.lineWidth = 1.5;
-    ctx.fillRect(x, y, w, h); ctx.strokeRect(x, y, w, h);
-  }
-  ctx.restore();
-  ctx.fillStyle = 'rgba(170,182,212,.6)';
-  ctx.font = '11px system-ui,sans-serif'; ctx.textAlign = 'left';
-  ctx.fillText(`✏️ ${L.name} — ${L.w}×${L.h} m · 🍎 ${L.pegs.length} · ${L.blocks.length} blocks`, 10, H-10);
-}
 
 buildLevelSelect();
-buildLoadSelect();
 buildSliders();
 reset();
 requestAnimationFrame(frame);

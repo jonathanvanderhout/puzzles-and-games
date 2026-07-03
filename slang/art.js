@@ -4,6 +4,20 @@
 const TAU = Math.PI*2;
 
 // ====================================================================
+// MATERIALS — what a surface is made of. Physics + look in one place,
+// shared by the game runtime and the level designer.
+// fRule:'min' lets low friction win the contact (ice actually slides);
+// rRule:'max' lets high restitution win (bouncy actually launches).
+// density matters for dynamic bodies.
+// ====================================================================
+const MATERIALS = {
+  stone:  {label:'Stone',  friction:1.0,  restitution:0.3,  density:2.0, fill:'#22304d', stroke:'#38496b'},
+  wood:   {label:'Wood',   friction:1.2,  restitution:0.15, density:0.7, fill:'#4a3226', stroke:'#6b4a36'},
+  ice:    {label:'Ice',    friction:0.04, restitution:0.05, density:0.9, fill:'#274c66', stroke:'#7fd4ff', fRule:'min'},
+  bouncy: {label:'Bouncy', friction:0.9,  restitution:0.95, density:0.5, fill:'#5a2440', stroke:'#ff7fa8', rRule:'max'},
+};
+
+// ====================================================================
 // drawAxolotl(ctx, opts)
 //   x, y      px — centre of the physics ball
 //   r         px — physics ball radius; art scales to it
