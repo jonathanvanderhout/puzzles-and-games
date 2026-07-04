@@ -41,6 +41,9 @@
   #panel .buttons{display:flex;gap:8px;margin-top:14px}
   #panel .buttons button{flex:1}
   .note{font-size:11px;opacity:.5;line-height:1.5;margin-top:4px}
+  /* fullscreen toggle: only useful on small / touch screens */
+  #fsBtn{display:none}
+  @media (max-width:860px){ #fsBtn{display:inline-block} }
 </style>
 </head>
 <body>
@@ -55,6 +58,7 @@
       <button id="reset">Reset</button>
       <button id="editBtn" title="Level editor">✏️</button>
       <button id="mute" title="Toggle sound">🔊</button>
+      <button id="fsBtn" title="Fullscreen">⛶</button>
     </div>
     <canvas id="c" width="480" height="800"></canvas>
     <span class="hint">Drag the axolotl and release to sling it <b>through</b> its tongue anchor.
@@ -577,6 +581,24 @@ document.getElementById('mute').onclick = (e)=>{
   e.target.textContent = muted ? '🔇' : '🔊';
 };
 
+// Fullscreen — the game plays best without the mobile browser chrome eating
+// screen space and hijacking edge swipes. Toggling must happen inside the tap.
+const fsBtn = document.getElementById('fsBtn');
+const fsTarget = document.documentElement;
+fsBtn.onclick = ()=>{
+  const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+  if(fsEl){
+    (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+  } else {
+    (fsTarget.requestFullscreen || fsTarget.webkitRequestFullscreen)?.call(fsTarget);
+  }
+};
+document.addEventListener('fullscreenchange', ()=>{
+  const on = !!(document.fullscreenElement || document.webkitFullscreenElement);
+  fsBtn.textContent = on ? '🡼' : '⛶';
+  fsBtn.title = on ? 'Exit fullscreen' : 'Fullscreen';
+});
+
 // -------------------------------------------------------------------
 // Input (pointer events cover mouse + touch + pen)
 // -------------------------------------------------------------------
@@ -589,11 +611,12 @@ function pointer(e){
 // view to scout the level; on release the camera eases back to the player ----
 let peek = null;                 // {sx, sy, x0, y0} — drag origin + camera at grab
 const touchPts = new Map();      // live touch pointers (two = peek gesture)
-// peeking is a planning move: only from safety (on a peg, settled, or against
-// a surface) — mid-flight taps stay unambiguous, so puffs can fire instantly
+// peeking is a planning move: only while attached to a peg (apple) — that way
+// mid-flight taps stay unambiguous, so puffs always fire instantly with no
+// two-finger gesture watching to steal the first finger
 function canPeek(){
-  return state.mode==='resting' || state.mode==='aiming' || state.mode==='grounded'
-      || state.mode==='done' || nearSurface();
+  return (state.mode==='resting' || state.mode==='aiming')
+      && pegs.includes(state.peg);
 }
 function clampCamX(x){ return Math.min(Math.max(x, 0), Math.max(lvlW - mx(), 0)); }
 function clampCamY(y){
