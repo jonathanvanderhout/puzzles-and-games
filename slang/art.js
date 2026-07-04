@@ -12,7 +12,7 @@ const TAU = Math.PI*2;
 // ====================================================================
 const MATERIALS = {
   stone:  {label:'Stone',  friction:1.0,  restitution:0.3,  density:2.0, fill:'#22304d', stroke:'#38496b'},
-  wood:   {label:'Wood',   friction:1.2,  restitution:0.15, density:0.7, fill:'#4a3226', stroke:'#6b4a36'},
+  wood:   {label:'Wood',   friction:1.2,  restitution:0.8,  density:0.7, fill:'#4a3226', stroke:'#6b4a36'},
   ice:    {label:'Ice',    friction:0.04, restitution:0.05, density:0.9, fill:'#274c66', stroke:'#7fd4ff', fRule:'min'},
   bouncy: {label:'Bouncy', friction:0.9,  restitution:0.95, density:0.5, fill:'#5a2440', stroke:'#ff7fa8', rRule:'max'},
   thorns: {label:'☠ Thorns', friction:1.0, restitution:0.2, density:1.5, fill:'#5a2430', stroke:'#a03a50', deadly:true},
@@ -379,6 +379,57 @@ function drawWindApple(ctx, x, y, r, o={}){
   ctx.fillStyle = 'rgba(255,255,255,.6)';
   ctx.beginPath(); ctx.ellipse(-r*0.4,-r*0.45, r*0.22, r*0.34, -0.6, 0, TAU); ctx.fill();
   ctx.restore();
+}
+
+// ====================================================================
+// Coins — collected by flying THROUGH them (not attachment points).
+//   red  coin → scores like an apple      blue coin → grants puffs
+// Both spin around their vertical axis; pass {spin} to animate, {fade}/{angle}
+// to tumble away once harvested (same treatment as a picked apple).
+// ====================================================================
+function starPath(ctx, r0, r1, n){
+  ctx.beginPath();
+  for(let i=0;i<n*2;i++){
+    const a = i/(n*2)*TAU - Math.PI/2, rr = i%2 ? r1 : r0;
+    ctx[i?'lineTo':'moveTo'](Math.cos(a)*rr, Math.sin(a)*rr);
+  }
+  ctx.closePath();
+}
+function coinFace(ctx, x, y, r, o, c){
+  ctx.save();
+  ctx.translate(x, y);
+  const a = o.fade!==undefined ? Math.max(0, Math.min(1, o.fade)) : 1;
+  ctx.globalAlpha = a;
+  ctx.rotate(o.angle || 0);
+  // spin around the vertical axis: the disc narrows as it turns edge-on
+  ctx.scale(Math.max(0.16, Math.abs(Math.cos(o.spin || 0))), 1);
+  ctx.fillStyle = c.rim;                                  // milled rim
+  ctx.beginPath(); ctx.arc(0,0,r,0,TAU); ctx.fill();
+  const g = ctx.createRadialGradient(-r*0.32,-r*0.34, r*0.12, 0,0, r*0.9);
+  g.addColorStop(0, c.face1); g.addColorStop(1, c.face2);
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.arc(0,0,r*0.78,0,TAU); ctx.fill();
+  ctx.strokeStyle = c.rimHi; ctx.lineWidth = Math.max(1, r*0.1);
+  ctx.beginPath(); ctx.arc(0,0,r*0.88,-2.5,-0.4); ctx.stroke();  // top-left sheen
+  if(c.wind){                                             // swirl of trapped wind
+    ctx.strokeStyle = c.mark; ctx.lineCap = 'round'; ctx.lineWidth = Math.max(1.3, r*0.13);
+    ctx.beginPath(); ctx.arc(-r*0.05, r*0.03, r*0.33, -0.6, 2.3); ctx.stroke();
+    ctx.beginPath(); ctx.arc(r*0.14,-r*0.05, r*0.15, 0.6, 3.5); ctx.stroke();
+  } else {                                                // embossed star
+    ctx.fillStyle = c.mark;
+    starPath(ctx, r*0.44, r*0.19, 5); ctx.fill();
+  }
+  ctx.globalAlpha = a*0.6; ctx.fillStyle = '#fff';        // glint
+  ctx.beginPath(); ctx.ellipse(-r*0.34,-r*0.36, r*0.15, r*0.24, -0.6, 0, TAU); ctx.fill();
+  ctx.restore();
+}
+function drawCoin(ctx, x, y, r, o={}){
+  coinFace(ctx, x, y, r, o,
+    {rim:'#b9841c', rimHi:'#ffe694', face1:'#ff7b62', face2:'#c0242f', mark:'#ffe0a8'});
+}
+function drawWindCoin(ctx, x, y, r, o={}){
+  coinFace(ctx, x, y, r, o,
+    {rim:'#3d7ba3', rimHi:'#cdefff', face1:'#e8faff', face2:'#4f93c8', mark:'#ffffff', wind:true});
 }
 
 // ---- teleport portals ----

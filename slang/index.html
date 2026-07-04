@@ -240,6 +240,10 @@ let polys = [], polyBodies = [];
 let circles = [], circleBodies = [];
 // ---- teleport portals: [{a:{x,y}, b:{x,y}}], momentum carries through ----
 let portals = [];
+// ---- coins: [{x, y, type:'red'|'wind', patrol}] — grabbed by flying THROUGH
+// them, not attachment points. red scores like an apple, wind grants puffs.
+// They can patrol like pegs, so a moving coin makes a timing challenge.
+let coins = [];
 const headLock = {p:null};              // portal end the player just exited from
 function polyCentroid(v){
   let x=0, y=0;
@@ -451,7 +455,7 @@ function reset(){
     const bk = Object.keys(BIOMES);
     biome = bk[Math.floor(Math.random()*bk.length)];
     pegs = [{...START, lit:false}];
-    exit = null; blocks = []; polys = []; circles = []; portals = [];
+    exit = null; blocks = []; polys = []; circles = []; portals = []; coins = [];
     branches = [Tree.makeBranch(pegs[0], TRUNKS)];
     genY = START.y - 2.5;
     baseY = START.y + P.hang; minY = baseY; lastShownH = -1;
@@ -471,6 +475,8 @@ function reset(){
     polys = L.polys || [];
     circles = (L.circles || []).map(c=>({...c}));
     portals = (L.portals || []).map(q=>({a:{...q.a}, b:{...q.b}}));
+    coins = (L.coins || []).map(c=>({x:c.x, y:c.y, type: c.type==='wind' ? 'wind' : 'red',
+      patrol:c.patrol, base:{x:c.x, y:c.y}, dead:false, fade:0, vy:0}));
     // patrolling pegs float free — a tree branch can't follow them
     branches = pegs.filter(p=>!p.patrol).map(p=>Tree.makeBranch(p, TRUNKS));
     // open framed on the start apple, clamped inside the level
@@ -575,6 +581,7 @@ const sfx = {
   crack(){ tone(190, 55, 0.16, 'square', 0.1); },
   warp(){ tone(300, 900, 0.14, 'sine', 0.1); },
   win(){ [523,659,784,1047].forEach((f,i)=>setTimeout(()=>tone(f, f, 0.28, 'sine', 0.15), i*110)); },
+  coin(){ tone(880, 1320, 0.12, 'triangle', 0.12); },       // bright pick-up ping
 };
 document.getElementById('mute').onclick = (e)=>{
   muted = !muted;
@@ -1098,6 +1105,21 @@ function breakPoly(pb){
   sfx.crack();
 }
 
+// coins are picked up just by flying/rolling through them — no aiming, no
+// attaching. Red scores like an apple; wind restocks the tap-puff.
+function collectCoins(t){
+  const CR = P.headRadius + 0.34;          // forgiving "flew through it" reach
+  for(const c of coins){
+    if(c.dead) continue;
+    if(Math.hypot(t.x-c.x, t.y-c.y) < CR){
+      c.dead = true; c.vy = -1; c.fade = 1;  // tumble away like a picked apple
+      if(c.type === 'wind'){ puffs += P.puffPer; burst(c.x, c.y, '#bfe9ff'); }
+      else { apples++; updateHud(); burst(c.x, c.y, '#ffcf6a'); }
+      sfx.coin();
+    }
+  }
+}
+
 // -------------------------------------------------------------------
 // Main loop — fixed 60 Hz physics, draw once per animation frame
 // -------------------------------------------------------------------
@@ -1133,6 +1155,13 @@ function tick(){
   // patrolling wood pegs drag their enemy-only collider along
   for(const pb of pegBodies)
     if(pb.peg.patrol) pb.body.setNextKinematicTranslation({x:pb.peg.x, y:pb.peg.y});
+  // coins patrol on the same path logic (they carry no physics body)
+  for(const c of coins){
+    if(c.patrol && c.base && !c.dead){
+      const off = patrolOffset(c.patrol, ticks*DT);
+      if(off){ c.x = c.base.x + off.x; c.y = c.base.y + off.y; }
+    }
+  }
   followAnchor();   // anchors stuck onto moving bodies ride along
 
   if(state.mode==='aiming'){
@@ -1222,6 +1251,10 @@ function tick(){
     }
   }
 
+  // coin pickups: any time the axolotl is loose in the world (not mid-aim)
+  if(coins.length && state.mode!=='done' && state.mode!=='aiming')
+    collectCoins(head.translation());
+
   if(state.mode==='flying'){
     state.age++;
     const t = head.translation();
@@ -1294,6 +1327,11 @@ function tick(){
   for(const p of pegs){
     if(p.dead && p.fade > 0){ p.vy += P.gravity*DT; p.y += p.vy*DT; p.fade -= 0.008; }
   }
+  // collected coins tumble away the same way, then drop out of the list
+  for(const c of coins){
+    if(c.dead && c.fade > 0){ c.vy += P.gravity*DT; c.y += c.vy*DT; c.fade -= 0.02; }
+  }
+  coins = coins.filter(c => !c.dead || c.fade > 0);
   // big levels: the camera follows in both axes, clamped to the level bounds.
   // Frozen while aiming so the world doesn't slide under the player's finger.
   if(gameMode==='levels' && state.mode!=='done' && state.mode!=='aiming'){
@@ -1510,6 +1548,16 @@ function draw(now){
       const pulse = 15 + Math.sin(ticks*0.06)*1.5;
       ctx.beginPath(); ctx.arc(p.x*S, p.y*S, pulse, 0, 7);
       ctx.strokeStyle='rgba(255,220,160,.3)'; ctx.lineWidth=1.5; ctx.stroke();
+    }
+  }
+
+  // coins — grabbed by flying through, so they spin to read as "pick me up"
+  for(const c of coins){
+    const sprite = c.type==='wind' ? drawWindCoin : drawCoin;
+    if(c.dead){
+      if(c.fade > 0) sprite(ctx, c.x*S, c.y*S, 8, {fade:c.fade, angle:(1-c.fade)*4});
+    } else {
+      sprite(ctx, c.x*S, c.y*S, 8, {spin: ticks*0.05 + c.x});
     }
   }
 
@@ -1767,6 +1815,11 @@ function finalizeLevel(lvl){
     })),
     circles: (lvl.circles||[]).map(c=>({x:c.x, y:c.y, r:c.r||0.45})),
     portals: (lvl.portals||[]).map(q=>({a:{x:q.a.x, y:q.a.y}, b:{x:q.b.x, y:q.b.y}})),
+    coins: (lvl.coins||[]).map(c=>({
+      x:c.x, y:c.y,
+      type: c.type==='wind' ? 'wind' : undefined,   // red is the default
+      patrol: keepPatrol(c.patrol),
+    })),
   };
 }
 // keep a patrol if it actually goes anywhere (waypoint list or legacy dx/dy)
