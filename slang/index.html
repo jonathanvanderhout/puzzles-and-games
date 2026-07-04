@@ -23,6 +23,10 @@
   #msg{position:fixed;inset:0;display:none;align-items:center;justify-content:center;
     background:rgba(8,12,20,.7);font-size:28px;color:#8ef0a0;flex-direction:column;gap:16px;z-index:20;
     text-align:center;padding:0 16px}
+  #msgbtns{display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:center}
+  #msgbtns button{font-size:16px;padding:10px 18px}
+  #publishBtn{background:#1d4230;border-color:#4fbf7f;color:#8ef0a0}
+  #publishBtn:hover{background:#255a3f}
   .hint{opacity:.6;font-size:12px;max-width:480px;text-align:center}
   @media (max-height:700px), (max-width:600px){ .hint{display:none} }
 
@@ -59,6 +63,7 @@
       <button id="editBtn" title="Level editor">✏️</button>
       <button id="mute" title="Toggle sound">🔊</button>
       <button id="fsBtn" title="Fullscreen">⛶</button>
+      <button id="nameBtn" title="Change your name (shown on shared levels)">👤 …</button>
     </div>
     <canvas id="c" width="480" height="800"></canvas>
     <span class="hint">Drag the axolotl and release to sling it <b>through</b> its tongue anchor.
@@ -83,8 +88,11 @@
     <div class="note">Sliders are live. “Copy values” dumps the current constants to your clipboard so we can bake them in once it feels right.</div>
   </div>
 </div>
-<div id="msg"><div id="msgtext"></div><button id="again">Climb again</button></div>
+<div id="msg"><div id="msgtext"></div>
+  <div id="msgbtns"><button id="publishBtn" style="display:none">📤 Publish level</button><button id="again">Climb again</button></div>
+</div>
 
+<script src="api.js"></script>
 <script src="art.js"></script>
 <script src="tree.js"></script>
 <script src="designer.js"></script>
@@ -218,9 +226,14 @@ let level = 0, pendingAdvance = false;
 let gameMode = 'endless';                      // 'endless' (default) | 'levels'
 let exit = null, blocks = [];
 
-// user-made levels persist in localStorage and join the selector after LEVELS
+// user-made levels persist in localStorage and join the selector after LEVELS.
+// Each record also carries API bookkeeping: apiId (server level_id), published,
+// and beaten (has the creator won it since the last save — gates publishing).
 let customLevels = [];
 try{ customLevels = JSON.parse(localStorage.getItem('slingCustomLevels')) || []; }catch(e){}
+function persistCustom(){
+  try{ localStorage.setItem('slingCustomLevels', JSON.stringify(customLevels)); }catch(e){}
+}
 const ALL = () => LEVELS.concat(customLevels);
 let testing = false, testLevel = null;         // editor "Test" runs an unsaved level
 function trunksFor(w){                          // one tree per ~screen of width
@@ -495,6 +508,76 @@ function reset(){
   pendingAdvance = false;
   updateHud();
   document.getElementById('msg').style.display = 'none';
+  trackLevelLoad();
+}
+
+// -------------------------------------------------------------------
+// Interaction tracking — feeds the API's `interactions` table so we can
+// see which levels get played, failed, retried and beaten. All best-effort.
+// -------------------------------------------------------------------
+function slugify(s){
+  return (s||'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'') || 'level';
+}
+// Identify the level being played. Built-ins are 'game' levels (a slug of the
+// name); localStorage customs are 'user' levels; designer drafts aren't tracked.
+function currentLevelRef(){
+  if(gameMode==='endless') return {id:'endless', type:'game'};
+  if(testing) return null;
+  const L = ALL()[level];
+  if(!L) return null;
+  const name = slugify(L.name || ('level-'+(level+1)));
+  return L.custom ? {id:'custom-'+name, type:'user'} : {id:name, type:'game'};
+}
+let lastLoadKey = null;
+function trackLevelLoad(){
+  const ref = currentLevelRef();
+  if(!ref){ lastLoadKey = null; return; }
+  const key = ref.type+':'+ref.id;
+  if(key !== lastLoadKey){          // only a genuinely new level counts as a load
+    lastLoadKey = key;
+    window.SlangAPI && SlangAPI.logInteraction(ref.id, ref.type, 'load');
+  }
+}
+function trackEvent(event){
+  const ref = currentLevelRef();
+  if(ref && window.SlangAPI) SlangAPI.logInteraction(ref.id, ref.type, event);
+}
+// explicit restart (button / R key): a 'reset', not a fresh 'load'
+function manualReset(){
+  trackEvent('reset');
+  reset();
+}
+
+// signature of a level's playable content (ignores API bookkeeping), so a
+// tested draft can be matched back to its saved record
+function coreSig(o){
+  const {apiId, published, beaten, ...core} = o || {};
+  return JSON.stringify(core);
+}
+// the saved custom-level record the current play "belongs to", if the player
+// owns it — a directly-played custom level, or a designer test of a saved one
+function ownedRecordForWin(){
+  if(gameMode!=='levels') return null;
+  if(testing){
+    if(!testLevel) return null;
+    const sig = coreSig(testLevel);
+    return customLevels.find(c=> c.apiId && coreSig(c)===sig) || null;
+  }
+  const L = ALL()[level];
+  return (L && L.custom && L.apiId) ? L : null;
+}
+// strip local bookkeeping to get the pure level_data we send to the API
+function cleanLevel(o){ const {apiId, published, beaten, ...core} = o; return core; }
+// shared publish path for the win screen + the designer button
+async function apiPublishRecord(rec){
+  if(!rec) throw new Error('Save this level first');
+  if(!window.SlangAPI) throw new Error('API unavailable');
+  if(!rec.apiId) await syncLevelToApi(rec, cleanLevel(rec));   // ensure it exists server-side
+  if(!rec.apiId) throw new Error('Could not reach the server');
+  if(!rec.beaten) throw new Error('Win this level before publishing');
+  await SlangAPI.publishLevel(rec.apiId);
+  rec.published = true; persistCustom(); buildLevelSelect();
+  return true;
 }
 function updateHud(){
   if(gameMode==='endless'){
@@ -611,6 +694,24 @@ document.addEventListener('fullscreenchange', ()=>{
   fsBtn.textContent = on ? '🡼' : '⛶';
   fsBtn.title = on ? 'Exit fullscreen' : 'Fullscreen';
 });
+
+// player identity: the clickable name (shown on levels they share). Falls back
+// to a local "Guest" label if the API is unreachable — the game never blocks.
+const nameBtn = document.getElementById('nameBtn');
+function refreshNameBtn(){
+  const name = window.SlangAPI && SlangAPI.getPublicName();
+  nameBtn.textContent = '👤 ' + (name || 'Guest');
+}
+nameBtn.onclick = ()=>{
+  if(!window.SlangAPI) return;
+  if(!SlangAPI.getPublicName()){        // offline / not yet initialised — retry
+    SlangAPI.initUser().then(refreshNameBtn);
+    return;
+  }
+  SlangAPI.showNameChanger(()=> refreshNameBtn());
+};
+refreshNameBtn();
+if(window.SlangAPI) SlangAPI.initUser().then(refreshNameBtn).catch(()=>{});
 
 // -------------------------------------------------------------------
 // Input (pointer events cover mouse + touch + pen)
@@ -827,9 +928,9 @@ window.addEventListener('pointercancel', cancelPtr);
 cv.addEventListener('contextmenu', e=>e.preventDefault());   // right button = peek
 window.addEventListener('keydown', e=>{
   if(designing || (e.target && /INPUT|SELECT|TEXTAREA/.test(e.target.tagName))) return;
-  if(e.key==='r' || e.key==='R') reset();
+  if(e.key==='r' || e.key==='R') manualReset();
 });
-document.getElementById('reset').onclick = reset;
+document.getElementById('reset').onclick = manualReset;
 document.getElementById('again').onclick = ()=>{
   if(gameMode==='levels' && !testing){
     if(pendingAdvance) level++;
@@ -1008,6 +1109,10 @@ function reachedExit(t){ return exit && Math.hypot(t.x-exit.x, t.y-exit.y) < P.e
 function win(){
   const lit = pegs.filter(p=>p.lit).length;
   const perfect = pegs.every(p=>p.lit) ? 'Perfect! ' : '';
+  trackEvent('complete');
+  // beating your own level unlocks publishing it
+  const owned = ownedRecordForWin();
+  if(owned){ owned.beaten = true; persistCustom(); }
   if(testing){
     pendingAdvance = false;
     document.getElementById('msgtext').textContent =
@@ -1020,6 +1125,8 @@ function win(){
       : `${perfect}You beat all ${ALL().length} levels! 🏆`;
     document.getElementById('again').textContent = pendingAdvance ? 'Next level' : 'Play again';
   }
+  // offer to publish when the player just beat their own unpublished level
+  showPublishOnWin(owned && !owned.published ? owned : null);
   document.getElementById('msg').style.display = 'flex';
   head.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
   burst(exit.x, exit.y, '#78b4ff', 30);
@@ -1027,6 +1134,28 @@ function win(){
   updateHud();
   state = {mode:'done', result:'win'};
 }
+// the end-screen Publish button — only shown when you beat your own draft
+let pendingPublishRec = null;
+const publishBtn = document.getElementById('publishBtn');
+function showPublishOnWin(rec){
+  pendingPublishRec = rec;
+  publishBtn.style.display = rec ? '' : 'none';
+  publishBtn.disabled = false;
+  publishBtn.textContent = '📤 Publish level';
+}
+publishBtn.onclick = async ()=>{
+  if(!pendingPublishRec) return;
+  publishBtn.disabled = true;
+  publishBtn.textContent = 'Publishing…';
+  try{
+    await apiPublishRecord(pendingPublishRec);
+    publishBtn.textContent = '✓ Published!';
+    pendingPublishRec = null;
+  }catch(e){
+    publishBtn.textContent = '⚠ ' + (e.message || 'Failed');
+    publishBtn.disabled = false;
+  }
+};
 
 // patrol offset at a given time. Waypoints are relative to the rest pose;
 // the path is rest → pts[0] → pts[1] → …, walked at constant speed.
@@ -1378,6 +1507,8 @@ function frame(now){
 }
 
 function gameOver(){
+  trackEvent('death');
+  showPublishOnWin(null);         // no publishing from the death screen
   if(gameMode==='endless'){
     const h = Math.max(0, Math.round(baseY - minY));
     bestH = Math.max(bestH, h);
@@ -1828,6 +1959,21 @@ function finalizeLevel(lvl){
     })),
   };
 }
+// push a saved level up to the API — create a draft the first time (recording
+// the returned apiId), update it in place thereafter. Best-effort: if offline,
+// the level stays local and the next save retries.
+async function syncLevelToApi(rec, clean){
+  if(!window.SlangAPI) return;
+  try{
+    if(rec.apiId){
+      await SlangAPI.updateLevel(rec.apiId, clean, clean.name);
+    } else {
+      const r = await SlangAPI.createLevel(clean, clean.name);
+      rec.apiId = r.level_id;
+      persistCustom();
+    }
+  }catch(e){ /* offline — retry on the next save */ }
+}
 // keep a patrol if it actually goes anywhere (waypoint list or legacy dx/dy)
 function keepPatrol(p){
   if(!p) return undefined;
@@ -1843,18 +1989,34 @@ editBtn.onclick = ()=>{
     store: {
       list: ()=> customLevels,
       save(lvl){
-        const L = finalizeLevel(lvl);
-        const i = customLevels.findIndex(c=>c.name===L.name);
-        if(i>=0) customLevels[i] = L; else customLevels.push(L);
-        localStorage.setItem('slingCustomLevels', JSON.stringify(customLevels));
+        const clean = finalizeLevel(lvl);          // pure level_data, no bookkeeping
+        const i = customLevels.findIndex(c=>c.name===clean.name);
+        const prev = i>=0 ? customLevels[i] : null;
+        // a fresh save means the level may have changed → must be re-won before
+        // it can be (re)published; keep the apiId/published from the prior save
+        const rec = {...clean, apiId: prev && prev.apiId,
+                     published: prev ? !!prev.published : false, beaten:false};
+        if(i>=0) customLevels[i] = rec; else customLevels.push(rec);
+        persistCustom();
         buildLevelSelect();
-        return L.name;
+        syncLevelToApi(rec, clean);                // every save goes to the API
+        return rec.name;
+      },
+      // flip a saved+beaten draft to published; returns a promise
+      publish(name){
+        return apiPublishRecord(customLevels.find(c=>c.name===name));
+      },
+      // publish status for the designer's button (by level name)
+      status(name){
+        const rec = customLevels.find(c=>c.name===name);
+        if(!rec) return {saved:false, beaten:false, published:false};
+        return {saved:!!rec.apiId, beaten:!!rec.beaten, published:!!rec.published};
       },
       remove(name){
         const i = customLevels.findIndex(c=>c.name===name);
         if(i>=0){
           customLevels.splice(i,1);
-          localStorage.setItem('slingCustomLevels', JSON.stringify(customLevels));
+          persistCustom();
           level = Math.min(level, ALL().length-1);
           buildLevelSelect();
         }

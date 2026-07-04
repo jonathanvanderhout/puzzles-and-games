@@ -1,0 +1,9 @@
+venv/
+__pycache__/
+*.pyc
+.env
+*.db
+*.db-journal
+
+# test scratch data
+.test_data/

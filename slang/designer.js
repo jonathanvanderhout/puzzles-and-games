@@ -165,6 +165,10 @@ const CSS = `
 #sdMenu button:hover{background:#2f3f5e}
 #sdMenu button.primary{background:#1d4230;border-color:#4fbf7f;color:#8ef0a0}
 #sdMenu button.primary:hover{background:#255a3f}
+#sdPublish.ready{background:#1d4230;border-color:#4fbf7f;color:#8ef0a0}
+#sdPublish.ready:hover{background:#255a3f}
+#sdPublish.off{opacity:.5;cursor:not-allowed}
+#sdPublish.done{background:#24314a;border-color:#4fbf7f;color:#8ef0a0;cursor:default}
 #sdMenu button.half{width:calc(50% - 3px)}
 #sdMenu .duo{display:flex;gap:6px}
 #sdMenu input,#sdMenu select{width:100%;box-sizing:border-box;padding:6px;background:#1a2438;
@@ -203,7 +207,11 @@ function buildDOM(){
       <button id="sdTest" class="primary">▶ Test level</button>
       <label>Level name</label>
       <input id="sdName" maxlength="30">
-      <button id="sdSave">💾 Save</button>
+      <div class="duo">
+        <button id="sdSave" class="half">💾 Save</button>
+        <button id="sdPublish" class="half">📤 Publish</button>
+      </div>
+      <div id="sdPublishMsg" style="display:none;font-size:11px;margin-top:4px"></div>
       <div class="duo">
         <span style="flex:1"><label>Width (m)</label><input id="sdW" type="number" min="9.6" max="96" step="0.1"></span>
         <span style="flex:1"><label>Height (m)</label><input id="sdH" type="number" min="16" max="96" step="0.1"></span>
@@ -461,7 +469,10 @@ function buildDOM(){
     const b = root.querySelector('#sdSave'), o = b.textContent;
     b.textContent = 'Saved ✓'; setTimeout(()=>b.textContent = o, 900);
     saveDraft();
+    updatePublishBtn();      // a fresh save resets the win-gate
   };
+  root.querySelector('#sdPublish').onclick = ()=> onPublishClick();
+  nameInp.addEventListener('input', updatePublishBtn);
   root.querySelector('#sdLoad').onclick = ()=>{
     if(savedSel.value==='') return;
     const L = opts.store.list()[+savedSel.value];
@@ -504,6 +515,60 @@ function buildDOM(){
   built = true;
 }
 
+// ---------------- publish button (win-gated) ----------------
+// Reflects the saved record's status: publishable only once the level has been
+// saved to the API AND the creator has beaten it since the last save.
+function updatePublishBtn(){
+  if(!root) return;
+  const btn = root.querySelector('#sdPublish');
+  const msg = root.querySelector('#sdPublishMsg');
+  if(!btn) return;
+  const name = st.lvl ? st.lvl.name : '';
+  const status = (opts && opts.store && opts.store.status) ? opts.store.status(name) : null;
+  btn.classList.remove('ready', 'off', 'done');
+  if(msg) msg.style.display = 'none';
+  if(!status){                              // no API / store — hide the affordance
+    btn.classList.add('off'); btn.title = 'Publishing needs the server';
+    btn.textContent = '📤 Publish'; btn.dataset.reason = 'Publishing needs the server'; return;
+  }
+  if(status.published){
+    btn.classList.add('done'); btn.textContent = '✓ Published';
+    btn.title = 'This level is public'; btn.dataset.reason = ''; return;
+  }
+  btn.textContent = '📤 Publish';
+  if(status.saved && status.beaten){
+    btn.classList.add('ready'); btn.title = 'Publish this level'; btn.dataset.reason = '';
+  } else {
+    btn.classList.add('off');
+    btn.dataset.reason = status.saved ? 'Win this level before publishing' : 'Save this level first';
+    btn.title = btn.dataset.reason;
+  }
+}
+function showPublishMsg(text, ok){
+  const msg = root && root.querySelector('#sdPublishMsg');
+  if(!msg) return;
+  msg.textContent = text;
+  msg.style.display = 'block';
+  msg.style.color = ok ? '#8ef0a0' : '#ff9a9a';
+}
+async function onPublishClick(){
+  const btn = root.querySelector('#sdPublish');
+  if(btn.classList.contains('done')) return;
+  if(!btn.classList.contains('ready')){        // greyed → explain why on click
+    showPublishMsg(btn.dataset.reason || 'Win this level before publishing', false);
+    return;
+  }
+  btn.textContent = 'Publishing…';
+  try{
+    await opts.store.publish(st.lvl.name);
+    updatePublishBtn();
+    showPublishMsg('Published — it’s public now! 🎉', true);
+  }catch(e){
+    updatePublishBtn();
+    showPublishMsg(e.message || 'Publish failed', false);
+  }
+}
+
 function resize(){
   if(!active) return;
   const dpr = Math.min(window.devicePixelRatio||1, 2);
@@ -532,7 +597,7 @@ function loadLevel(lvl){
   st.lvl = lvl;
   st.sel = [];
   history.clear();
-  syncInputs(); updateProps(); fitCamera();
+  syncInputs(); updateProps(); fitCamera(); updatePublishBtn();
 }
 function fitCamera(){
   const vw = window.innerWidth - 300, vh = window.innerHeight - 40;
@@ -1424,6 +1489,7 @@ function open(o){
   }
   refreshSaved();
   updateProps();
+  updatePublishBtn();
   root.style.display = 'block';
   active = true;
   resize();

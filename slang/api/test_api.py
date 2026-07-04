@@ -1,0 +1,263 @@
+"""
+Thorough, dependency-light tests for the Slang API.
+
+Runs against a THROWAWAY temp database and temp game-levels directory (set via
+env before importing the app), so it never touches real data. Uses FastAPI's
+TestClient — no running server needed.
+
+    python test_api.py        # exits non-zero if anything fails
+"""
+import os
+import sys
+import json
+import tempfile
+import sqlite3
+
+# --- point the app at throwaway storage BEFORE importing it ---------------
+_TMP = tempfile.mkdtemp(prefix="slang_test_")
+DB_PATH = os.path.join(_TMP, "test.db")
+LEVELS_DIR = os.path.join(_TMP, "game_levels")
+os.environ["DATABASE_NAME"] = DB_PATH
+os.environ["GAME_LEVELS_DIR"] = LEVELS_DIR
+
+from fastapi.testclient import TestClient  # noqa: E402
+import main  # noqa: E402
+
+client = TestClient(main.app)
+
+# --- tiny assertion harness -----------------------------------------------
+_passed = 0
+_failed = 0
+
+
+def check(cond, label):
+    global _passed, _failed
+    if cond:
+        _passed += 1
+        print(f"  \033[32mPASS\033[0m {label}")
+    else:
+        _failed += 1
+        print(f"  \033[31mFAIL\033[0m {label}")
+
+
+def section(title):
+    print(f"\n=== {title} ===")
+
+
+SAMPLE_LEVEL = {
+    "name": "Test Level",
+    "w": 19.2, "h": 24, "biome": "orchard",
+    "pegs": [{"x": 3, "y": 20}],
+    "exit": {"x": 16, "y": 5},
+    "polys": [], "circles": [], "portals": [],
+    "coins": [{"x": 8, "y": 12, "type": "red"}, {"x": 10, "y": 10, "type": "wind"}],
+}
+
+USER_SECRET = "player-secret-001"
+OTHER_SECRET = "player-secret-002"
+
+
+def write_game_level(slug, doc):
+    """Simulate the separate offline tool that writes canonical level files."""
+    os.makedirs(LEVELS_DIR, exist_ok=True)
+    with open(os.path.join(LEVELS_DIR, f"{slug}.json"), "w") as f:
+        json.dump(doc, f)
+
+
+# --- users ----------------------------------------------------------------
+section("Users")
+r = client.post("/users", json={"secret_id": USER_SECRET})
+check(r.status_code == 200, "create user 200")
+body = r.json()
+first_name = body.get("public_name")
+check(bool(first_name), "user got a generated public_name")
+check("is_admin" not in body, "response carries no admin flag (every user is equal)")
+
+r2 = client.post("/users", json={"secret_id": USER_SECRET})
+check(r2.json().get("public_name") == first_name, "get-or-create is idempotent (same name)")
+
+# names must be Adjective+Noun+Number from the curated lists
+r = client.put("/users/name", json={"secret_id": USER_SECRET, "public_name": "SwiftAxolotl7"})
+check(r.status_code == 200 and r.json()["public_name"] == "SwiftAxolotl7", "rename to valid pattern works")
+r = client.put("/users/name", json={"secret_id": USER_SECRET, "public_name": "not valid!!"})
+check(r.status_code == 400, "free-text name rejected 400")
+r = client.put("/users/name", json={"secret_id": USER_SECRET, "public_name": "ZzzWolf9"})
+check(r.status_code == 400, "unknown-word name rejected 400")
+
+# second user, then a name collision on a valid name
+client.post("/users", json={"secret_id": OTHER_SECRET})
+r = client.put("/users/name", json={"secret_id": OTHER_SECRET, "public_name": "SwiftAxolotl7"})
+check(r.status_code == 409, "duplicate name rejected 409")
+r = client.put("/users/name", json={"secret_id": "nobody", "public_name": "BraveOtter1"})
+check(r.status_code == 404, "rename unknown user 404")
+
+# --- game levels (read-only; files placed on disk by a separate tool) ------
+section("Game levels (read-only files)")
+write_game_level("forest-1", {"title": "Forest 1", "order": 1,
+                              "level_data": SAMPLE_LEVEL, "updated_at": "2026-01-01"})
+write_game_level("forest-2", {"title": "Forest 2", "order": 0, "level_data": SAMPLE_LEVEL})
+
+r = client.get("/game-levels/forest-1")
+check(r.status_code == 200 and r.json()["title"] == "Forest 1", "fetch game level")
+check(r.json()["level_data"]["coins"][0]["type"] == "red", "game level data round-trips")
+
+# lightweight listing omits level_data; ?full=true includes it
+r = client.get("/game-levels")
+slugs = [lv["slug"] for lv in r.json()["levels"]]
+check(slugs == ["forest-2", "forest-1"], "listing sorted by order then slug")
+check("level_data" not in r.json()["levels"][0], "default listing omits level_data")
+
+r = client.get("/game-levels?full=true")
+first = r.json()["levels"][0]
+check(first["level_data"]["name"] == "Test Level", "full=true includes level_data")
+
+# there is NO write path through the API anymore
+r = client.put("/game-levels/forest-3", json={"secret_id": USER_SECRET, "level_data": SAMPLE_LEVEL})
+check(r.status_code == 405, "PUT game level is gone (405 method not allowed)")
+r = client.request("DELETE", "/game-levels/forest-1", json={"secret_id": USER_SECRET})
+check(r.status_code == 405, "DELETE game level is gone (405 method not allowed)")
+
+r = client.get("/game-levels/missing")
+check(r.status_code == 404, "missing game level 404")
+
+# dots are the path-traversal vector; the slug regex must reject them on read
+r = client.get("/game-levels/e.g")
+check(r.status_code == 400, "slug with a dot rejected 400 (traversal guard)")
+
+# --- user levels: save (draft) → update → publish -------------------------
+section("User levels: draft → update → publish")
+r = client.post("/levels", json={"secret_id": USER_SECRET, "title": "My Climb", "level_data": SAMPLE_LEVEL})
+check(r.status_code == 200, "save level 200")
+level_id = r.json()["level_id"]
+check(bool(level_id) and len(level_id) == 8, "save returns an 8-char level_id")
+check(r.json()["published"] is False, "saved level starts as a draft")
+
+r = client.get(f"/levels/{level_id}")
+check(r.status_code == 200 and r.json()["creator_name"] == "SwiftAxolotl7", "fetch shows creator name")
+check(r.json()["level_data"]["name"] == "Test Level", "user level data round-trips")
+check(r.json()["published"] is False, "draft reports published=false")
+check(r.json()["stats"]["loads"] == 0, "fresh level has zero stats")
+
+# a draft is private — not in public browsing
+r = client.get("/levels?sort=new")
+check(r.json()["total"] == 0, "drafts are hidden from public browsing")
+
+# creator sees their own draft (with status) via /users/{secret}/levels
+r = client.get(f"/users/{USER_SECRET}/levels")
+check(r.status_code == 200 and r.json()["count"] == 1, "creator sees their draft")
+check(r.json()["levels"][0]["published"] is False, "creator's level shows draft status")
+
+# re-save (designer edit) updates in place — no duplicate row
+edited = dict(SAMPLE_LEVEL, name="Test Level v2")
+r = client.put(f"/levels/{level_id}", json={"secret_id": USER_SECRET, "title": "My Climb 2", "level_data": edited})
+check(r.status_code == 200, "update (re-save) 200")
+check(client.get(f"/levels/{level_id}").json()["level_data"]["name"] == "Test Level v2", "update overwrote data")
+check(client.get(f"/users/{USER_SECRET}/levels").json()["count"] == 1, "re-save did not duplicate")
+
+# only the creator may update
+r = client.put(f"/levels/{level_id}", json={"secret_id": OTHER_SECRET, "level_data": edited})
+check(r.status_code == 403, "non-creator cannot update level")
+
+# publish it → now public
+r = client.post(f"/levels/{level_id}/publish", json={"secret_id": OTHER_SECRET})
+check(r.status_code == 403, "non-creator cannot publish level")
+r = client.post(f"/levels/{level_id}/publish", json={"secret_id": USER_SECRET})
+check(r.status_code == 200 and r.json()["published"] is True, "creator publishes level")
+check(client.get(f"/levels/{level_id}").json()["published"] is True, "level now reports published")
+r = client.get("/levels?sort=new")
+check(r.json()["total"] == 1 and r.json()["levels"][0]["level_id"] == level_id,
+      "published level appears in public browsing")
+
+# a second, still-draft level by another user stays hidden
+client.post("/levels", json={"secret_id": OTHER_SECRET, "title": "Other Climb", "level_data": SAMPLE_LEVEL})
+check(client.get("/levels?sort=new").json()["total"] == 1, "other user's draft stays hidden")
+
+r = client.get("/levels/nope")
+check(r.status_code == 404, "unknown level 404")
+
+# --- interactions ---------------------------------------------------------
+section("Interactions")
+def log(secret, lid, ltype, event):
+    return client.post("/interactions",
+                       json={"secret_id": secret, "level_id": lid, "level_type": ltype, "event": event})
+
+# a realistic session on the user level: loads, deaths, resets, a completion
+for _ in range(3):
+    check(log(USER_SECRET, level_id, "user", "load").status_code == 200, "log load")
+log(USER_SECRET, level_id, "user", "death")
+log(USER_SECRET, level_id, "user", "death")
+log(USER_SECRET, level_id, "user", "reset")
+log(USER_SECRET, level_id, "user", "complete")
+
+r = client.post("/interactions",
+                json={"secret_id": USER_SECRET, "level_id": level_id, "level_type": "user", "event": "explode"})
+check(r.status_code == 400, "invalid event rejected 400")
+r = client.post("/interactions",
+                json={"secret_id": USER_SECRET, "level_id": level_id, "level_type": "banana", "event": "load"})
+check(r.status_code == 400, "invalid level_type rejected 400")
+
+r = client.get(f"/levels/{level_id}/stats")
+s = r.json()
+check(s["loads"] == 3 and s["deaths"] == 2 and s["resets"] == 1 and s["completes"] == 1,
+      "per-level stat counts correct")
+check(s["completion_rate"] == round(1 / 3, 3), "completion_rate computed")
+
+# game-level interactions are tracked independently
+log(USER_SECRET, "forest-1", "game", "load")
+log(USER_SECRET, "forest-1", "game", "complete")
+gs = client.get("/levels/forest-1/stats?level_type=game").json()
+check(gs["loads"] == 1 and gs["completes"] == 1, "game-level stats tracked separately")
+
+r = client.get(f"/stats/{USER_SECRET}")
+check(r.status_code == 200 and r.json()["total_events"] == 9, "user history count (7 user + 2 game)")
+
+# sorting reflects interactions: played sort puts the busy level first
+r = client.get("/levels?sort=played")
+check(r.json()["levels"][0]["level_id"] == level_id, "sort=played ranks busiest level first")
+r = client.get("/levels?sort=completed")
+check(r.json()["levels"][0]["completes"] == 1, "sort=completed surfaces completed level")
+
+# --- delete authorization -------------------------------------------------
+section("Level deletion authz")
+r = client.request("DELETE", f"/levels/{level_id}", json={"secret_id": OTHER_SECRET})
+check(r.status_code == 403, "non-owner cannot delete level")
+r = client.request("DELETE", f"/levels/{level_id}", json={"secret_id": USER_SECRET})
+check(r.status_code == 200, "owner deletes their level")
+check(client.get(f"/levels/{level_id}").status_code == 404, "deleted level is gone")
+
+# --- direct DB inspection -------------------------------------------------
+section("Database inspection")
+conn = sqlite3.connect(DB_PATH)
+conn.row_factory = sqlite3.Row
+cur = conn.cursor()
+
+tables = {r["name"] for r in cur.execute(
+    "SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+check({"users", "levels", "interactions"}.issubset(tables), "all three tables exist")
+
+# no admin flag on the users table anymore
+user_cols = {r["name"] for r in cur.execute("PRAGMA table_info(users)").fetchall()}
+check("is_admin" not in user_cols, "users table has no is_admin column")
+
+n_inter = cur.execute("SELECT COUNT(*) FROM interactions").fetchone()[0]
+check(n_inter == 9, "interactions rows persisted (9)")
+
+# interactions are append-only: deleting the level must NOT delete its history
+n_after_delete = cur.execute(
+    "SELECT COUNT(*) FROM interactions WHERE level_id = ?", (level_id,)).fetchone()[0]
+check(n_after_delete == 7, "interaction history survives level deletion")
+
+print("\n--- DB snapshot ---")
+for tbl in ("users", "levels", "interactions"):
+    n = cur.execute(f"SELECT COUNT(*) FROM {tbl}").fetchone()[0]
+    print(f"  {tbl}: {n} rows")
+print("  interactions by event:")
+for row in cur.execute("SELECT event, COUNT(*) n FROM interactions GROUP BY event ORDER BY event"):
+    print(f"    {row['event']:>9}: {row['n']}")
+conn.close()
+
+# --- summary --------------------------------------------------------------
+print(f"\n{'='*40}")
+print(f"  {_passed} passed, {_failed} failed")
+print(f"{'='*40}")
+sys.exit(1 if _failed else 0)
