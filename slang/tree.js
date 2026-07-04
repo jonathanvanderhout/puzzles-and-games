@@ -46,8 +46,12 @@ function makeBranch(peg, trunks){
     seed
   };
 }
-function branchPts(b, S){
-  const ax = trunkX(b.y0, b.tx)*S, ay = b.y0*S;
+// axOverride (px): where the branch meets the stalk. Biomes whose structure
+// damps the trunk meander must pass their own centerline here, otherwise the
+// branch root floats in mid-air beside the stalk.
+function branchPts(b, S, axOverride){
+  const ax = axOverride !== undefined ? axOverride : trunkX(b.y0, b.tx)*S;
+  const ay = b.y0*S;
   const tx = b.tipX*S, ty = b.tipY*S;
   const cx = ax + (tx-ax)*0.45;
   const cy = Math.min(ay, ty) - (0.5 + hash(b.seed+2)*0.7)*S;
@@ -250,8 +254,9 @@ function drawSpire(ctx, baseX, y0, y1, groundY, S, t){
     const r1 = hash(k*11.7 + baseX*5.1);
     if(r1 < 0.55) continue;
     const y = k*2 + (r1-0.5), x = sx(y) + (hash(k*11.7+baseX*5.1+1)-0.5)*sw(y)*0.7;
-    const a = 0.35 + 0.65*Math.abs(Math.sin(t*0.002 + k*3.3));
-    ctx.strokeStyle = `rgba(255,255,255,${(a*0.9).toFixed(3)})`;
+    // kept subdued: full-white sparkles read as collectibles and fight the game layer
+    const a = 0.25 + 0.3*Math.abs(Math.sin(t*0.002 + k*3.3));
+    ctx.strokeStyle = `rgba(220,240,255,${(a*0.9).toFixed(3)})`;
     ctx.lineWidth = 1.4;
     const r = (0.08 + r1*0.06)*S;
     ctx.beginPath();
@@ -261,7 +266,8 @@ function drawSpire(ctx, baseX, y0, y1, groundY, S, t){
   }
 }
 function branchTundra(ctx, b, S, t){
-  const pts = branchPts(b, S);
+  // root on the spire's damped centerline (matches sx in drawSpire)
+  const pts = branchPts(b, S, (b.tx + (trunkX(b.y0,b.tx)-b.tx)*0.35)*S);
   ribbonPath(ctx, pts, S, 0.15, 0.05);
   ctx.fillStyle = '#5b9fc4';
   ctx.fill();
@@ -327,17 +333,17 @@ function crystal(ctx, x, y, size, ang, col, glow){
   ctx.translate(x, y); ctx.rotate(ang);
   if(glow > 0.02){
     const g = ctx.createRadialGradient(0,0,0, 0,0,size*2.4);
-    g.addColorStop(0, col.replace('ALPHA', (glow*0.5).toFixed(3)));
+    g.addColorStop(0, col.replace('ALPHA', (glow*0.25).toFixed(3)));
     g.addColorStop(1, col.replace('ALPHA', '0'));
     ctx.fillStyle = g;
     ctx.beginPath(); ctx.arc(0,0,size*2.4,0,TAU); ctx.fill();
   }
-  ctx.fillStyle = col.replace('ALPHA','0.85');
+  ctx.fillStyle = col.replace('ALPHA','0.6');
   ctx.beginPath();
   ctx.moveTo(0,-size); ctx.lineTo(size*0.4,-size*0.2); ctx.lineTo(size*0.28,size*0.5);
   ctx.lineTo(-size*0.28,size*0.5); ctx.lineTo(-size*0.4,-size*0.2);
   ctx.closePath(); ctx.fill();
-  ctx.strokeStyle = 'rgba(255,255,255,.6)'; ctx.lineWidth = 1;
+  ctx.strokeStyle = 'rgba(255,255,255,.3)'; ctx.lineWidth = 1;
   ctx.beginPath(); ctx.moveTo(0,-size); ctx.lineTo(0,size*0.5); ctx.stroke();
   ctx.restore();
 }
@@ -370,20 +376,21 @@ function drawPillar(ctx, baseX, y0, y1, groundY, S, t){
     if(y < y0 || y > y1) continue;
     const side = hash(k*23.9+baseX*7.7+1) > 0.5 ? 1 : -1;
     const x = px(y) + side*pw(y)*0.42;
-    const glow = 0.5 + 0.5*Math.sin(t*0.0016 + k*2.7);
+    const glow = 0.3 + 0.2*Math.sin(t*0.0016 + k*2.7);   // gentle pulse — scenery, not a beacon
     crystal(ctx, x*S, y*S, (0.14+r1*0.12)*S, side*0.9 + (r1-0.5),
             CRYSTAL_COLS[Math.abs(k)%3], glow);
   }
 }
 function branchCavern(ctx, b, S, t){
-  const pts = branchPts(b, S);
+  // root on the pillar's damped centerline (matches px in drawPillar)
+  const pts = branchPts(b, S, (b.tx + (trunkX(b.y0,b.tx)-b.tx)*0.5)*S);
   ribbonPath(ctx, pts, S, 0.15, 0.05);
   ctx.fillStyle = '#2a2340';
   ctx.fill();
   ctx.strokeStyle = 'rgba(0,0,0,.4)'; ctx.lineWidth = 1.5; ctx.stroke();
   // quartz cluster at the tip, cradling the peg
   const tip = pts[8];
-  const glow = 0.5 + 0.5*Math.sin(t*0.0018 + b.seed);
+  const glow = 0.3 + 0.2*Math.sin(t*0.0018 + b.seed);
   const col = CRYSTAL_COLS[Math.floor(hash(b.seed+9)*3)];
   for(const [da, ds] of [[-0.7,0.7],[0,1],[0.7,0.65]]){
     crystal(ctx, tip.x + da*0.12*S, tip.y + 0.05*S,
@@ -471,7 +478,9 @@ function drawBeanstalk(ctx, baseX, y0, y1, groundY, S, t){
   }
 }
 function branchCloudtop(ctx, b, S, t){
-  const pts = branchPts(b, S);
+  // root on the outer stem of the beanstalk (vx in drawBeanstalk ± the twist)
+  const vx = b.tx + (trunkX(b.y0,b.tx)-b.tx)*0.3;
+  const pts = branchPts(b, S, (vx + Math.sin(b.y0*1.05)*0.28)*S);
   // slim green tendril
   ctx.strokeStyle = '#3f8f4f'; ctx.lineWidth = 0.11*S; ctx.lineCap='round';
   ctx.beginPath();
@@ -570,7 +579,10 @@ function drawKelp(ctx, baseX, y0, y1, groundY, S, t){
   }
 }
 function branchAbyss(ctx, b, S, t){
-  const pts = branchPts(b, S).map(p => ({
+  // root rides the swaying kelp stalk (matches kx in drawKelp, incl. time)
+  const kx = b.tx + (trunkX(b.y0,b.tx)-b.tx)*0.25
+           + Math.sin(b.y0*0.55 + t*0.0011 + b.tx*2)*0.45;
+  const pts = branchPts(b, S, kx*S).map(p => ({
     x: p.x, u: p.u,
     y: p.y + Math.sin(p.u*5 + t*0.0016 + b.seed)*0.08*S*p.u,
   }));

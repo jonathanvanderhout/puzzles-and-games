@@ -550,9 +550,16 @@ function transformSelectedPolys(fn){
   const polySel = st.sel.filter(s=>s.type==='poly');
   if(!polySel.length) return;
   history.beginChange();
+  // one shared pivot (bounding-box centre of the whole selection) so a
+  // multi-select flips/rotates as a group, not each piece in place
+  let minX=Infinity, minY=Infinity, maxX=-Infinity, maxY=-Infinity;
+  polySel.forEach(s=> st.lvl.polys[s.i].verts.forEach(v=>{
+    minX=Math.min(minX,v.x); maxX=Math.max(maxX,v.x);
+    minY=Math.min(minY,v.y); maxY=Math.max(maxY,v.y);
+  }));
+  const c = {x:(minX+maxX)/2, y:(minY+maxY)/2};
   polySel.forEach(s=>{
     const pl = st.lvl.polys[s.i];
-    const c = centroidOf(pl.verts);
     pl.verts.forEach(v=> fn(v, c));
     if(pl.patrol){
       const d = {x:pl.patrol.dx, y:pl.patrol.dy};
@@ -689,7 +696,7 @@ function contextAt(cx, cy, world){
       if(cur!=='apple') items.push({label:'Make apple 🍎 (falls)', action:setPegs(p=>{ p.type='apple'; })});
       if(cur!=='wood')  items.push({label:'Make wood peg 🪵 (stays)', action:setPegs(p=>{ p.type='wood'; })});
       if(cur!=='wind')  items.push({label:'Make wind apple 💨 (puffs)', action:setPegs(p=>{ p.type='wind'; })});
-      items.push(pg.patrol
+      items.push(st.lvl.pegs[hit.i].patrol
         ? {label:'Make static', action:setPegs(p=>{ p.patrol=null; })}
         : {label:'Make kinematic', action:setPegs(p=>{ if(!p.patrol) p.patrol={dx:3, dy:0, speed:2}; })});
       if(hit.i>0){
