@@ -244,6 +244,7 @@ let portals = [];
 // them, not attachment points. red scores like an apple, wind grants puffs.
 // They can patrol like pegs, so a moving coin makes a timing challenge.
 let coins = [];
+let redCoinTotal = 0;      // red coins count toward the level's 🍎 X/Y tally
 const headLock = {p:null};              // portal end the player just exited from
 function polyCentroid(v){
   let x=0, y=0;
@@ -455,7 +456,7 @@ function reset(){
     const bk = Object.keys(BIOMES);
     biome = bk[Math.floor(Math.random()*bk.length)];
     pegs = [{...START, lit:false}];
-    exit = null; blocks = []; polys = []; circles = []; portals = []; coins = [];
+    exit = null; blocks = []; polys = []; circles = []; portals = []; coins = []; redCoinTotal = 0;
     branches = [Tree.makeBranch(pegs[0], TRUNKS)];
     genY = START.y - 2.5;
     baseY = START.y + P.hang; minY = baseY; lastShownH = -1;
@@ -477,6 +478,7 @@ function reset(){
     portals = (L.portals || []).map(q=>({a:{...q.a}, b:{...q.b}}));
     coins = (L.coins || []).map(c=>({x:c.x, y:c.y, type: c.type==='wind' ? 'wind' : 'red',
       patrol:c.patrol, base:{x:c.x, y:c.y}, dead:false, fade:0, vy:0}));
+    redCoinTotal = coins.filter(c=>c.type==='red').length;
     // patrolling pegs float free — a tree branch can't follow them
     branches = pegs.filter(p=>!p.patrol).map(p=>Tree.makeBranch(p, TRUNKS));
     // open framed on the start apple, clamped inside the level
@@ -499,8 +501,12 @@ function updateHud(){
     document.getElementById('apples').textContent = apples;
     document.getElementById('best').textContent = bestH;
   } else {
-    document.getElementById('score').textContent = pegs.filter(p=>p.lit).length;
-    document.getElementById('total').textContent = pegs.length;
+    // red coins are apples too: count collected ones (total minus those still
+    // out there) and fold them into both sides of the 🍎 X/Y tally
+    const redLeft = coins.filter(c=>c.type==='red' && !c.dead).length;
+    document.getElementById('score').textContent =
+      pegs.filter(p=>p.lit).length + (redCoinTotal - redLeft);
+    document.getElementById('total').textContent = pegs.length + redCoinTotal;
     document.getElementById('lvl').textContent = testing ? 'TEST' : `${level+1}/${ALL().length}`;
     if(!testing) document.getElementById('lvlSel').value = level;
   }
