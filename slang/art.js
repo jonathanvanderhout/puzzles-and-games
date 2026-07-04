@@ -381,6 +381,72 @@ function drawWindApple(ctx, x, y, r, o={}){
   ctx.restore();
 }
 
+// ---- teleport portals ----
+// Warm ring pair — deliberately NOT the exit vortex's blue spiral. Both ends
+// of a pair share a colour; extra pairs cycle the palette.
+const PORTAL_COLS = ['#ff9d5c', '#c07bff', '#ffd75c', '#7bffc9'];
+function drawPortalRing(ctx, x, y, r, col, spin){
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.strokeStyle = col; ctx.lineCap = 'round';
+  ctx.lineWidth = Math.max(2.5, r*0.14);
+  ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.stroke();
+  ctx.globalAlpha = 0.55;
+  ctx.lineWidth = Math.max(1.8, r*0.1);
+  ctx.rotate(spin);
+  ctx.beginPath(); ctx.arc(0, 0, r*0.62, 0, Math.PI*1.2); ctx.stroke();
+  ctx.rotate(-3.4*spin);
+  ctx.beginPath(); ctx.arc(0, 0, r*0.32, Math.PI, Math.PI*2.1); ctx.stroke();
+  ctx.globalAlpha = 1;
+  ctx.restore();
+}
+
+// drawEnemyBall — a grumpy rolling boulder-critter. Kept muted so it reads
+// as a hazard without out-shouting the apples and the player.
+function drawEnemyBall(ctx, x, y, r, o={}){
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(o.angle || 0);
+  // ring of sharp spikes poking past the rim — reads as "deadly", and they
+  // sweep visibly as the ball rolls. Drawn first so the body overlaps their base.
+  const N = 9;
+  ctx.fillStyle = '#7a3448';
+  ctx.strokeStyle = 'rgba(255,140,160,.35)';
+  ctx.lineWidth = Math.max(1, r*0.05);
+  ctx.lineJoin = 'miter';
+  for(let i=0;i<N;i++){
+    const a = i/N*TAU, tip = r*1.38, half = 0.36/N*TAU;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a-half)*r*0.9, Math.sin(a-half)*r*0.9);
+    ctx.lineTo(Math.cos(a)*tip, Math.sin(a)*tip);
+    ctx.lineTo(Math.cos(a+half)*r*0.9, Math.sin(a+half)*r*0.9);
+    ctx.closePath();
+    ctx.fill(); ctx.stroke();
+  }
+  const g = ctx.createRadialGradient(-r*0.3,-r*0.35, r*0.2, 0,0, r*1.1);
+  g.addColorStop(0,'#8a4a5c'); g.addColorStop(.6,'#5e2f42'); g.addColorStop(1,'#3c1d2c');
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.arc(0,0,r,0,TAU); ctx.fill();
+  ctx.strokeStyle = '#2a1420'; ctx.lineWidth = Math.max(1.5, r*0.1); ctx.stroke();
+  // off-centre dimple so the spin is readable while it rolls
+  ctx.fillStyle = 'rgba(0,0,0,.25)';
+  ctx.beginPath(); ctx.arc(0, r*0.55, r*0.16, 0, TAU); ctx.fill();
+  // angry eyes + brows
+  ctx.lineCap = 'round';
+  for(const s of [-1,1]){
+    ctx.fillStyle = '#f4e6d8';
+    ctx.beginPath(); ctx.ellipse(s*r*0.32, -r*0.15, r*0.2, r*0.24, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#241420';
+    ctx.beginPath(); ctx.arc(s*r*0.28, -r*0.1, r*0.1, 0, TAU); ctx.fill();
+    ctx.strokeStyle = '#241420'; ctx.lineWidth = Math.max(1.2, r*0.09);
+    ctx.beginPath(); ctx.moveTo(s*r*0.1, -r*0.48); ctx.lineTo(s*r*0.5, -r*0.32); ctx.stroke();
+  }
+  // grumpy mouth
+  ctx.strokeStyle = '#241420'; ctx.lineWidth = Math.max(1.2, r*0.09);
+  ctx.beginPath(); ctx.arc(0, r*0.42, r*0.22, Math.PI+0.5, TAU-0.5); ctx.stroke();
+  ctx.restore();
+}
+
 function drawAppleSprite(ctx, x, y, r, o={}){
   ctx.save();
   ctx.translate(x, y);

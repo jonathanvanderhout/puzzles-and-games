@@ -97,7 +97,16 @@ function rectPoly(cx, cy, hw, hh, mat){
 function defaultLevel(){
   return {name:'My level', w:19.2, h:24, biome:'orchard',
     pegs:[{x:3,y:20}], exit:{x:16,y:5},
-    polys:[rectPoly(9.6, 15, 3, 0.4, 'wood')]};
+    polys:[rectPoly(9.6, 15, 3, 0.4, 'wood')], circles:[], portals:[]};
+}
+function newPatrol(){ return {pts:[{dx:3, dy:0}], speed:2, loop:false}; }
+// patrols are waypoint lists; upgrade legacy single-offset {dx,dy} patrols
+function normPatrol(p){
+  if(!p) return null;
+  const pts = (p.pts && p.pts.length)
+    ? p.pts.map(q=>({dx:q.dx||0, dy:q.dy||0}))
+    : [{dx:(p.dx!==undefined ? p.dx : 3), dy:p.dy||0}];
+  return {pts, speed:p.speed||2, loop:!!p.loop};
 }
 // accept a game-format level (incl. legacy rect blocks) or an editor level
 function normalize(def){
@@ -107,14 +116,17 @@ function normalize(def){
     biome: BIOMES[def.biome] ? def.biome : 'orchard',
     pegs: (def.pegs && def.pegs.length ? def.pegs : [{x:3, y:h-4}]).map(p=>({
       x:p.x, y:p.y, type: (p.type==='wood' || p.type==='wind') ? p.type : 'apple',
-      patrol: p.patrol ? {...p.patrol} : null,
+      patrol: normPatrol(p.patrol),
     })),
     exit: def.exit ? {x:def.exit.x, y:def.exit.y} : {x:w-3, y:5},
     polys: (def.polys||[]).map(pl=>({
       verts: pl.verts.map(v=>({x:v.x, y:v.y})),
       mat: pl.mat||'stone', body: pl.body||'static',
-      patrol: pl.patrol ? {...pl.patrol} : null,
+      breakable: !!pl.breakable,
+      patrol: normPatrol(pl.patrol),
     })),
+    circles: (def.circles||[]).map(c=>({x:c.x, y:c.y, r:c.r||0.45})),
+    portals: (def.portals||[]).map(q=>({a:{x:q.a.x, y:q.a.y}, b:{x:q.b.x, y:q.b.y}})),
   };
   for(const b of (def.blocks||[])) lvl.polys.push(rectPoly(b.x, b.y, b.hw, b.hh, b.mat));
   return lvl;
@@ -205,6 +217,10 @@ function buildDOM(){
           <button id="sdAddWood" class="half">🪵 Wood peg</button>
           <button id="sdAddWind" class="half">💨 Wind apple</button>
         </div>
+        <div class="duo">
+          <button id="sdAddCircle" class="half">😠 Enemy ball</button>
+          <button id="sdAddPortal" class="half">🔥 Portal pair</button>
+        </div>
       </div>
       <div class="sec">
         <label style="margin-top:0">Material (new + selected)</label>
@@ -220,6 +236,13 @@ function buildDOM(){
             <button data-body="dynamic">Dynamic</button>
             <button data-body="kinematic">Kinematic</button>
           </div>
+          <div class="chk" id="sdBreakWrap" style="display:none">
+            <input type="checkbox" id="sdBreakable"><span>Breakable 💥 (shatters on hard hits)</span>
+          </div>
+        </div>
+        <div id="sdCircleWrap" style="display:none">
+          <label>Enemy ball radius (m)</label>
+          <input id="sdCircleR" type="number" min="0.2" max="2" step="0.05">
         </div>
         <div id="sdPegWrap" style="display:none">
           <label>Peg type</label>
@@ -235,8 +258,10 @@ function buildDOM(){
           </div>
         </div>
         <div id="sdPatrolWrap" style="display:none">
-          <label>Patrol speed (m/s) — drag the ◆ handle to set the path</label>
+          <label>Patrol speed (m/s) — drag the ◆ handles to shape the path</label>
           <input id="sdPatrolSpeed" type="number" min="0.2" max="12" step="0.1">
+          <div class="chk"><input type="checkbox" id="sdPatrolLoop"><span>Loop (circuit, needs 2+ points)</span></div>
+          <button id="sdAddWp">✚ Add patrol waypoint</button>
         </div>
       </div>
       <div class="sec">
@@ -300,7 +325,7 @@ function buildDOM(){
       polySel.forEach(s=>{
         const pl = st.lvl.polys[s.i];
         pl.body = body;
-        if(body==='kinematic' && !pl.patrol) pl.patrol = {dx:3, dy:0, speed:2};
+        if(body==='kinematic' && !pl.patrol) pl.patrol = newPatrol();
       });
       updateProps();
     };
@@ -322,20 +347,44 @@ function buildDOM(){
       history.beginChange();
       pegSel.forEach(s=>{
         const p = st.lvl.pegs[s.i];
-        if(b.dataset.pbody==='kinematic'){ if(!p.patrol) p.patrol = {dx:3, dy:0, speed:2}; }
+        if(b.dataset.pbody==='kinematic'){ if(!p.patrol) p.patrol = newPatrol(); }
         else p.patrol = null;
       });
       updateProps();
     };
   });
+  // every selected object that has a patrol (kinematic polys + pegs)
+  const selPatrols = ()=> st.sel
+    .map(s=> s.type==='poly' ? st.lvl.polys[s.i] : s.type==='peg' ? st.lvl.pegs[s.i] : null)
+    .filter(o=> o && o.patrol);
   root.querySelector('#sdPatrolSpeed').onchange = (e)=>{
     const v = clampf(parseFloat(e.target.value)||2, 0.2, 12);
     e.target.value = v;
     history.beginChange();
-    st.sel.forEach(s=>{
-      const o = s.type==='poly' ? st.lvl.polys[s.i] : s.type==='peg' ? st.lvl.pegs[s.i] : null;
-      if(o && o.patrol) o.patrol.speed = v;
+    selPatrols().forEach(o=>{ o.patrol.speed = v; });
+  };
+  root.querySelector('#sdPatrolLoop').onchange = (e)=>{
+    history.beginChange();
+    selPatrols().forEach(o=>{ o.patrol.loop = e.target.checked; });
+  };
+  root.querySelector('#sdAddWp').onclick = ()=>{
+    history.beginChange();
+    selPatrols().forEach(o=>{
+      const l = o.patrol.pts[o.patrol.pts.length-1] || {dx:0, dy:0};
+      o.patrol.pts.push({dx:l.dx+1.5, dy:l.dy});
     });
+  };
+  root.querySelector('#sdBreakable').onchange = (e)=>{
+    history.beginChange();
+    st.sel.filter(s=>s.type==='poly').forEach(s=>{
+      st.lvl.polys[s.i].breakable = e.target.checked;
+    });
+  };
+  root.querySelector('#sdCircleR').onchange = (e)=>{
+    const v = clampf(parseFloat(e.target.value)||0.45, 0.2, 2);
+    e.target.value = v;
+    history.beginChange();
+    st.sel.filter(s=>s.type==='circle').forEach(s=>{ st.lvl.circles[s.i].r = v; });
   };
 
   // level props
@@ -349,6 +398,8 @@ function buildDOM(){
   root.querySelector('#sdAddApple').onclick = ()=> addPegAt(null, 'apple');
   root.querySelector('#sdAddWood').onclick = ()=> addPegAt(null, 'wood');
   root.querySelector('#sdAddWind').onclick = ()=> addPegAt(null, 'wind');
+  root.querySelector('#sdAddCircle').onclick = ()=> addCircleAt(null);
+  root.querySelector('#sdAddPortal').onclick = ()=> addPortalAt(null);
   root.querySelector('#sdExit').onclick = ()=>{ hide(); opts.onExit && opts.onExit(); };
   root.querySelector('#sdTest').onclick = ()=>{
     saveDraft();
@@ -455,6 +506,15 @@ function objAt(p){
   for(let i=st.lvl.pegs.length-1;i>=0;i--)
     if(Math.hypot(p.x-st.lvl.pegs[i].x, p.y-st.lvl.pegs[i].y) < 0.5) return {type:'peg', i};
   if(Math.hypot(p.x-st.lvl.exit.x, p.y-st.lvl.exit.y) < 0.8) return {type:'exit', i:0};
+  for(let i=(st.lvl.circles||[]).length-1;i>=0;i--){
+    const c = st.lvl.circles[i];
+    if(Math.hypot(p.x-c.x, p.y-c.y) < Math.max(c.r, 0.35)) return {type:'circle', i};
+  }
+  for(let i=(st.lvl.portals||[]).length-1;i>=0;i--)
+    for(const end of ['a','b']){
+      const q = st.lvl.portals[i][end];
+      if(Math.hypot(p.x-q.x, p.y-q.y) < 0.55) return {type:'portal', i, end};
+    }
   for(let i=st.lvl.polys.length-1;i>=0;i--)
     if(inPoly(p, st.lvl.polys[i].verts)) return {type:'poly', i};
   return null;
@@ -469,21 +529,27 @@ function selectedPeg(){
 }
 function handleAt(p){
   const r = hitRadius();
+  const wpAt = (ox, oy, pts)=>{
+    for(let i=0;i<pts.length;i++)
+      if(Math.hypot(p.x-(ox+pts[i].dx), p.y-(oy+pts[i].dy)) < r*1.3) return i;
+    return -1;
+  };
   const pl = selectedPoly();
   if(pl){
     if(pl.body==='kinematic' && pl.patrol){
       const c = centroidOf(pl.verts);
-      if(Math.hypot(p.x-(c.x+pl.patrol.dx), p.y-(c.y+pl.patrol.dy)) < r*1.3)
-        return {type:'patrol'};
+      const wp = wpAt(c.x, c.y, pl.patrol.pts);
+      if(wp >= 0) return {type:'patrol', wp};
     }
     for(let i=0;i<pl.verts.length;i++)
       if(Math.hypot(p.x-pl.verts[i].x, p.y-pl.verts[i].y) < r) return {type:'vertex', i};
     return null;
   }
   const pg = selectedPeg();
-  if(pg && pg.patrol &&
-     Math.hypot(p.x-(pg.x+pg.patrol.dx), p.y-(pg.y+pg.patrol.dy)) < r*1.3)
-    return {type:'pegPatrol'};
+  if(pg && pg.patrol){
+    const wp = wpAt(pg.x, pg.y, pg.patrol.pts);
+    if(wp >= 0) return {type:'pegPatrol', wp};
+  }
   return null;
 }
 function edgeAt(p){
@@ -516,20 +582,42 @@ function addPegAt(pos, type){
   st.sel = [{type:'peg', i:st.lvl.pegs.length-1}];
   updateProps();
 }
+function addCircleAt(pos){
+  history.beginChange();
+  const c = pos || {x:st.cam.x, y:st.cam.y};
+  if(!st.lvl.circles) st.lvl.circles = [];
+  st.lvl.circles.push({x:snap(c.x), y:snap(c.y), r:0.45});
+  st.sel = [{type:'circle', i:st.lvl.circles.length-1}];
+  updateProps();
+}
+function addPortalAt(pos){
+  history.beginChange();
+  const c = pos || {x:st.cam.x, y:st.cam.y};
+  if(!st.lvl.portals) st.lvl.portals = [];
+  st.lvl.portals.push({a:{x:snap(c.x), y:snap(c.y)}, b:{x:snap(c.x+3), y:snap(c.y)}});
+  st.sel = [{type:'portal', i:st.lvl.portals.length-1, end:'b'}];
+  updateProps();
+}
 function deleteSelected(){
   if(!st.sel.length) return;
   history.beginChange();
   const polyIdx = st.sel.filter(s=>s.type==='poly').map(s=>s.i).sort((a,b)=>b-a);
   const pegIdx  = st.sel.filter(s=>s.type==='peg' && s.i>0).map(s=>s.i).sort((a,b)=>b-a);
+  const circIdx = st.sel.filter(s=>s.type==='circle').map(s=>s.i).sort((a,b)=>b-a);
+  // selecting either end deletes the whole pair
+  const portIdx = [...new Set(st.sel.filter(s=>s.type==='portal').map(s=>s.i))].sort((a,b)=>b-a);
   polyIdx.forEach(i=> st.lvl.polys.splice(i,1));
   pegIdx.forEach(i=> st.lvl.pegs.splice(i,1));
+  circIdx.forEach(i=> st.lvl.circles.splice(i,1));
+  portIdx.forEach(i=> st.lvl.portals.splice(i,1));
   st.sel = [];
   updateProps();
 }
 function duplicateSelected(){
   const polySel = st.sel.filter(s=>s.type==='poly');
   const pegSel = st.sel.filter(s=>s.type==='peg');
-  if(!polySel.length && !pegSel.length) return;
+  const circSel = st.sel.filter(s=>s.type==='circle');
+  if(!polySel.length && !pegSel.length && !circSel.length) return;
   history.beginChange();
   const newSel = [];
   polySel.forEach(s=>{
@@ -540,8 +628,13 @@ function duplicateSelected(){
   });
   pegSel.forEach(s=>{
     const p = st.lvl.pegs[s.i];
-    st.lvl.pegs.push({x:p.x+1, y:p.y+1, type:p.type, patrol:p.patrol ? {...p.patrol} : null});
+    st.lvl.pegs.push({x:p.x+1, y:p.y+1, type:p.type, patrol:p.patrol ? deep(p.patrol) : null});
     newSel.push({type:'peg', i:st.lvl.pegs.length-1});
+  });
+  circSel.forEach(s=>{
+    const c = st.lvl.circles[s.i];
+    st.lvl.circles.push({x:c.x+1, y:c.y+1, r:c.r});
+    newSel.push({type:'circle', i:st.lvl.circles.length-1});
   });
   st.sel = newSel;
   updateProps();
@@ -561,11 +654,10 @@ function transformSelectedPolys(fn){
   polySel.forEach(s=>{
     const pl = st.lvl.polys[s.i];
     pl.verts.forEach(v=> fn(v, c));
-    if(pl.patrol){
-      const d = {x:pl.patrol.dx, y:pl.patrol.dy};
-      const o = {x:c.x+d.x, y:c.y+d.y};
+    if(pl.patrol) for(const q of pl.patrol.pts){
+      const o = {x:c.x+q.dx, y:c.y+q.dy};
       fn(o, c);
-      pl.patrol.dx = o.x-c.x; pl.patrol.dy = o.y-c.y;
+      q.dx = o.x-c.x; q.dy = o.y-c.y;
     }
   });
 }
@@ -594,11 +686,15 @@ function makeStart(i){
 function updateProps(){
   const polySel = st.sel.filter(s=>s.type==='poly');
   const pegSel = st.sel.filter(s=>s.type==='peg');
+  const circSel = st.sel.filter(s=>s.type==='circle');
   if(!st.sel.length){ propBox.style.display = 'none'; return; }
   propBox.style.display = '';
   const bits = [];
   if(polySel.length) bits.push(`${polySel.length} polygon${polySel.length>1?'s':''}`);
   if(pegSel.length) bits.push(`${pegSel.length} apple${pegSel.length>1?'s':''}`);
+  if(circSel.length) bits.push(`${circSel.length} enemy ball${circSel.length>1?'s':''}`);
+  const portSel = st.sel.filter(s=>s.type==='portal');
+  if(portSel.length) bits.push(`${portSel.length} portal end${portSel.length>1?'s':''}`);
   if(st.sel.some(s=>s.type==='exit')) bits.push('exit vortex');
   root.querySelector('#sdSelInfo').textContent = bits.join(' · ');
 
@@ -613,7 +709,15 @@ function updateProps(){
     // reflect the first selected poly's material in the palette
     if(first) root.querySelectorAll('#sdMats button').forEach(b=>
       b.classList.toggle('on', b.dataset.mat === first.mat));
+    // breakable only makes sense on dynamic bodies
+    const dyn = polySel.filter(s=> st.lvl.polys[s.i].body==='dynamic');
+    root.querySelector('#sdBreakWrap').style.display = dyn.length ? '' : 'none';
+    if(dyn.length) root.querySelector('#sdBreakable').checked =
+      dyn.every(s=> st.lvl.polys[s.i].breakable);
   }
+  root.querySelector('#sdCircleWrap').style.display = circSel.length ? '' : 'none';
+  if(circSel.length)
+    root.querySelector('#sdCircleR').value = st.lvl.circles[circSel[0].i].r;
   const pegWrap = root.querySelector('#sdPegWrap');
   pegWrap.style.display = pegSel.length ? '' : 'none';
   if(pegSel.length){
@@ -626,7 +730,10 @@ function updateProps(){
     if(!patrolFirst && firstPeg && firstPeg.patrol) patrolFirst = firstPeg.patrol;
   }
   root.querySelector('#sdPatrolWrap').style.display = patrolFirst ? '' : 'none';
-  if(patrolFirst) root.querySelector('#sdPatrolSpeed').value = patrolFirst.speed;
+  if(patrolFirst){
+    root.querySelector('#sdPatrolSpeed').value = patrolFirst.speed;
+    root.querySelector('#sdPatrolLoop').checked = !!patrolFirst.loop;
+  }
 }
 
 // ---------------- context menu ----------------
@@ -658,6 +765,14 @@ function contextAt(cx, cy, world){
     const pl = selectedPoly();
     items.push({label:'Remove vertex', action:()=> { removeVertex(pl, handle.i); }});
   }
+  if(handle && (handle.type==='patrol' || handle.type==='pegPatrol')){
+    const o = handle.type==='patrol' ? selectedPoly() : selectedPeg();
+    if(o && o.patrol && o.patrol.pts.length > 1)
+      items.push({label:'Remove waypoint', action:()=>{
+        history.beginChange();
+        o.patrol.pts.splice(handle.wp, 1);
+      }});
+  }
   if(edge){
     items.push({label:'Add vertex here', action:()=>{
       history.beginChange();
@@ -665,7 +780,7 @@ function contextAt(cx, cy, world){
     }});
   }
   if(hit && !handle){
-    if(!st.sel.some(s=>s.type===hit.type && s.i===hit.i)){ st.sel=[hit]; updateProps(); }
+    if(!st.sel.some(s=>sameSel(s, hit))){ st.sel=[hit]; updateProps(); }
     if(items.length) items.push('---');
     if(hit.type==='poly'){
       items.push({label:'Duplicate', action:duplicateSelected});
@@ -681,10 +796,30 @@ function contextAt(cx, cy, world){
           st.sel.filter(s=>s.type==='poly').forEach(s=>{
             const pl = st.lvl.polys[s.i];
             pl.body = b;
-            if(b==='kinematic' && !pl.patrol) pl.patrol = {dx:3, dy:0, speed:2};
+            if(b==='kinematic' && !pl.patrol) pl.patrol = newPatrol();
           });
           updateProps();
         }});
+      const hp = st.lvl.polys[hit.i];
+      if(hp.body==='dynamic')
+        items.push({label: hp.breakable ? 'Make unbreakable' : 'Make breakable 💥', action:()=>{
+          history.beginChange();
+          const on = !hp.breakable;
+          st.sel.filter(s=>s.type==='poly' && st.lvl.polys[s.i].body==='dynamic')
+            .forEach(s=>{ st.lvl.polys[s.i].breakable = on; });
+          updateProps();
+        }});
+      if(hp.body==='kinematic' && hp.patrol)
+        items.push({label:'Add patrol waypoint', action:()=>{
+          history.beginChange();
+          const l = hp.patrol.pts[hp.patrol.pts.length-1] || {dx:0, dy:0};
+          hp.patrol.pts.push({dx:l.dx+1.5, dy:l.dy});
+        }});
+    } else if(hit.type==='circle'){
+      items.push({label:'Duplicate', action:duplicateSelected});
+      items.push({label:'Delete', action:deleteSelected});
+    } else if(hit.type==='portal'){
+      items.push({label:'Delete portal pair', action:deleteSelected});
     } else if(hit.type==='peg'){
       items.push({label:'Duplicate', action:duplicateSelected});
       const setPegs = fn => ()=>{
@@ -698,7 +833,13 @@ function contextAt(cx, cy, world){
       if(cur!=='wind')  items.push({label:'Make wind apple 💨 (puffs)', action:setPegs(p=>{ p.type='wind'; })});
       items.push(st.lvl.pegs[hit.i].patrol
         ? {label:'Make static', action:setPegs(p=>{ p.patrol=null; })}
-        : {label:'Make kinematic', action:setPegs(p=>{ if(!p.patrol) p.patrol={dx:3, dy:0, speed:2}; })});
+        : {label:'Make kinematic', action:setPegs(p=>{ if(!p.patrol) p.patrol=newPatrol(); })});
+      if(st.lvl.pegs[hit.i].patrol)
+        items.push({label:'Add patrol waypoint', action:setPegs(p=>{
+          if(!p.patrol) return;
+          const l = p.patrol.pts[p.patrol.pts.length-1] || {dx:0, dy:0};
+          p.patrol.pts.push({dx:l.dx+1.5, dy:l.dy});
+        })});
       if(hit.i>0){
         items.push({label:'Delete peg', action:deleteSelected});
         items.push({label:'Make this the start', action:()=>makeStart(hit.i)});
@@ -710,6 +851,8 @@ function contextAt(cx, cy, world){
       {label:'Add polygon here', action:()=>addPolyAt(world)},
       {label:'Add apple here', action:()=>addPegAt(world, 'apple')},
       {label:'Add wood peg here', action:()=>addPegAt(world, 'wood')},
+      {label:'Add enemy ball here', action:()=>addCircleAt(world)},
+      {label:'Add portal pair here', action:()=>addPortalAt(world)},
       '---',
       {label:'Move exit here', action:()=>{
         history.beginChange();
@@ -727,9 +870,13 @@ function contextAt(cx, cy, world){
 // ---------------- input ----------------
 function objPos(s){
   if(s.type==='peg') return st.lvl.pegs[s.i];
+  if(s.type==='circle') return st.lvl.circles[s.i];
+  if(s.type==='portal') return st.lvl.portals[s.i][s.end];
   if(s.type==='exit') return st.lvl.exit;
   return centroidOf(st.lvl.polys[s.i].verts);
 }
+// portal selections carry an `end` — two ends of one pair are distinct
+const sameSel = (s, o)=> s.type===o.type && s.i===o.i && s.end===o.end;
 function onDown(e){
   const world = screenToWorld(e.clientX, e.clientY);
   if(e.button === 2){
@@ -749,9 +896,9 @@ function onDown(e){
   }
   const hit = objAt(world);
   if(hit){
-    const already = st.sel.some(s=>s.type===hit.type && s.i===hit.i);
+    const already = st.sel.some(s=>sameSel(s, hit));
     if(e.shiftKey){
-      if(already) st.sel = st.sel.filter(s=>!(s.type===hit.type && s.i===hit.i));
+      if(already) st.sel = st.sel.filter(s=>!sameSel(s, hit));
       else st.sel.push(hit);
     } else if(!already){
       st.sel = [hit];
@@ -777,9 +924,10 @@ function onMove(e){
   if(st.mode === 'dragHandle'){
     if(st.drag.handle.type==='pegPatrol'){
       const pg = selectedPeg();
-      if(!pg || !pg.patrol){ st.mode='idle'; return; }
-      pg.patrol.dx = snap(world.x - pg.x);
-      pg.patrol.dy = snap(world.y - pg.y);
+      const q = pg && pg.patrol && pg.patrol.pts[st.drag.handle.wp];
+      if(!q){ st.mode='idle'; return; }
+      q.dx = snap(world.x - pg.x);
+      q.dy = snap(world.y - pg.y);
       return;
     }
     const pl = selectedPoly();
@@ -788,9 +936,11 @@ function onMove(e){
       pl.verts[st.drag.handle.i].x = snap(world.x);
       pl.verts[st.drag.handle.i].y = snap(world.y);
     } else if(st.drag.handle.type==='patrol'){
+      const q = pl.patrol && pl.patrol.pts[st.drag.handle.wp];
+      if(!q){ st.mode='idle'; return; }
       const c = centroidOf(pl.verts);
-      pl.patrol.dx = snap(world.x - c.x);
-      pl.patrol.dy = snap(world.y - c.y);
+      q.dx = snap(world.x - c.x);
+      q.dy = snap(world.y - c.y);
     }
   } else if(st.mode === 'dragShape'){
     const dx = snap(world.x - st.drag.startWorld.x);
@@ -799,6 +949,12 @@ function onMove(e){
       if(s.type==='peg'){
         const p = st.lvl.pegs[s.i]; if(!p) continue;
         p.x = pos.x+dx; p.y = pos.y+dy;
+      } else if(s.type==='circle'){
+        const c = st.lvl.circles[s.i]; if(!c) continue;
+        c.x = pos.x+dx; c.y = pos.y+dy;
+      } else if(s.type==='portal'){
+        const q = st.lvl.portals[s.i] && st.lvl.portals[s.i][s.end]; if(!q) continue;
+        q.x = pos.x+dx; q.y = pos.y+dy;
       } else if(s.type==='exit'){
         st.lvl.exit.x = pos.x+dx; st.lvl.exit.y = pos.y+dy;
       } else {
@@ -835,6 +991,9 @@ function onUp(e){
     });
     st.lvl.pegs.forEach((p,i)=>{
       if(!has('peg',i) && p.x>=x0&&p.x<=x1&&p.y>=y0&&p.y<=y1) sel.push({type:'peg', i});
+    });
+    (st.lvl.circles||[]).forEach((c,i)=>{
+      if(!has('circle',i) && c.x>=x0&&c.x<=x1&&c.y>=y0&&c.y<=y1) sel.push({type:'circle', i});
     });
     st.sel = sel;
     updateProps();
@@ -935,34 +1094,66 @@ function draw(now){
   ctx.strokeRect(0, 0, L.w*sc, L.h*sc);
   ctx.setLineDash([]);
 
+  // patrol path through every waypoint (dashed), diamond handle per point;
+  // loops close back to the rest pose
+  const drawPatrolPath = (ox, oy, pat)=>{
+    const pts = pat.pts || [];
+    if(!pts.length) return;
+    ctx.setLineDash([5,5]);
+    ctx.strokeStyle = 'rgba(255,215,120,.7)'; ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(ox*sc, oy*sc);
+    for(const q of pts) ctx.lineTo((ox+q.dx)*sc, (oy+q.dy)*sc);
+    if(pat.loop && pts.length > 1) ctx.lineTo(ox*sc, oy*sc);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    for(const q of pts){
+      ctx.save();
+      ctx.translate((ox+q.dx)*sc, (oy+q.dy)*sc); ctx.rotate(Math.PI/4);
+      ctx.fillStyle = '#ffd778';
+      ctx.fillRect(-5,-5,10,10);
+      ctx.restore();
+    }
+  };
+
   // polygons
   L.polys.forEach((pl)=>{
     drawPolyShape(pl, 1);
     const c = centroidOf(pl.verts);
     if(pl.body==='kinematic' && pl.patrol){
-      // patrol path + ghost at the far end
-      const tx = c.x+pl.patrol.dx, ty = c.y+pl.patrol.dy;
-      ctx.setLineDash([5,5]);
-      ctx.strokeStyle = 'rgba(255,215,120,.7)'; ctx.lineWidth = 1.5;
-      ctx.beginPath(); ctx.moveTo(c.x*sc, c.y*sc); ctx.lineTo(tx*sc, ty*sc); ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.save();
-      ctx.translate(pl.patrol.dx*sc, pl.patrol.dy*sc);
-      drawPolyShape(pl, 0.18);
-      ctx.restore();
-      // diamond handle
-      ctx.save();
-      ctx.translate(tx*sc, ty*sc); ctx.rotate(Math.PI/4);
-      ctx.fillStyle = '#ffd778';
-      ctx.fillRect(-5,-5,10,10);
-      ctx.restore();
+      drawPatrolPath(c.x, c.y, pl.patrol);
+      // ghost at the last waypoint
+      const lq = pl.patrol.pts[pl.patrol.pts.length-1];
+      if(lq){
+        ctx.save();
+        ctx.translate(lq.dx*sc, lq.dy*sc);
+        drawPolyShape(pl, 0.18);
+        ctx.restore();
+      }
     }
     if(pl.body!=='static'){
       ctx.fillStyle = pl.body==='dynamic' ? 'rgba(255,170,80,.9)' : 'rgba(255,215,120,.9)';
       ctx.font = `${Math.max(9, sc*0.22)}px ui-monospace,monospace`;
       ctx.textAlign = 'center';
-      ctx.fillText(pl.body==='dynamic' ? 'DYN' : 'KIN', c.x*sc, c.y*sc + sc*0.08);
+      ctx.fillText(pl.body==='dynamic' ? (pl.breakable ? 'DYN 💥' : 'DYN') : 'KIN',
+                   c.x*sc, c.y*sc + sc*0.08);
     }
+  });
+
+  // enemy balls
+  (L.circles||[]).forEach((c)=>{
+    drawEnemyBall(ctx, c.x*sc, c.y*sc, c.r*sc);
+  });
+
+  // portal pairs — matching rings + a faint link line so pairing is obvious
+  (L.portals||[]).forEach((pr, i)=>{
+    const col = PORTAL_COLS[i%PORTAL_COLS.length];
+    ctx.setLineDash([3,7]);
+    ctx.strokeStyle = col; ctx.globalAlpha = 0.35; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(pr.a.x*sc, pr.a.y*sc); ctx.lineTo(pr.b.x*sc, pr.b.y*sc); ctx.stroke();
+    ctx.setLineDash([]); ctx.globalAlpha = 1;
+    for(const end of [pr.a, pr.b])
+      drawPortalRing(ctx, end.x*sc, end.y*sc, 0.55*sc, col, now*0.002);
   });
 
   // exit vortex
@@ -984,20 +1175,13 @@ function draw(now){
   L.pegs.forEach((p,i)=>{
     drawPegSprite(p.x*sc, p.y*sc, p);
     if(p.patrol){
-      // patrol path + ghost at the far end + diamond handle
-      const tx = p.x+p.patrol.dx, ty = p.y+p.patrol.dy;
-      ctx.setLineDash([5,5]);
-      ctx.strokeStyle = 'rgba(255,215,120,.7)'; ctx.lineWidth = 1.5;
-      ctx.beginPath(); ctx.moveTo(p.x*sc, p.y*sc); ctx.lineTo(tx*sc, ty*sc); ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.globalAlpha = 0.25;
-      drawPegSprite(tx*sc, ty*sc, p);
-      ctx.globalAlpha = 1;
-      ctx.save();
-      ctx.translate(tx*sc, ty*sc); ctx.rotate(Math.PI/4);
-      ctx.fillStyle = '#ffd778';
-      ctx.fillRect(-5,-5,10,10);
-      ctx.restore();
+      drawPatrolPath(p.x, p.y, p.patrol);
+      const lq = p.patrol.pts[p.patrol.pts.length-1];
+      if(lq){
+        ctx.globalAlpha = 0.25;
+        drawPegSprite((p.x+lq.dx)*sc, (p.y+lq.dy)*sc, p);
+        ctx.globalAlpha = 1;
+      }
       ctx.fillStyle = 'rgba(255,215,120,.9)';
       ctx.font = `${Math.max(9, sc*0.22)}px ui-monospace,monospace`;
       ctx.textAlign = 'center';
@@ -1023,6 +1207,12 @@ function draw(now){
     } else if(s.type==='peg' && st.lvl.pegs[s.i]){
       const p = st.lvl.pegs[s.i];
       ctx.beginPath(); ctx.arc(p.x*sc, p.y*sc, 0.45*sc, 0, TAU); ctx.stroke();
+    } else if(s.type==='circle' && st.lvl.circles[s.i]){
+      const c = st.lvl.circles[s.i];
+      ctx.beginPath(); ctx.arc(c.x*sc, c.y*sc, (c.r+0.15)*sc, 0, TAU); ctx.stroke();
+    } else if(s.type==='portal' && st.lvl.portals[s.i]){
+      const q = st.lvl.portals[s.i][s.end];
+      ctx.beginPath(); ctx.arc(q.x*sc, q.y*sc, 0.7*sc, 0, TAU); ctx.stroke();
     } else if(s.type==='exit'){
       ctx.beginPath(); ctx.arc(L.exit.x*sc, L.exit.y*sc, 0.85*sc, 0, TAU); ctx.stroke();
     }
