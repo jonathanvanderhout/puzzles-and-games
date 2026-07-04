@@ -15,7 +15,34 @@ const MATERIALS = {
   wood:   {label:'Wood',   friction:1.2,  restitution:0.15, density:0.7, fill:'#4a3226', stroke:'#6b4a36'},
   ice:    {label:'Ice',    friction:0.04, restitution:0.05, density:0.9, fill:'#274c66', stroke:'#7fd4ff', fRule:'min'},
   bouncy: {label:'Bouncy', friction:0.9,  restitution:0.95, density:0.5, fill:'#5a2440', stroke:'#ff7fa8', rRule:'max'},
+  thorns: {label:'☠ Thorns', friction:1.0, restitution:0.2, density:1.5, fill:'#5a2430', stroke:'#a03a50', deadly:true},
 };
+
+// spiked fringe around a polygon outline (the deadly THORNS look).
+// pts are in px, spikes point away from (cx, cy); S = px per meter.
+function drawSpikeFringe(ctx, pts, cx, cy, S){
+  ctx.fillStyle = '#7a3448';
+  ctx.strokeStyle = 'rgba(255,140,160,.35)';
+  ctx.lineWidth = 1;
+  for(let i=0;i<pts.length;i++){
+    const a = pts[i], b = pts[(i+1)%pts.length];
+    const dx = b.x-a.x, dy = b.y-a.y, len = Math.hypot(dx,dy);
+    if(len < 1e-3) continue;
+    const ux = dx/len, uy = dy/len;
+    let nx = -uy, ny = ux;
+    if(nx*((a.x+b.x)/2-cx) + ny*((a.y+b.y)/2-cy) < 0){ nx = -nx; ny = -ny; }
+    const spike = 0.26*S, half = 0.15*S, step = 0.42*S;
+    for(let d = step*0.55; d < len - half; d += step){
+      const px = a.x+ux*d, py = a.y+uy*d;
+      ctx.beginPath();
+      ctx.moveTo(px-ux*half, py-uy*half);
+      ctx.lineTo(px+nx*spike, py+ny*spike);
+      ctx.lineTo(px+ux*half, py+uy*half);
+      ctx.closePath();
+      ctx.fill(); ctx.stroke();
+    }
+  }
+}
 
 // ====================================================================
 // drawAxolotl(ctx, opts)

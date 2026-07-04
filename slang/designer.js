@@ -76,7 +76,7 @@ class History{
 
 // ---------------- state ----------------
 let opts = null, active = false, rafId = 0, built = false;
-let root, canvas, ctx, propBox, savedSel, nameInp, wInp, hInp, snapChk;
+let root, canvas, ctx, propBox, savedSel, nameInp, wInp, hInp, snapChk, biomeSel;
 const st = {
   lvl: null,
   cam: {x:9.6, y:12, scale:42},
@@ -95,7 +95,7 @@ function rectPoly(cx, cy, hw, hh, mat){
           mat: mat||'stone', body:'static', patrol:null};
 }
 function defaultLevel(){
-  return {name:'My level', w:19.2, h:24,
+  return {name:'My level', w:19.2, h:24, biome:'orchard',
     pegs:[{x:3,y:20}], exit:{x:16,y:5},
     polys:[rectPoly(9.6, 15, 3, 0.4, 'wood')]};
 }
@@ -104,6 +104,7 @@ function normalize(def){
   const w = def.w || 19.2, h = def.h || 24;
   const lvl = {
     name: def.name || 'My level', w, h,
+    biome: BIOMES[def.biome] ? def.biome : 'orchard',
     pegs: (def.pegs && def.pegs.length ? def.pegs : [{x:3, y:h-4}]).map(p=>({
       x:p.x, y:p.y, type: (p.type==='wood' || p.type==='wind') ? p.type : 'apple',
       patrol: p.patrol ? {...p.patrol} : null,
@@ -191,6 +192,8 @@ function buildDOM(){
         <span style="flex:1"><label>Width (m)</label><input id="sdW" type="number" min="9.6" max="96" step="0.1"></span>
         <span style="flex:1"><label>Height (m)</label><input id="sdH" type="number" min="16" max="96" step="0.1"></span>
       </div>
+      <label>Biome (style only)</label>
+      <select id="sdBiome"></select>
       <div class="chk"><input type="checkbox" id="sdSnap" checked><span>Grid snap (0.2 m)</span></div>
       <div class="sec">
         <label style="margin-top:0">Create</label>
@@ -258,6 +261,13 @@ function buildDOM(){
   wInp = root.querySelector('#sdW');
   hInp = root.querySelector('#sdH');
   snapChk = root.querySelector('#sdSnap');
+  biomeSel = root.querySelector('#sdBiome');
+  for(const [k,B] of Object.entries(BIOMES)){
+    const o = document.createElement('option');
+    o.value = k; o.textContent = B.label;
+    biomeSel.appendChild(o);
+  }
+  biomeSel.onchange = ()=>{ history.beginChange(); st.lvl.biome = biomeSel.value; };
 
   // material palette
   const mats = root.querySelector('#sdMats');
@@ -410,6 +420,7 @@ function syncInputs(){
   nameInp.value = st.lvl.name;
   wInp.value = st.lvl.w;
   hInp.value = st.lvl.h;
+  biomeSel.value = BIOMES[st.lvl.biome] ? st.lvl.biome : 'orchard';
 }
 function refreshSaved(){
   savedSel.innerHTML = '<option value="">— choose —</option>';
@@ -877,6 +888,10 @@ function drawPolyShape(pl, alpha){
   ctx.fillStyle = M.fill; ctx.fill();
   ctx.strokeStyle = M.stroke; ctx.lineWidth = 1.5; ctx.stroke();
   if(pl.mat==='bouncy'){ ctx.strokeStyle='rgba(255,127,168,.5)'; ctx.lineWidth=3.5; ctx.stroke(); }
+  if(pl.mat==='thorns'){
+    const c = centroidOf(pl.verts);
+    drawSpikeFringe(ctx, pl.verts.map(v=>({x:v.x*sc, y:v.y*sc})), c.x*sc, c.y*sc, sc);
+  }
   ctx.globalAlpha = 1;
 }
 function draw(now){
@@ -884,10 +899,10 @@ function draw(now){
   const sc = st.cam.scale;
   const L = st.lvl;
 
-  // backdrop
-  const g = ctx.createLinearGradient(0,0,0,vh);
-  g.addColorStop(0,'#17253d'); g.addColorStop(1,'#0d1626');
-  ctx.fillStyle = g; ctx.fillRect(0,0,vw,vh);
+  // backdrop — live biome sky so designers see the mood while building
+  const camLeft = st.cam.x - vw/(2*sc), camTop2 = st.cam.y - vh/(2*sc);
+  Tree.drawSky(ctx, {w:vw, h:vh, camX:camLeft, camY:camTop2, S:sc,
+                     groundY:L.h, biome:L.biome, t:now});
 
   ctx.save();
   ctx.translate(vw/2 - st.cam.x*sc, vh/2 - st.cam.y*sc);
@@ -901,13 +916,11 @@ function draw(now){
   for(let gy=0; gy<=L.h; gy+=1){ ctx.moveTo(0, gy*sc); ctx.lineTo(L.w*sc, gy*sc); }
   ctx.stroke();
 
-  // tree + ground
+  // biome structures + ground (patrolling pegs float free, no branch)
   const trunks = trunksFor(L.w);
-  const camTop = st.cam.y - vh/(2*sc);
-  Tree.draw(ctx, {camY:camTop, viewH:vh/sc, groundY:L.h, trunks, S:sc,
-                  branches: L.pegs.map(p=>Tree.makeBranch(p, trunks))});
-  ctx.fillStyle = '#1d2a20';
-  ctx.fillRect(0, L.h*sc, L.w*sc, 0.8*sc);
+  Tree.draw(ctx, {camX:camLeft, camY:camTop2, viewW:vw/sc, viewH:vh/sc,
+                  groundY:L.h, trunks, S:sc, biome:L.biome, t:now,
+                  branches: L.pegs.filter(p=>!p.patrol).map(p=>Tree.makeBranch(p, trunks))});
 
   // bounds
   ctx.setLineDash([8,6]);

@@ -70,6 +70,8 @@
     <div id="grp-wind"></div>
     <h2>Grab &amp; assist</h2>
     <div id="grp-assist"></div>
+    <h2>Materials</h2>
+    <div id="grp-materials"></div>
     <div class="buttons">
       <button id="copyBtn">Copy values</button>
       <button id="defBtn">Defaults</button>
@@ -126,6 +128,13 @@ const PARAMS = {
     {k:'exitRadius',  label:'Vortex radius',  v:0.7,  min:0.3, max:2,   step:0.05},
     {k:'settle',      label:'Settle→grab (s)',v:0.4,  min:0.1, max:3,   step:0.1},
   ],
+  // one friction/bounce/density trio per material — MATERIALS (art.js) is
+  // the source of truth, these sliders write back into it live
+  materials: Object.entries(MATERIALS).flatMap(([mk, M])=>[
+    {k:`mat_${mk}_friction`,    label:`${M.label} friction`, v:M.friction,    min:0,   max:2, step:0.01},
+    {k:`mat_${mk}_restitution`, label:`${M.label} bounce`,   v:M.restitution, min:0,   max:1, step:0.01},
+    {k:`mat_${mk}_density`,     label:`${M.label} density`,  v:M.density,     min:0.1, max:5, step:0.1},
+  ]),
 };
 const P = {};   // flat live values
 for(const g of Object.values(PARAMS)) for(const p of g) P[p.k] = p.v;
@@ -148,7 +157,7 @@ const LEVELS = [
   {name:'The climb',
     pegs:[{x:3,y:13},{x:6.5,y:11},{x:3.5,y:8.5},{x:6.5,y:6},{x:3.5,y:3.5}],
     exit:{x:7.5,y:2}},
-  {name:'Over the wall',
+  {name:'Over the wall', biome:'tundra',
     pegs:[{x:2.5,y:5},{x:2.5,y:10},{x:7,y:10},{x:7,y:5}],
     exit:{x:8,y:13},
     blocks:[{x:4.8,y:9,hw:0.4,hh:4}]},
@@ -156,15 +165,15 @@ const LEVELS = [
     pegs:[{x:2.5,y:6},{x:7,y:7.5},{x:3,y:10},{x:7,y:12}],
     exit:{x:8.2,y:2.5},
     blocks:[{x:4.8,y:4,hw:3.5,hh:0.35}]},
-  {name:'Pinball',
+  {name:'Pinball', biome:'cavern',
     pegs:[{x:2.5,y:3},{x:7,y:8},{x:2.5,y:12}],
     exit:{x:7.5,y:14},
     blocks:[{x:4.5,y:5.5,hw:0.5,hh:0.5},{x:6,y:10,hw:0.5,hh:0.5},{x:3,y:8,hw:0.5,hh:0.5}]},
-  {name:'Rooftops',
+  {name:'Rooftops', biome:'cloudtop',
     pegs:[{x:2,y:3},{x:7.5,y:3}],
     exit:{x:8.2,y:5.5},
     blocks:[{x:3,y:8,hw:1.8,hh:0.4},{x:6.5,y:11,hw:1.8,hh:0.4},{x:3,y:13.5,hw:1.8,hh:0.4}]},
-  {name:'The slot',
+  {name:'The slot', biome:'abyss',
     pegs:[{x:2.5,y:5},{x:7,y:3.5},{x:2.5,y:9},{x:6,y:7}],
     exit:{x:4.8,y:14},
     blocks:[{x:2.2,y:11.5,hw:2.2,hh:0.35},{x:7.4,y:11.5,hw:2.2,hh:0.35}]},
@@ -190,12 +199,12 @@ const LEVELS = [
     exit:{x:4.8,y:2.5},
     blocks:[{x:1.8,y:35,hw:1.8,hh:0.3},{x:7.8,y:28,hw:1.8,hh:0.3},
             {x:1.8,y:21,hw:1.8,hh:0.3},{x:7.8,y:14,hw:1.8,hh:0.3}]},
-  {name:'Canyon crossing ⤢', w:28, h:24, trunks:[4, 24],
+  {name:'Canyon crossing ⤢', w:28, h:24, trunks:[4, 24], biome:'tundra',
     pegs:[{x:2,y:10},{x:6,y:7},{x:10,y:10},{x:14,y:12.5},{x:18,y:10},{x:22,y:6},
           {x:11,y:20},{x:16,y:21}],   // canyon-floor apples for recovery
     exit:{x:26,y:4},
     blocks:[{x:4,y:19,hw:4,hh:5},{x:24,y:17,hw:4,hh:7}]},
-  {name:'Switchbacks ⤢', w:19.2, h:28, trunks:[6, 14],
+  {name:'Switchbacks ⤢', w:19.2, h:28, trunks:[6, 14], biome:'cavern',
     pegs:[{x:2.5,y:26},{x:12,y:21.5},{x:5,y:19},{x:14,y:15},{x:3,y:14.5},
           {x:13,y:10.5},{x:6,y:7}],
     exit:{x:3,y:3.5},
@@ -216,6 +225,7 @@ function trunksFor(w){                          // one tree per ~screen of width
 }
 let lvlW = 9.6, lvlH = 16;                     // current world bounds (= screen unless a big level)
 let TRUNKS = [4.8];                            // tree trunk x positions
+let biome = 'orchard';                         // visual style only — see tree.js
 
 // ---- designer-made polygon obstacles ----
 // {verts:[{x,y}...], mat, body:'static'|'dynamic'|'kinematic', patrol:{dx,dy,speed}}
@@ -314,7 +324,7 @@ function makeWorld(){
         ? RAPIER.CoefficientCombineRule.Min : RAPIER.CoefficientCombineRule.Max);
     if(M && M.rRule==='max') desc.setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Max);
     const c = world.createCollider(desc, b);
-    wallColliders.push({col:c, material:!!M});   // material blocks ignore the live sliders
+    wallColliders.push({col:c, mat: M ? mat : null});   // material blocks follow their own sliders
   };
   const t = 0.5;
   if(gameMode==='endless'){
@@ -387,6 +397,9 @@ function genPegsUpTo(yLimit){
 function reset(){
   if(gameMode==='endless'){
     lvlW = mx(); lvlH = my(); TRUNKS = [mx()/2];
+    // every endless run climbs a different biome (style only)
+    const bk = Object.keys(BIOMES);
+    biome = bk[Math.floor(Math.random()*bk.length)];
     pegs = [{...START, lit:false}];
     exit = null; blocks = []; polys = [];
     branches = [Tree.makeBranch(pegs[0], TRUNKS)];
@@ -401,6 +414,7 @@ function reset(){
     const L = testing ? testLevel : ALL()[level];
     lvlW = L.w || mx(); lvlH = L.h || my();
     TRUNKS = L.trunks || [lvlW/2];
+    biome = L.biome || 'orchard';
     pegs = L.pegs.map(p=>({...p, lit:false, base:{x:p.x, y:p.y}}));
     exit = L.exit;
     blocks = L.blocks || [];
@@ -469,13 +483,42 @@ function tone(f0, f1, dur, type='sine', vol=0.13){
     o.start(t0); o.stop(t0+dur);
   }catch(e){/* audio unavailable */}
 }
+// filtered-noise whoosh — oscillators can't do wind, so this one plays a
+// slice of white noise through a bandpass that swells up and dies away
+let noiseBuf = null;
+function whoosh(dur=0.4, vol=0.22){
+  if(muted) return;
+  try{
+    AC = AC || new (window.AudioContext || window.webkitAudioContext)();
+    if(!noiseBuf){
+      noiseBuf = AC.createBuffer(1, AC.sampleRate, AC.sampleRate);   // 1 s of noise
+      const d = noiseBuf.getChannelData(0);
+      for(let i=0;i<d.length;i++) d[i] = Math.random()*2 - 1;
+    }
+    const t0 = AC.currentTime;
+    const src = AC.createBufferSource();
+    src.buffer = noiseBuf;
+    src.playbackRate.value = 0.85 + Math.random()*0.3;   // each gust a little different
+    const bp = AC.createBiquadFilter();
+    bp.type = 'bandpass'; bp.Q.value = 1.2;
+    bp.frequency.setValueAtTime(320, t0);
+    bp.frequency.exponentialRampToValueAtTime(1500, t0 + dur*0.35);  // rising gust…
+    bp.frequency.exponentialRampToValueAtTime(380, t0 + dur);        // …trailing off
+    const g = AC.createGain();
+    g.gain.setValueAtTime(0.001, t0);
+    g.gain.exponentialRampToValueAtTime(vol, t0 + dur*0.15);
+    g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+    src.connect(bp).connect(g).connect(AC.destination);
+    src.start(t0, Math.random()*0.5, dur + 0.05);
+  }catch(e){/* audio unavailable */}
+}
 const sfx = {
   launch(){ tone(220, 540, 0.18, 'triangle'); },
   attach(){ tone(500, 330, 0.10, 'sine'); },
   light(){ tone(660, 990, 0.22, 'sine', 0.15); },
   ground(){ tone(240, 170, 0.12, 'sine', 0.08); },
   slip(){ tone(430, 180, 0.14, 'triangle', 0.1); },
-  puff(){ tone(90, 260, 0.22, 'sawtooth', 0.04); },
+  puff(){ whoosh(); },
   dud(){ tone(140, 80, 0.08, 'square', 0.03); },
   win(){ [523,659,784,1047].forEach((f,i)=>setTimeout(()=>tone(f, f, 0.28, 'sine', 0.15), i*110)); },
 };
@@ -490,6 +533,44 @@ document.getElementById('mute').onclick = (e)=>{
 function pointer(e){
   const r = cv.getBoundingClientRect();
   return {x: (e.clientX-r.left)*(W/r.width)/S + camX, y: (e.clientY-r.top)*(H/r.height)/S + camY};
+}
+
+// ---- camera peek: right-drag (mouse) or two-finger drag (touch) pans the
+// view to scout the level; on release the camera eases back to the player ----
+let peek = null;                 // {sx, sy, x0, y0} — drag origin + camera at grab
+const touchPts = new Map();      // live touch pointers (two = peek gesture)
+// peeking is a planning move: only from safety (on a peg, settled, or against
+// a surface) — mid-flight taps stay unambiguous, so puffs can fire instantly
+function canPeek(){
+  return state.mode==='resting' || state.mode==='aiming' || state.mode==='grounded'
+      || state.mode==='done' || nearSurface();
+}
+function clampCamX(x){ return Math.min(Math.max(x, 0), Math.max(lvlW - mx(), 0)); }
+function clampCamY(y){
+  const maxY = Math.max(lvlH - my(), 0);
+  // endless mode is open-topped: peek as far up as you like, never below ground
+  return gameMode==='endless' ? Math.min(y, maxY) : Math.min(Math.max(y, 0), maxY);
+}
+function startPeek(sx, sy){
+  if(state.mode==='aiming' && !autoPlan) cancelAim();
+  peek = {sx, sy, x0:camX, y0:camY};
+}
+const PEEK_GAIN = 2.5;           // pan faster than 1:1 so big maps are reachable
+function movePeek(sx, sy){
+  const r = cv.getBoundingClientRect();
+  camX = clampCamX(peek.x0 - (sx-peek.sx)*PEEK_GAIN*(W/r.width)/S);
+  camY = clampCamY(peek.y0 - (sy-peek.sy)*PEEK_GAIN*(H/r.height)/S);
+}
+function cancelAim(){
+  // let go of the pull without launching — settle back onto the anchor
+  const peg = state.peg;
+  aim = null; aimPrev = null;
+  head.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
+  if(pegs.includes(peg)){ attach(peg, true); }
+  else {
+    head.setLinearDamping(P.airDrag);
+    state = {mode:'flying', from:null, fromPhase:2, age:60};
+  }
 }
 // nearest point on any solid surface — the tongue anchors HERE, not to the
 // air below the axolotl. If the closest surface is a moving body (kinematic
@@ -539,6 +620,20 @@ function followAnchor(){
 }
 function down(e){
   if(designing) return;
+  if(e.pointerType==='touch'){
+    touchPts.set(e.pointerId, {x:e.clientX, y:e.clientY});
+    if(touchPts.size === 2){
+      // second finger lands → camera peek from the fingers' midpoint
+      if(canPeek()){
+        const [a,b] = [...touchPts.values()];
+        startPeek((a.x+b.x)/2, (a.y+b.y)/2);
+      }
+      e.preventDefault();
+      return;
+    }
+  }
+  if(e.button === 2){ if(canPeek()) startPeek(e.clientX, e.clientY); e.preventDefault(); return; }
+  if(peek) return;                       // panning — no aiming or puffing
   const p = pointer(e), t = head.translation();
   const dist = Math.hypot(p.x-t.x, p.y-t.y);
   if(dist >= P.grabRadius){
@@ -578,13 +673,35 @@ function down(e){
 }
 function move(e){
   if(designing) return;
+  if(e.pointerType==='touch' && touchPts.has(e.pointerId)){
+    touchPts.set(e.pointerId, {x:e.clientX, y:e.clientY});
+    if(peek && touchPts.size >= 2){
+      const [a,b] = [...touchPts.values()];
+      movePeek((a.x+b.x)/2, (a.y+b.y)/2);
+      e.preventDefault();
+      return;
+    }
+  } else if(peek && (e.buttons & 2)){
+    movePeek(e.clientX, e.clientY);
+    e.preventDefault();
+    return;
+  }
   if(state.mode==='aiming'){ aim = pointer(e); e.preventDefault(); }
 }
 function up(e){
   if(designing) return;
+  if(e.pointerType==='touch'){
+    touchPts.delete(e.pointerId);
+    if(peek && touchPts.size < 2) peek = null;   // camera eases home from here
+  }
+  if(e.button === 2 && peek){ peek = null; e.preventDefault(); return; }
   if(state.mode!=='aiming' || autoPlan) return;   // the AI owns its own shot
   release();
   e.preventDefault();
+}
+function cancelPtr(e){
+  touchPts.delete(e.pointerId);
+  if(peek && touchPts.size < 2 && e.pointerType==='touch') peek = null;
 }
 function release(){
   const peg = state.peg, a = clampAim();
@@ -620,6 +737,8 @@ cv.addEventListener('pointerdown', down);
 cv.addEventListener('pointermove', move);
 cv.addEventListener('pointerup', up);
 window.addEventListener('pointerup', up);
+window.addEventListener('pointercancel', cancelPtr);
+cv.addEventListener('contextmenu', e=>e.preventDefault());   // right button = peek
 window.addEventListener('keydown', e=>{
   if(designing || (e.target && /INPUT|SELECT|TEXTAREA/.test(e.target.tagName))) return;
   if(e.key==='r' || e.key==='R') reset();
@@ -910,6 +1029,23 @@ function tick(){
   }
   world.step();
 
+  // deadly (thorn) polygons kill on touch, in any mode and any state —
+  // even while aiming: a kinematic one can chase you, and dragging
+  // yourself into thorns is on you.
+  if(state.mode!=='done'){
+    const t = head.translation();
+    outer:
+    for(const pb of polyBodies){
+      if(!(MATERIALS[pb.def.mat] || {}).deadly) continue;
+      const wv = polyWorldVerts(pb);
+      for(let i=0;i<wv.length;i++){
+        if(distToSeg(t.x, t.y, wv[i], wv[(i+1)%wv.length]) < P.headRadius + 0.12){
+          gameOver(); break outer;
+        }
+      }
+    }
+  }
+
   if(state.mode==='flying'){
     state.age++;
     const t = head.translation();
@@ -989,8 +1125,12 @@ function tick(){
     camTargetX = Math.min(Math.max(t.x - mx()/2, 0), Math.max(lvlW - mx(), 0));
     camTarget  = Math.min(Math.max(t.y - my()*0.5, 0), Math.max(lvlH - my(), 0));
   }
-  camX += (camTargetX - camX)*0.08;
-  camY += (camTarget - camY)*0.08;
+  // while peeking, the drag owns the camera; on release this lerp
+  // gently carries the view back to the player
+  if(!peek){
+    camX += (camTargetX - camX)*0.08;
+    camY += (camTarget - camY)*0.08;
+  }
 
   // decay effects
   for(const q of trail) q.life -= 0.045;
@@ -1018,15 +1158,26 @@ function frame(now){
 }
 
 function gameOver(){
-  const h = Math.max(0, Math.round(baseY - minY));
-  bestH = Math.max(bestH, h);
-  localStorage.setItem('slingBestH', bestH);
-  document.getElementById('msgtext').textContent =
-    `💥 Thorned! ${h} m · 🍎 ${apples} · Best: ${bestH} m`;
-  document.getElementById('again').textContent = 'Climb again';
+  if(gameMode==='endless'){
+    const h = Math.max(0, Math.round(baseY - minY));
+    bestH = Math.max(bestH, h);
+    localStorage.setItem('slingBestH', bestH);
+    document.getElementById('msgtext').textContent =
+      `💥 Thorned! ${h} m · 🍎 ${apples} · Best: ${bestH} m`;
+    document.getElementById('again').textContent = 'Climb again';
+  } else {
+    pendingAdvance = false;
+    document.getElementById('msgtext').textContent = '💥 Thorned!';
+    document.getElementById('again').textContent = 'Try again';
+  }
   document.getElementById('msg').style.display = 'flex';
   updateHud();
-  head.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
+  // stay ragdoll behind the end screen: a little death-hop, then physics
+  // keeps it tumbling and flopping until the reset
+  head.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
+  head.setLinearDamping(P.airDrag);
+  head.applyImpulse({x:(Math.random()-0.5)*3*head.mass(), y:-2.8*head.mass()}, true);
+  head.applyTorqueImpulse((Math.random()-0.5)*0.4*head.mass(), true);
   sfx.ground();
   state = {mode:'done', result:'ko'};
 }
@@ -1090,6 +1241,9 @@ function drawPolyBody(pb){
   } else if(pb.def.mat === 'bouncy'){
     ctx.strokeStyle = 'rgba(255,127,168,.5)'; ctx.lineWidth = 3.5;
     ctx.stroke();                              // thick inner glow on the outline
+  } else if(pb.def.mat === 'thorns'){
+    // local verts are centroid-centred, so spikes point away from (0,0)
+    drawSpikeFringe(ctx, pb.local.map(p=>({x:p.x*S, y:p.y*S})), 0, 0, S);
   }
   ctx.restore();
 }
@@ -1106,11 +1260,14 @@ function drawVortex(wx, wy, spin){
 
 function draw(now){
   ctx.clearRect(0,0,W,H);
+  // biome sky: gradient + far parallax (clouds, ridges, auroras, rays…)
+  Tree.drawSky(ctx, {w:W, h:H, camX, camY, S, groundY:lvlH, biome, t:now});
   ctx.save();
   ctx.translate(-camX*S, -camY*S);    // camera (x scrolls only in big levels)
 
-  // the tree(s) — trunks climb the world, one branch per apple
-  Tree.draw(ctx, {camY, viewH:my(), groundY:lvlH, trunks:TRUNKS, S, branches});
+  // the support structures — trunks/spires/kelp climb the world, one branch per peg
+  Tree.draw(ctx, {camX, camY, viewW:mx(), viewH:my(), groundY:lvlH,
+                  trunks:TRUNKS, S, branches, biome, t:now});
 
   if(gameMode==='endless'){
     // altitude markers
@@ -1254,6 +1411,9 @@ function draw(now){
 
   ctx.restore();   // camera
 
+  // biome weather in front of the world (snow / spores / bubbles)
+  Tree.drawFront(ctx, {w:W, h:H, camX, camY, S, biome, t:now});
+
   // wind-puff charges — one pip per remaining tap (screen space, top-left)
   {
     ctx.font = '15px system-ui,sans-serif'; ctx.textAlign = 'left';
@@ -1295,14 +1455,36 @@ function draw(now){
 function applyLive(k){
   // apply parameters that can change without rebuilding the world
   if(!world) return;
+  if(k.startsWith('mat_')){
+    // write back into MATERIALS, then retouch every live collider of that
+    // material (walls with a mat, and all designer polygons)
+    const [, mk, prop] = k.split('_');
+    MATERIALS[mk][prop] = P[k];
+    const M = MATERIALS[mk];
+    for(const w of wallColliders){
+      if(w.mat !== mk) continue;
+      w.col.setFriction(M.friction);
+      w.col.setRestitution(M.restitution);
+    }
+    for(const pb of polyBodies){
+      if((pb.def.mat || 'stone') !== mk) continue;
+      for(let i=0;i<pb.body.numColliders();i++){
+        const c = pb.body.collider(i);
+        c.setFriction(M.friction);
+        c.setRestitution(M.restitution);
+        c.setDensity(M.density);   // recomputes mass on dynamic bodies
+      }
+    }
+    return;
+  }
   switch(k){
     case 'restitution':
       headCollider.setRestitution(P.restitution);
-      wallColliders.forEach(w=>{ if(!w.material) w.col.setRestitution(P.restitution); }); break;
+      wallColliders.forEach(w=>{ if(!w.mat) w.col.setRestitution(P.restitution); }); break;
     case 'friction':
       headCollider.setFriction(P.friction); break;
     case 'floorFriction':
-      wallColliders.forEach(w=>{ if(!w.material) w.col.setFriction(P.floorFriction); }); break;
+      wallColliders.forEach(w=>{ if(!w.mat) w.col.setFriction(P.floorFriction); }); break;
     case 'rollResist':
       head.setAngularDamping(P.rollResist); break;
     case 'airDrag':
@@ -1342,6 +1524,11 @@ function buildSliders(){
   document.getElementById('defBtn').onclick = ()=>{
     for(const g of Object.values(PARAMS)) for(const p of g){
       P[p.k] = DEFAULTS[p.k]; p._inp.value = DEFAULTS[p.k]; p._val.textContent = p._fmt(DEFAULTS[p.k]);
+      // sync MATERIALS before the world rebuild bakes them into colliders
+      if(p.k.startsWith('mat_')){
+        const [, mk, prop] = p.k.split('_');
+        MATERIALS[mk][prop] = P[p.k];
+      }
     }
     reset();
   };
@@ -1374,6 +1561,7 @@ function finalizeLevel(lvl){
   return {
     name: (lvl.name||'').trim() || 'Untitled',
     w: lvl.w, h: lvl.h,
+    biome: lvl.biome || 'orchard',
     trunks: trunksFor(lvl.w),
     custom: true,
     pegs: lvl.pegs.map(p=>({
