@@ -204,10 +204,13 @@
   </div>
 </div>
 
-<script src="api.js"></script>
-<script src="art.js"></script>
-<script src="tree.js"></script>
-<script src="designer.js"></script>
+<!-- Classic scripts sharing browser globals (window.Tree/Designer, SlangAPI,
+     drawAxolotl, …). They live in public/ so Vite serves/copies them as-is
+     rather than trying to bundle them as modules. -->
+<script src="/api.js"></script>
+<script src="/art.js"></script>
+<script src="/tree.js"></script>
+<script src="/designer.js"></script>
 <script type="module">
 import RAPIER from 'https://cdn.jsdelivr.net/npm/@dimforge/rapier2d-compat@0.14.0/+esm';
 await RAPIER.init();

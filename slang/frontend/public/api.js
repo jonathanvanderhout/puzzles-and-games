@@ -7,17 +7,11 @@
 (function () {
   'use strict';
 
-  function detectAPIBase() {
-    const { protocol, hostname, port } = window.location;
-    // opened from a file, or a dev static-server on a non-standard port →
-    // the API is the separate uvicorn process on :8000
-    if (protocol === 'file:' || (port && port !== '80' && port !== '443')) {
-      return 'http://localhost:8000';
-    }
-    // served from the same origin in production → reverse-proxied under /api
-    return '/api';
-  }
-  const API_BASE = detectAPIBase();
+  // Always same-origin under /api. In production a reverse proxy forwards
+  // /api → the API server; in dev the Vite dev server proxies it to the local
+  // uvicorn process (see frontend/vite.config.js). Either way the port lives in
+  // one place (the proxy config), never here.
+  const API_BASE = '/api';
 
   // Curated word lists — MUST stay in sync with api/main.py so every name the
   // client generates passes the server's validator.
