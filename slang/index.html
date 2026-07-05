@@ -20,6 +20,36 @@
     border-radius:8px;cursor:pointer;font-size:13px;max-width:180px}
   button:hover{background:#2f3f5e}
   button.on{background:#1d4230;border-color:#4fbf7f;color:#8ef0a0}
+  /* keyboard focus ring — visible for tab users, invisible on mouse click */
+  button:focus-visible, select:focus-visible, input:focus-visible,
+  .cmCard:focus-visible{outline:2px solid #5cdbff;outline-offset:2px}
+  /* tighten the HUD so its buttons don't crowd / wrap awkwardly on phones */
+  @media (max-width:600px){
+    #hud{gap:7px;font-size:12px}
+    button{padding:6px 9px;font-size:12px}
+  }
+
+  /* segmented mode toggle — two joined tabs, the active one highlighted, so the
+     current mode is always visible (not inferred from the readout) */
+  #modeToggle{display:inline-flex;border:1px solid #38496b;border-radius:8px;overflow:hidden}
+  #modeToggle button{border:0;border-radius:0;background:#1a2438;color:#8a97b8;padding:6px 14px}
+  #modeToggle button + button{border-left:1px solid #38496b}
+  #modeToggle button:hover{background:#24314a;color:#cdd6e4}
+  #modeToggle button.on{background:#1d4230;color:#8ef0a0;font-weight:600}
+
+  /* peripheral-utilities cluster: inline on desktop; a ⋯ dropdown on phones */
+  #utilWrap{position:relative;display:inline-flex;align-items:center;gap:inherit}
+  #utilGroup{display:inline-flex;align-items:center;gap:8px}
+  #moreBtn{display:none}
+  @media (max-width:600px){
+    #moreBtn{display:inline-block}
+    #utilGroup{position:absolute;top:calc(100% + 6px);right:0;z-index:30;
+      flex-direction:column;align-items:stretch;gap:6px;padding:8px;
+      background:#0b111b;border:1px solid #2a3a5c;border-radius:10px;
+      box-shadow:0 8px 24px rgba(0,0,0,.5)}
+    #utilGroup:not(.open){display:none}
+    #utilGroup button{width:100%;text-align:left}
+  }
   #msg{position:fixed;inset:0;display:none;align-items:center;justify-content:center;
     background:rgba(8,12,20,.7);font-size:28px;color:#8ef0a0;flex-direction:column;gap:16px;z-index:20;
     text-align:center;padding:0 16px}
@@ -49,15 +79,20 @@
   #fsBtn{display:none}
   @media (max-width:860px){ #fsBtn{display:inline-block} }
 
-  /* --- community level browser modal --- */
+  /* --- level browser modal (Campaign / Community / Yours) --- */
   #communityModal{position:fixed;inset:0;z-index:10000;display:none;
     align-items:center;justify-content:center;background:rgba(9,17,28,.85);
     font-family:system-ui,Segoe UI,Roboto,sans-serif}
   #communityModal .sheet{background:#0b111b;border:1px solid #2a3a5c;border-radius:14px;
     padding:22px 22px 18px;max-width:560px;width:94%;max-height:88vh;display:flex;
     flex-direction:column;box-shadow:0 12px 48px rgba(0,0,0,.6);color:#cdd6e4}
-  #communityModal h2{margin:0 0 2px;font-size:20px;color:#8ef0a0}
-  #communityModal .sub{font-size:12px;opacity:.6;margin-bottom:14px}
+  #communityModal h2{margin:0 0 12px;font-size:20px;color:#8ef0a0}
+  /* primary source tabs — the three places levels come from, in one place */
+  #cmTabs{display:flex;gap:6px;margin-bottom:12px}
+  #cmTabs button{flex:1;padding:9px 8px;font-size:13px;background:#131c2e;
+    border:1px solid #2a3a5c;border-radius:9px;color:#aab6d4;cursor:pointer}
+  #cmTabs button:hover{background:#1a2740}
+  #cmTabs button.on{background:#1d4230;border-color:#4fbf7f;color:#8ef0a0;font-weight:600}
   #cmSorts{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
   #cmSorts button{padding:6px 11px;font-size:12.5px;background:#1a2438;border:1px solid #38496b;
     border-radius:20px;color:#aab6d4;cursor:pointer}
@@ -66,16 +101,31 @@
     margin:0 -4px;padding:2px 4px;min-height:120px}
   .cmCard{text-align:left;width:100%;background:#131c2e;border:1px solid #2a3a5c;
     border-radius:10px;padding:12px 14px;cursor:pointer;color:#cdd6e4;
-    display:flex;justify-content:space-between;align-items:center;gap:12px}
+    display:flex;justify-content:space-between;align-items:center;gap:12px;
+    transition:background .12s,border-color .12s,transform .06s;font-family:inherit}
   .cmCard:hover{background:#1a2740;border-color:#4a6096}
+  .cmCard:active{transform:scale(.99)}
   .cmCard .meta{min-width:0}
+  .cmCard.current{border-color:#4fbf7f;background:#15251c}
   .cmCard .title{font-size:15px;font-weight:700;color:#5cdbff;white-space:nowrap;
     overflow:hidden;text-overflow:ellipsis}
   .cmCard .by{font-size:11.5px;opacity:.65;margin-top:2px}
+  .cmBadge{display:inline-block;font-size:10px;font-weight:700;text-transform:uppercase;
+    letter-spacing:.04em;padding:2px 7px;border-radius:20px;vertical-align:middle;margin-left:2px}
+  .cmBadge.pub{background:rgba(79,191,127,.15);border:1px solid #4fbf7f;color:#8ef0a0}
+  .cmBadge.draft{background:rgba(120,140,180,.12);border:1px solid #3a4a6b;color:#9fb0d4}
+  .cmBadge.now{background:rgba(92,219,255,.12);border:1px solid #3a6f8b;color:#5cdbff}
   .cmCard .stats{display:flex;gap:14px;flex-shrink:0;text-align:center;font-size:11px}
   .cmCard .stats .n{font-size:15px;font-weight:700;color:#8ef0a0;display:block;
     font-variant-numeric:tabular-nums;line-height:1.1}
   .cmCard .stats .lbl{opacity:.55}
+  .cmCard .cmGo{flex-shrink:0;font-size:13px;color:#8ef0a0;opacity:.6}
+  /* narrow phones: let the stats drop under the title instead of squeezing it */
+  @media (max-width:430px){
+    .cmCard{flex-direction:column;align-items:stretch;gap:8px}
+    .cmCard .title{white-space:normal}
+    .cmCard .stats{justify-content:flex-start;gap:22px}
+  }
   #cmMsg{text-align:center;font-size:13px;opacity:.7;padding:28px 0}
   #cmClose{margin-top:14px;padding:10px;background:#1a2438;border:1px solid #38496b;
     border-radius:8px;color:#aab6d4;font-size:13px;cursor:pointer}
@@ -85,17 +135,26 @@
 <div id="app">
   <div id="stage">
     <div id="hud">
-      <button id="modeBtn" title="Switch play mode">Levels</button>
-      <select id="lvlSel" style="display:none" title="Jump to any level (dev)"></select>
-      <button id="communityBtn" style="display:none" title="Browse levels other players have published">🌐 Community</button>
+      <!-- mode: a segmented toggle that shows the CURRENT mode, not the destination -->
+      <div id="modeToggle" role="tablist" aria-label="Play mode">
+        <button data-mode="levels" role="tab" aria-selected="false">Levels</button>
+        <button data-mode="endless" role="tab" aria-selected="true">Endless</button>
+      </div>
+      <button id="browseBtn" style="display:none" title="Browse levels to play">☰ Levels</button>
       <span id="pegBox" style="display:none">Level <b id="lvl">1</b> · 🍎 <b id="score">0</b>/<span id="total">0</span></span>
       <span id="endlessBox">🍎 <b id="apples">0</b> · Height: <b id="height">0</b> m · Best <span id="best">0</span> m</span>
       <button id="autoBtn" title="Let the AI climb for you">🤖 Auto</button>
       <button id="reset">Reset</button>
-      <button id="editBtn" title="Level editor">✏️</button>
-      <button id="mute" title="Toggle sound">🔊</button>
-      <button id="fsBtn" title="Fullscreen">⛶</button>
-      <button id="nameBtn" title="Change your name (shown on shared levels)">👤 …</button>
+      <!-- peripheral utilities: inline on desktop, folded into a ⋯ menu on phones -->
+      <div id="utilWrap">
+        <button id="moreBtn" title="More options" aria-haspopup="true" aria-expanded="false">⋯</button>
+        <div id="utilGroup">
+          <button id="editBtn" title="Level editor">✏️ Editor</button>
+          <button id="mute" title="Toggle sound">🔊 Sound</button>
+          <button id="fsBtn" title="Fullscreen">⛶ Fullscreen</button>
+          <button id="nameBtn" title="Your profile — name shown on shared levels">👤 …</button>
+        </div>
+      </div>
     </div>
     <canvas id="c" width="480" height="800"></canvas>
     <span class="hint">Drag the axolotl and release to sling it <b>through</b> its tongue anchor.
@@ -125,10 +184,14 @@
 </div>
 
 <div id="communityModal">
-  <div class="sheet">
-    <h2>Community levels</h2>
-    <div class="sub">Levels other players have built and published. Pick one to play.</div>
-    <div id="cmSorts">
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="cmHeading">
+    <h2 id="cmHeading">Levels</h2>
+    <div id="cmTabs" role="tablist" aria-label="Level source">
+      <button data-src="campaign" class="on" role="tab" aria-selected="true">🎯 Campaign</button>
+      <button data-src="community" role="tab" aria-selected="false">🌐 Community</button>
+      <button data-src="mine" role="tab" aria-selected="false">⭐ Yours</button>
+    </div>
+    <div id="cmSorts" role="tablist" aria-label="Sort community levels" style="display:none">
       <button data-sort="new" class="on">🆕 Recent</button>
       <button data-sort="played">🔥 Most played</button>
       <button data-sort="completed">🏆 Most beaten</button>
@@ -596,27 +659,33 @@ function updateHud(){
     document.getElementById('total').textContent = pegs.length + redCoinTotal;
     document.getElementById('lvl').textContent =
       communityLevel ? '🌐' : (testing ? 'TEST' : `${level+1}/${ALL().length}`);
-    if(!testing && !communityLevel) document.getElementById('lvlSel').value = level;
   }
 }
 function syncModeUI(){
   const lv = gameMode==='levels';
-  document.getElementById('modeBtn').textContent = lv ? 'Continuous' : 'Levels';
+  // segmented toggle reflects the CURRENT mode
+  for(const b of document.querySelectorAll('#modeToggle button')){
+    const on = b.dataset.mode === gameMode;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-selected', on ? 'true' : 'false');
+  }
   document.getElementById('pegBox').style.display = lv ? '' : 'none';
-  document.getElementById('lvlSel').style.display = (lv && !testing) ? '' : 'none';
-  document.getElementById('communityBtn').style.display = (lv && !testing) ? '' : 'none';
+  document.getElementById('browseBtn').style.display = (lv && !testing) ? '' : 'none';
   document.getElementById('endlessBox').style.display = lv ? 'none' : '';
   autoBtn.style.display = lv ? 'none' : '';
 }
-document.getElementById('modeBtn').onclick = ()=>{
-  gameMode = gameMode==='levels' ? 'endless' : 'levels';
+function setMode(mode){
+  if(mode === gameMode && !testing && !communityLevel){ return; }  // already there
+  gameMode = mode;
   testing = false;
   communityLevel = null;
   if(designing){ Designer.close(); designing = false; }
   if(gameMode==='levels') setAuto(false);
   syncModeUI();
   reset();
-};
+}
+for(const b of document.querySelectorAll('#modeToggle button'))
+  b.onclick = ()=> setMode(b.dataset.mode);
 
 // -------------------------------------------------------------------
 // Sound (lazy AudioContext, created on first launch gesture)
@@ -681,7 +750,7 @@ const sfx = {
 };
 document.getElementById('mute').onclick = (e)=>{
   muted = !muted;
-  e.target.textContent = muted ? '🔇' : '🔊';
+  e.currentTarget.textContent = muted ? '🔇 Muted' : '🔊 Sound';
 };
 
 // Fullscreen — the game plays best without the mobile browser chrome eating
@@ -698,8 +767,24 @@ fsBtn.onclick = ()=>{
 };
 document.addEventListener('fullscreenchange', ()=>{
   const on = !!(document.fullscreenElement || document.webkitFullscreenElement);
-  fsBtn.textContent = on ? '🡼' : '⛶';
+  fsBtn.textContent = on ? '🡼 Exit' : '⛶ Fullscreen';
   fsBtn.title = on ? 'Exit fullscreen' : 'Fullscreen';
+});
+
+// ⋯ overflow menu — on phones the peripheral utilities collapse behind this.
+// (On desktop #utilGroup is always inline and #moreBtn is hidden by CSS.)
+const moreBtn = document.getElementById('moreBtn');
+const utilGroup = document.getElementById('utilGroup');
+function closeUtilMenu(){ utilGroup.classList.remove('open'); moreBtn.setAttribute('aria-expanded','false'); }
+moreBtn.onclick = (e)=>{
+  e.stopPropagation();
+  const open = utilGroup.classList.toggle('open');
+  moreBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+};
+// picking any utility, or tapping outside, dismisses the menu
+utilGroup.addEventListener('click', ()=> closeUtilMenu());
+document.addEventListener('click', e=>{
+  if(utilGroup.classList.contains('open') && !e.target.closest('#utilWrap')) closeUtilMenu();
 });
 
 // player identity: the clickable name (shown on levels they share). Falls back
@@ -1927,18 +2012,13 @@ function buildSliders(){
   };
 }
 
-// level selector — built-ins plus ★ custom levels from localStorage
-const lvlSel = document.getElementById('lvlSel');
+// Levels are now browsed through the "☰ Levels" modal (Campaign / Community /
+// Yours) rather than a dropdown. buildLevelSelect() just refreshes that browser
+// if it happens to be open (e.g. after saving/removing a custom level).
 function buildLevelSelect(){
-  lvlSel.innerHTML = '';
-  ALL().forEach((L,i)=>{
-    const o = document.createElement('option');
-    o.value = i; o.textContent = `${i+1}. ${L.custom ? '★ ' : ''}${L.name}`;
-    lvlSel.appendChild(o);
-  });
-  lvlSel.value = Math.min(level, ALL().length-1);
+  const modal = document.getElementById('communityModal');
+  if(modal && modal.style.display === 'flex') cmRenderSource();
 }
-lvlSel.onchange = ()=>{ level = parseInt(lvlSel.value,10); testing = false; communityLevel = null; reset(); };
 
 // Pull the shipped campaign from the API (one JSON file per level, server-side).
 // Best-effort: if the server is unreachable the campaign is just empty and the
@@ -1957,10 +2037,11 @@ async function loadGameLevels(){
 loadGameLevels();
 
 // ===================================================================
-// Community level browser — pick a published level and play it in place.
-// Data comes from SlangAPI.getLevels() (list + stats) and getLevel() (full
-// level_data on selection); playing one routes through communityLevel so
-// interactions accrue against the published server level_id.
+// Level browser — one modal, three sources of levels:
+//   Campaign  — the shipped LEVELS (played by index into ALL())
+//   Community — other players' published levels (SlangAPI.getLevels + getLevel,
+//               played via communityLevel so stats land on the server level_id)
+//   Yours     — your own local custom levels (also indices into ALL())
 // ===================================================================
 function playCommunityLevel(rec){        // rec: {apiId, data, title, creator}
   if(designing){ Designer.close(); designing = false; }
@@ -1971,11 +2052,24 @@ function playCommunityLevel(rec){        // rec: {apiId, data, title, creator}
   syncModeUI();
   reset();
 }
+// play a level that lives in ALL() (a campaign level or one of your customs)
+function playIndex(idx){
+  communityLevel = null;
+  testing = false;
+  if(designing){ Designer.close(); designing = false; }
+  gameMode = 'levels';
+  setAuto(false);
+  level = Math.max(0, Math.min(idx, ALL().length - 1));
+  syncModeUI();
+  reset();
+}
 
 const communityModal = document.getElementById('communityModal');
-const cmList = document.getElementById('cmList');
-const cmMsg  = document.getElementById('cmMsg');
-let cmSort = 'new', cmReqToken = 0;
+const cmList  = document.getElementById('cmList');
+const cmMsg   = document.getElementById('cmMsg');
+const cmSorts = document.getElementById('cmSorts');
+let cmSource = 'campaign';               // 'campaign' | 'community' | 'mine'
+let cmSort = 'new', cmReqToken = 0, cmLastFocus = null;
 
 function escapeHtml(s){
   return String(s==null ? '' : s).replace(/[&<>"']/g,
@@ -1987,13 +2081,72 @@ function cmShowMsg(text){
   cmMsg.style.display = text ? '' : 'none';
   if(text) cmList.innerHTML = '';
 }
-function cmRenderLevels(levels){
+// is ALL()[idx] the level currently loaded? (used to mark the active card)
+function cmIsCurrent(idx){
+  return gameMode==='levels' && !testing && !communityLevel && level===idx;
+}
+// a lightweight card for campaign / your levels: title + optional badge + play
+function cmSimpleCard({title, badge, current, onPlay, ariaLabel}){
+  const card = document.createElement('button');
+  card.className = 'cmCard' + (current ? ' current' : '');
+  card.setAttribute('aria-label', ariaLabel || ('Play ' + title));
+  const badgeHtml = badge ? ` <span class="cmBadge ${badge.cls}">${escapeHtml(badge.text)}</span>` : '';
+  card.innerHTML =
+    `<div class="meta"><div class="title">${escapeHtml(title)}${badgeHtml}</div></div>` +
+    `<div class="cmGo" aria-hidden="true">▶</div>`;
+  card.onclick = ()=> { cmClose(); onPlay(); };
+  return card;
+}
+
+// --- source: Campaign ---
+function cmRenderCampaign(){
+  cmMsg.style.display = 'none';
+  cmList.innerHTML = '';
+  if(!LEVELS.length){
+    cmShowMsg(window.SlangAPI ? 'Loading campaign…' : 'Campaign is unavailable offline.');
+    return;
+  }
+  LEVELS.forEach((L,i)=>{
+    const current = cmIsCurrent(i);
+    cmList.appendChild(cmSimpleCard({
+      title: `${i+1}. ${L.name || 'Level'}`,
+      badge: current ? {cls:'now', text:'Now'} : null,
+      current, onPlay: ()=> playIndex(i),
+    }));
+  });
+}
+
+// --- source: Yours (local custom levels) ---
+function cmRenderMine(){
+  cmMsg.style.display = 'none';
+  cmList.innerHTML = '';
+  if(!customLevels.length){
+    cmShowMsg('You haven’t made any levels yet — tap ✏️ Editor to build one.');
+    return;
+  }
+  customLevels.forEach((L,i)=>{
+    const idx = LEVELS.length + i;
+    const current = cmIsCurrent(idx);
+    cmList.appendChild(cmSimpleCard({
+      title: L.name || 'Untitled',
+      badge: L.published ? {cls:'pub', text:'Published'} : {cls:'draft', text:'Draft'},
+      current, onPlay: ()=> playIndex(idx),
+      ariaLabel: `Play your level ${L.name || 'Untitled'} (${L.published ? 'published' : 'draft'})`,
+    }));
+  });
+}
+
+// --- source: Community (published by other players, with stats) ---
+function cmRenderCommunity(levels){
   cmMsg.style.display = 'none';
   cmList.innerHTML = '';
   if(!levels.length){ cmShowMsg('No published levels yet — be the first to publish one!'); return; }
   for(const lv of levels){
     const card = document.createElement('button');
     card.className = 'cmCard';
+    card.setAttribute('aria-label',
+      `Play ${lv.title || 'Untitled'} by ${lv.creator_name || 'Unknown'} — `
+      + `${lv.plays||0} plays, ${cmPct(lv.win_rate)} win rate`);
     card.innerHTML = `
       <div class="meta">
         <div class="title">${escapeHtml(lv.title || 'Untitled')}</div>
@@ -2004,32 +2157,36 @@ function cmRenderLevels(levels){
         <div><span class="n">${cmPct(lv.win_rate)}</span><span class="lbl">win rate</span></div>
         <div><span class="n">${lv.failures||0}</span><span class="lbl">failures</span></div>
       </div>`;
-    card.onclick = ()=> cmPlay(lv.level_id, lv.title);
+    card.onclick = ()=> cmPlayCommunity(lv.level_id, lv.title);
     cmList.appendChild(card);
   }
 }
-async function cmLoad(sort){
+async function cmLoadCommunity(sort){
   cmSort = sort;
-  for(const b of document.querySelectorAll('#cmSorts button'))
-    b.classList.toggle('on', b.dataset.sort===sort);
+  for(const b of cmSorts.querySelectorAll('button')){
+    const on = b.dataset.sort===sort;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-selected', on ? 'true' : 'false');
+  }
+  if(!window.SlangAPI){ cmShowMsg('Community levels need a connection.'); return; }
   cmShowMsg('Loading…');
   const token = ++cmReqToken;
   try{
     const r = await SlangAPI.getLevels({sort, limit:50});
-    if(token!==cmReqToken) return;             // superseded by a newer request
-    cmRenderLevels(r.levels || []);
+    if(token!==cmReqToken) return;             // superseded by a newer request/tab switch
+    cmRenderCommunity(r.levels || []);
   }catch(e){
     if(token!==cmReqToken) return;
     cmShowMsg('Could not reach the server — try again later.');
   }
 }
-async function cmPlay(levelId, title){
+async function cmPlayCommunity(levelId, title){
   cmShowMsg('Loading level…');
   const token = ++cmReqToken;
   try{
     const full = await SlangAPI.getLevel(levelId);
     if(token!==cmReqToken) return;
-    communityModal.style.display = 'none';
+    cmClose();
     playCommunityLevel({ apiId: full.level_id, data: full.level_data,
       title: full.title || title, creator: full.creator_name });
   }catch(e){
@@ -2037,15 +2194,47 @@ async function cmPlay(levelId, title){
     cmShowMsg('Could not load that level — try again.');
   }
 }
-document.getElementById('communityBtn').onclick = ()=>{
+
+// render whichever source is active; only Community shows the sort tabs
+function cmRenderSource(){
+  cmSorts.style.display = cmSource==='community' ? 'flex' : 'none';
+  if(cmSource==='campaign') cmRenderCampaign();
+  else if(cmSource==='mine') cmRenderMine();
+  else cmLoadCommunity(cmSort);
+}
+function cmSelectSource(src){
+  cmSource = src;
+  for(const b of document.querySelectorAll('#cmTabs button')){
+    const on = b.dataset.src===src;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-selected', on ? 'true' : 'false');
+  }
+  cmReqToken++;                                  // cancel any in-flight community fetch
+  cmRenderSource();
+}
+function cmOpen(){
+  cmLastFocus = document.activeElement;
   communityModal.style.display = 'flex';
-  cmLoad(cmSort);
-};
-for(const b of document.querySelectorAll('#cmSorts button'))
-  b.onclick = ()=> cmLoad(b.dataset.sort);
-const cmClose = ()=> { communityModal.style.display = 'none'; };
+  cmSelectSource(cmSource);                       // re-render the last-used source
+  document.getElementById('cmClose').focus();     // land focus inside the dialog
+}
+function cmClose(){
+  communityModal.style.display = 'none';
+  cmReqToken++;                                   // drop any in-flight request
+  if(cmLastFocus && cmLastFocus.focus) cmLastFocus.focus();  // restore focus
+}
+document.getElementById('browseBtn').onclick = cmOpen;
+for(const b of document.querySelectorAll('#cmTabs button'))
+  b.onclick = ()=> cmSelectSource(b.dataset.src);
+for(const b of cmSorts.querySelectorAll('button')){
+  b.setAttribute('role', 'tab');
+  b.onclick = ()=> cmLoadCommunity(b.dataset.sort);
+}
 document.getElementById('cmClose').onclick = cmClose;
 communityModal.addEventListener('click', e=>{ if(e.target===communityModal) cmClose(); });
+document.addEventListener('keydown', e=>{
+  if(e.key==='Escape' && communityModal.style.display==='flex') cmClose();
+});
 
 // ===================================================================
 // Designer wiring — the rich editor itself lives in designer.js
@@ -2159,6 +2348,7 @@ editBtn.onclick = ()=>{
 
 buildLevelSelect();
 buildSliders();
+syncModeUI();          // reflect the starting mode on the segmented toggle
 reset();
 requestAnimationFrame(frame);
 </script>
