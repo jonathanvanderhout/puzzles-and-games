@@ -380,6 +380,9 @@ function distToSeg(x, y, a, b){
 let pegs = [], branches = [];
 let camY = 0, camTarget = 0;                   // viewport top edge, meters
 let camX = 0, camTargetX = 0;                  // viewport left edge (big levels scroll sideways)
+// when the player pans the view while at rest, the camera stays parked where
+// they left it (to line up an off-screen shot) until the axolotl moves again
+let camParked = false;
 let minY = 16, genY = 0, lastShownH = -1;
 let baseY = 16;                                // height-0 reference (start hang point)
 // start hang point sits exactly on the camera eye-line (my * CAM_LINE) so the
@@ -578,6 +581,7 @@ function reset(){
   autoPlan = null; autoWait = -1;
   trail = []; particles = []; winds = [];
   puffs = 0;
+  camParked = false;                 // a fresh attempt re-centres on the axolotl
   pendingAdvance = false;
   updateHud();
   document.getElementById('msg').style.display = 'none';
@@ -820,9 +824,17 @@ const touchPts = new Map();      // live touch pointers (two = peek gesture)
 // peeking is a planning move: only while attached to a peg (apple) — that way
 // mid-flight taps stay unambiguous, so puffs always fire instantly with no
 // two-finger gesture watching to steal the first finger
+// the axolotl is "at rest": anchored to a peg, or settled still on a platform.
+// (aiming counts — you're anchored and lining up a shot.)
+function axolotlAtRest(){
+  if(state.mode==='resting' || state.mode==='aiming') return true;
+  if(state.mode==='grounded'){ const v = head.linvel(); return Math.hypot(v.x, v.y) < 0.6; }
+  return false;
+}
 function canPeek(){
-  return (state.mode==='resting' || state.mode==='aiming')
-      && pegs.includes(state.peg);
+  if(state.mode==='resting' || state.mode==='aiming') return pegs.includes(state.peg);
+  if(state.mode==='grounded') return axolotlAtRest();   // settled on a platform
+  return false;
 }
 function clampCamX(x){ return Math.min(Math.max(x, 0), Math.max(lvlW - mx(), 0)); }
 function clampCamY(y){
@@ -833,6 +845,9 @@ function clampCamY(y){
 function startPeek(sx, sy){
   if(state.mode==='aiming' && !autoPlan) cancelAim();
   peek = {sx, sy, x0:camX, y0:camY};
+  // panning while at rest parks the view — it won't snap back to the axolotl
+  // until it moves (launches / leaves its perch)
+  if(axolotlAtRest()) camParked = true;
 }
 const PEEK_GAIN = 2.5;           // pan faster than 1:1 so big maps are reachable
 function movePeek(sx, sy){
@@ -1542,10 +1557,14 @@ function tick(){
       // aim nor the moment just after a launch drags the view down.
       // CAM_LINE keeps the axolotl low in the frame so most of the screen
       // shows the apples above — the ones the next jump is aimed at
+      if(camParked && !axolotlAtRest()) camParked = false;   // it moved → resume follow
       const want = Math.min(t.y - my()*CAM_LINE, 0);
       const falling = (state.mode==='flying' || state.mode==='grounded') && head.linvel().y > 1;
-      if(want < camTarget || falling) camTarget = want;
-      genPegsUpTo(camTarget - 15);
+      // parked (panned while at rest): hold the view, don't ratchet toward the player
+      if(!camParked && (want < camTarget || falling)) camTarget = want;
+      // generate up to whichever is higher — the target or a parked scout view —
+      // so panning up to plan a shot actually shows the apples up there
+      genPegsUpTo(Math.min(camTarget, camY) - 15);
       // only the thorns on the ground kill you
       if(state.mode!=='aiming' && t.y + P.headRadius > my() - SPIKE_H + 0.15){ gameOver(); }
       const h = Math.max(0, Math.round(baseY - minY));
@@ -1568,13 +1587,17 @@ function tick(){
   // big levels: the camera follows in both axes, clamped to the level bounds.
   // Frozen while aiming so the world doesn't slide under the player's finger.
   if(gameMode==='levels' && state.mode!=='done' && state.mode!=='aiming'){
-    const t = head.translation();
-    camTargetX = Math.min(Math.max(t.x - mx()/2, 0), Math.max(lvlW - mx(), 0));
-    camTarget  = Math.min(Math.max(t.y - my()*0.5, 0), Math.max(lvlH - my(), 0));
+    if(camParked && !axolotlAtRest()) camParked = false;   // it moved → resume follow
+    if(!camParked){
+      const t = head.translation();
+      camTargetX = Math.min(Math.max(t.x - mx()/2, 0), Math.max(lvlW - mx(), 0));
+      camTarget  = Math.min(Math.max(t.y - my()*0.5, 0), Math.max(lvlH - my(), 0));
+    }
   }
-  // while peeking, the drag owns the camera; on release this lerp
-  // gently carries the view back to the player
-  if(!peek){
+  // while peeking, the drag owns the camera; on release this lerp gently carries
+  // the view back to the player — unless it's parked (panned while at rest), in
+  // which case it holds until the axolotl moves
+  if(!peek && !camParked){
     camX += (camTargetX - camX)*0.08;
     camY += (camTarget - camY)*0.08;
   }
