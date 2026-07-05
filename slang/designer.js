@@ -110,7 +110,9 @@ function normPatrol(p){
 }
 // accept a game-format level (incl. legacy rect blocks) or an editor level
 function normalize(def){
-  const w = def.w || 19.2, h = def.h || 24;
+  // a level that omits w/h is a single-screen level: the game renders it at the
+  // screen size (9.6×16 m), so match that rather than the larger new-level canvas
+  const w = def.w || 9.6, h = def.h || 16;
   const lvl = {
     name: def.name || 'My level', w, h,
     biome: BIOMES[def.biome] ? def.biome : 'orchard',

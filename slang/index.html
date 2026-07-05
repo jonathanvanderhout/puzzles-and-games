@@ -2290,12 +2290,22 @@ function keepPatrol(p){
   return (p.dx || p.dy) ? {...p} : undefined;
 }
 const editBtn = document.getElementById('editBtn');
+// the level currently on screen, ready to load into the editor. A community
+// level opens as a local remix; endless mode has nothing to edit (null).
+function currentEditableLevel(){
+  if(gameMode!=='levels') return null;
+  if(testing) return testLevel;
+  if(communityLevel) return communityLevel.data;
+  return ALL()[level] || null;
+}
 editBtn.onclick = ()=>{
   if(designing){ Designer.close(); designing = false; syncModeUI(); return; }
+  const current = currentEditableLevel();   // capture before clearing community-play
   designing = true;
   communityLevel = null;   // leave community-play when opening the editor
   Designer.open({
-    getCurrent: ()=> gameMode==='levels' ? (testing ? testLevel : ALL()[level]) : null,
+    level: current || undefined,   // load the selected level straight into the editor
+    getCurrent: ()=> current,
     store: {
       list: ()=> customLevels,
       save(lvl){
