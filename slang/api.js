@@ -128,6 +128,9 @@
       const q = new URLSearchParams({ sort, limit, offset });
       return this._fetch(`/levels?${q}`);
     }
+    // The shipped campaign (game levels). full=true so each entry carries its
+    // level_data — everything the game needs to build the level.
+    getGameLevels() { return this._fetch('/game-levels?full=true'); }
     getLevel(levelId) { return this._fetch(`/levels/${levelId}`); }
     getMyLevels() { return this._fetch(`/users/${this.secretId}/levels`); }
 

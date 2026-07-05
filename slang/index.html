@@ -158,70 +158,13 @@ const DEFAULTS = {...P};
 // Levels (positions in meters, world is 9.6 × 16, y points down).
 // pegs[0] is the start anchor. blocks are static obstacles
 // {x,y,hw,hh, mat?} where mat is a MATERIALS key.
+//
+// The shipped campaign is NOT hardcoded here — it lives as one JSON file
+// per level in the API's game_levels/ dir and is fetched on load by
+// loadGameLevels() below. Each level carries a `slug` (its filename) used
+// as its interaction-tracking id.
 // -------------------------------------------------------------------
-const LEVELS = [
-  {name:'First swings',
-    pegs:[{x:2.5,y:4},{x:7,y:5.5},{x:4,y:8}],
-    exit:{x:7.5,y:11}},
-  {name:'The classic',
-    pegs:[{x:2,y:3},{x:7.5,y:4.5},{x:4.5,y:7},{x:7.5,y:9.5},{x:3,y:11}],
-    exit:{x:7.5,y:13.5}},
-  {name:'The climb',
-    pegs:[{x:3,y:13},{x:6.5,y:11},{x:3.5,y:8.5},{x:6.5,y:6},{x:3.5,y:3.5}],
-    exit:{x:7.5,y:2}},
-  {name:'Over the wall', biome:'tundra',
-    pegs:[{x:2.5,y:5},{x:2.5,y:10},{x:7,y:10},{x:7,y:5}],
-    exit:{x:8,y:13},
-    blocks:[{x:4.8,y:9,hw:0.4,hh:4}]},
-  {name:'Under the shelf',
-    pegs:[{x:2.5,y:6},{x:7,y:7.5},{x:3,y:10},{x:7,y:12}],
-    exit:{x:8.2,y:2.5},
-    blocks:[{x:4.8,y:4,hw:3.5,hh:0.35}]},
-  {name:'Pinball', biome:'cavern',
-    pegs:[{x:2.5,y:3},{x:7,y:8},{x:2.5,y:12}],
-    exit:{x:7.5,y:14},
-    blocks:[{x:4.5,y:5.5,hw:0.5,hh:0.5},{x:6,y:10,hw:0.5,hh:0.5},{x:3,y:8,hw:0.5,hh:0.5}]},
-  {name:'Rooftops', biome:'cloudtop',
-    pegs:[{x:2,y:3},{x:7.5,y:3}],
-    exit:{x:8.2,y:5.5},
-    blocks:[{x:3,y:8,hw:1.8,hh:0.4},{x:6.5,y:11,hw:1.8,hh:0.4},{x:3,y:13.5,hw:1.8,hh:0.4}]},
-  {name:'The slot', biome:'abyss',
-    pegs:[{x:2.5,y:5},{x:7,y:3.5},{x:2.5,y:9},{x:6,y:7}],
-    exit:{x:4.8,y:14},
-    blocks:[{x:2.2,y:11.5,hw:2.2,hh:0.35},{x:7.4,y:11.5,hw:2.2,hh:0.35}]},
-  {name:'Staircase',
-    pegs:[{x:2,y:13.5},{x:3.5,y:11},{x:6,y:8.5},{x:3.5,y:6}],
-    exit:{x:7,y:3},
-    blocks:[{x:3.5,y:12.2,hw:1.3,hh:0.3},{x:6,y:9.7,hw:1.3,hh:0.3},{x:3.5,y:7.2,hw:1.3,hh:0.3}]},
-  {name:'Gauntlet',
-    pegs:[{x:2.5,y:12},{x:7,y:10},{x:2.5,y:7},{x:7,y:4.5}],
-    exit:{x:4.8,y:2},
-    blocks:[{x:4.8,y:8.5,hw:0.35,hh:2.8},{x:4.8,y:13,hw:0.35,hh:1.6}]},
-
-  // --- large scrolling levels: bigger than one screen (w/h in meters,
-  //     screen is 9.6 × 16). The camera follows sideways and up. `trunks`
-  //     places one tree per entry; each apple hangs off its nearest trunk. ---
-  {name:'The orchard ⤢', w:24, h:16, trunks:[4.8, 12, 19.2],
-    pegs:[{x:2,y:10},{x:5.5,y:7},{x:9.5,y:9.5},{x:13.5,y:6},{x:17.5,y:9},{x:21,y:5.5}],
-    exit:{x:22.8,y:3},
-    blocks:[{x:7.5,y:14,hw:0.4,hh:2},{x:15.5,y:13.5,hw:0.4,hh:2.5}]},
-  {name:'The great oak ⤢', w:9.6, h:40, trunks:[4.8],
-    pegs:[{x:4.8,y:37},{x:2.5,y:33},{x:7,y:30},{x:3,y:26.5},{x:6.5,y:23},
-          {x:2.5,y:19.5},{x:7,y:16},{x:4,y:12.5},{x:7,y:9},{x:3,y:5.5}],
-    exit:{x:4.8,y:2.5},
-    blocks:[{x:1.8,y:35,hw:1.8,hh:0.3},{x:7.8,y:28,hw:1.8,hh:0.3},
-            {x:1.8,y:21,hw:1.8,hh:0.3},{x:7.8,y:14,hw:1.8,hh:0.3}]},
-  {name:'Canyon crossing ⤢', w:28, h:24, trunks:[4, 24], biome:'tundra',
-    pegs:[{x:2,y:10},{x:6,y:7},{x:10,y:10},{x:14,y:12.5},{x:18,y:10},{x:22,y:6},
-          {x:11,y:20},{x:16,y:21}],   // canyon-floor apples for recovery
-    exit:{x:26,y:4},
-    blocks:[{x:4,y:19,hw:4,hh:5},{x:24,y:17,hw:4,hh:7}]},
-  {name:'Switchbacks ⤢', w:19.2, h:28, trunks:[6, 14], biome:'cavern',
-    pegs:[{x:2.5,y:26},{x:12,y:21.5},{x:5,y:19},{x:14,y:15},{x:3,y:14.5},
-          {x:13,y:10.5},{x:6,y:7}],
-    exit:{x:3,y:3.5},
-    blocks:[{x:4.8,y:23,hw:4.8,hh:0.4},{x:14.4,y:17.5,hw:4.8,hh:0.4},{x:4.8,y:12,hw:4.8,hh:0.4}]},
-];
+let LEVELS = [];
 let level = 0, pendingAdvance = false;
 let gameMode = 'endless';                      // 'endless' (default) | 'levels'
 let exit = null, blocks = [];
@@ -480,6 +423,20 @@ function reset(){
   } else {
     level = Math.min(level, ALL().length-1);
     const L = testing ? testLevel : ALL()[level];
+    // campaign is fetched async — nothing to play yet (offline or still loading)
+    if(!L){
+      pegs = [{...START, lit:false}]; exit = null;
+      blocks = []; polys = []; circles = []; portals = []; coins = []; redCoinTotal = 0;
+      lvlW = mx(); lvlH = my(); TRUNKS = [mx()/2]; biome = 'orchard';
+      branches = [Tree.makeBranch(pegs[0], TRUNKS)];
+      camX = camTargetX = 0; camY = camTarget = 0;
+      makeWorld(); pegs[0].lit = true; attach(pegs[0], true);
+      cooldown = 0; stallFrames = 0; aim = null; aimPrev = null; headLock.p = null;
+      autoPlan = null; autoWait = -1; trail = []; particles = []; winds = []; puffs = 0;
+      pendingAdvance = false; updateHud();
+      document.getElementById('msg').style.display = 'none';
+      return;
+    }
     lvlW = L.w || mx(); lvlH = L.h || my();
     TRUNKS = L.trunks || [lvlW/2];
     biome = L.biome || 'orchard';
@@ -518,15 +475,16 @@ function reset(){
 function slugify(s){
   return (s||'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'') || 'level';
 }
-// Identify the level being played. Built-ins are 'game' levels (a slug of the
-// name); localStorage customs are 'user' levels; designer drafts aren't tracked.
+// Identify the level being played. Campaign levels are 'game' levels (keyed by
+// their server slug); localStorage customs are 'user' levels; designer drafts
+// aren't tracked.
 function currentLevelRef(){
   if(gameMode==='endless') return {id:'endless', type:'game'};
   if(testing) return null;
   const L = ALL()[level];
   if(!L) return null;
   const name = slugify(L.name || ('level-'+(level+1)));
-  return L.custom ? {id:'custom-'+name, type:'user'} : {id:name, type:'game'};
+  return L.custom ? {id:'custom-'+name, type:'user'} : {id:L.slug || name, type:'game'};
 }
 let lastLoadKey = null;
 function trackLevelLoad(){
@@ -1926,6 +1884,22 @@ function buildLevelSelect(){
   lvlSel.value = Math.min(level, ALL().length-1);
 }
 lvlSel.onchange = ()=>{ level = parseInt(lvlSel.value,10); testing = false; reset(); };
+
+// Pull the shipped campaign from the API (one JSON file per level, server-side).
+// Best-effort: if the server is unreachable the campaign is just empty and the
+// game still plays endless + local custom levels.
+async function loadGameLevels(){
+  if(!window.SlangAPI) return;
+  try{
+    const r = await SlangAPI.getGameLevels();
+    LEVELS = (r.levels || []).map(l => ({...(l.level_data || {}),
+      name: (l.level_data && l.level_data.name) || l.title || l.slug,
+      slug: l.slug}));
+    buildLevelSelect();
+    if(gameMode==='levels' && !testing) reset();   // refresh if already in levels mode
+  }catch(e){ /* offline — no campaign, game still fully playable */ }
+}
+loadGameLevels();
 
 // ===================================================================
 // Designer wiring — the rich editor itself lives in designer.js
