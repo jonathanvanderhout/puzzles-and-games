@@ -395,41 +395,89 @@ function starPath(ctx, r0, r1, n){
   }
   ctx.closePath();
 }
+// a simple leaf, nodding to the apples/tree the coins hang among
+function leafMark(ctx, r){
+  ctx.beginPath();
+  ctx.moveTo(0, r*0.5);
+  ctx.quadraticCurveTo( r*0.42, r*0.05, 0, -r*0.5);
+  ctx.quadraticCurveTo(-r*0.42, r*0.05, 0,  r*0.5);
+  ctx.closePath();
+}
 function coinFace(ctx, x, y, r, o, c){
   ctx.save();
   ctx.translate(x, y);
   const a = o.fade!==undefined ? Math.max(0, Math.min(1, o.fade)) : 1;
   ctx.globalAlpha = a;
   ctx.rotate(o.angle || 0);
-  // spin around the vertical axis: the disc narrows as it turns edge-on
-  ctx.scale(Math.max(0.16, Math.abs(Math.cos(o.spin || 0))), 1);
+
+  // spin around the vertical axis. cos<0 means we're looking at the reverse,
+  // so front and back get different emblems and the light flips — that plus the
+  // edge peeking out to one side is what actually reads as a turning coin.
+  const spin  = o.spin || 0;
+  const cf    = Math.cos(spin);
+  const sx    = Math.max(0.14, Math.abs(cf));   // disc narrows as it turns edge-on
+  const front = cf >= 0;
+  const shift = r * 0.20 * Math.sin(spin);      // the milled side peeks out here
+
+  // --- coin thickness: the milled edge showing behind the face ---
+  ctx.save();
+  ctx.translate(shift, 0);
+  ctx.scale(sx, 1);
+  ctx.fillStyle = c.edge;
+  ctx.beginPath(); ctx.arc(0,0,r,0,TAU); ctx.fill();
+  ctx.restore();
+
+  // --- the face we're looking at ---
+  ctx.save();
+  ctx.scale(sx, 1);
   ctx.fillStyle = c.rim;                                  // milled rim
   ctx.beginPath(); ctx.arc(0,0,r,0,TAU); ctx.fill();
-  const g = ctx.createRadialGradient(-r*0.32,-r*0.34, r*0.12, 0,0, r*0.9);
+  // light comes from the side the coin faces, so the two faces catch it from
+  // opposite corners
+  const lx = front ? -0.32 : 0.32;
+  const g = ctx.createRadialGradient(r*lx,-r*0.34, r*0.12, 0,0, r*0.9);
   g.addColorStop(0, c.face1); g.addColorStop(1, c.face2);
   ctx.fillStyle = g;
-  ctx.beginPath(); ctx.arc(0,0,r*0.78,0,TAU); ctx.fill();
-  ctx.strokeStyle = c.rimHi; ctx.lineWidth = Math.max(1, r*0.1);
-  ctx.beginPath(); ctx.arc(0,0,r*0.88,-2.5,-0.4); ctx.stroke();  // top-left sheen
-  if(c.wind){                                             // swirl of trapped wind
-    ctx.strokeStyle = c.mark; ctx.lineCap = 'round'; ctx.lineWidth = Math.max(1.3, r*0.13);
-    ctx.beginPath(); ctx.arc(-r*0.05, r*0.03, r*0.33, -0.6, 2.3); ctx.stroke();
-    ctx.beginPath(); ctx.arc(r*0.14,-r*0.05, r*0.15, 0.6, 3.5); ctx.stroke();
-  } else {                                                // embossed star
-    ctx.fillStyle = c.mark;
-    starPath(ctx, r*0.44, r*0.19, 5); ctx.fill();
+  ctx.beginPath(); ctx.arc(0,0,r*0.8,0,TAU); ctx.fill();
+  ctx.strokeStyle = c.rimHi; ctx.lineWidth = Math.max(1, r*0.1);   // rim sheen
+  ctx.beginPath(); ctx.arc(0,0,r*0.88, front?-2.5:-1.1, front?-0.4:1.0); ctx.stroke();
+
+  // emblem — a unique device on each face
+  ctx.fillStyle = c.mark; ctx.strokeStyle = c.mark;
+  ctx.lineCap = 'round';
+  if(front){
+    if(c.wind){                                           // swirl of trapped wind
+      ctx.lineWidth = Math.max(1.3, r*0.13);
+      ctx.beginPath(); ctx.arc(-r*0.05, r*0.03, r*0.33, -0.6, 2.3); ctx.stroke();
+      ctx.beginPath(); ctx.arc(r*0.14,-r*0.05, r*0.15, 0.6, 3.5); ctx.stroke();
+    } else {                                              // embossed star
+      starPath(ctx, r*0.46, r*0.2, 5); ctx.fill();
+    }
+  } else {
+    if(c.wind){                                           // three radiating gusts
+      ctx.lineWidth = Math.max(1.2, r*0.11);
+      for(let i=-1;i<=1;i++){ ctx.beginPath(); ctx.arc(-r*0.18, i*r*0.26, r*0.3, -0.85, 0.85); ctx.stroke(); }
+    } else {                                              // a leaf
+      leafMark(ctx, r*0.66); ctx.fill();
+      ctx.strokeStyle = c.face2; ctx.lineWidth = Math.max(0.8, r*0.05);
+      ctx.beginPath(); ctx.moveTo(0,-r*0.3); ctx.lineTo(0,r*0.3); ctx.stroke();   // vein
+    }
   }
-  ctx.globalAlpha = a*0.6; ctx.fillStyle = '#fff';        // glint
-  ctx.beginPath(); ctx.ellipse(-r*0.34,-r*0.36, r*0.15, r*0.24, -0.6, 0, TAU); ctx.fill();
+
+  ctx.globalAlpha = a*0.6; ctx.fillStyle = '#fff';        // glint, on the lit side
+  const gx = front ? -0.34 : 0.34;
+  ctx.beginPath(); ctx.ellipse(r*gx,-r*0.36, r*0.15, r*0.24, front?-0.6:0.6, 0, TAU); ctx.fill();
+  ctx.restore();
+
   ctx.restore();
 }
 function drawCoin(ctx, x, y, r, o={}){
   coinFace(ctx, x, y, r, o,
-    {rim:'#b9841c', rimHi:'#ffe694', face1:'#ff7b62', face2:'#c0242f', mark:'#ffe0a8'});
+    {rim:'#b9841c', edge:'#6b4a12', rimHi:'#ffe694', face1:'#ff7b62', face2:'#c0242f', mark:'#ffe0a8'});
 }
 function drawWindCoin(ctx, x, y, r, o={}){
   coinFace(ctx, x, y, r, o,
-    {rim:'#3d7ba3', rimHi:'#cdefff', face1:'#e8faff', face2:'#4f93c8', mark:'#ffffff', wind:true});
+    {rim:'#3d7ba3', edge:'#244f66', rimHi:'#cdefff', face1:'#e8faff', face2:'#4f93c8', mark:'#ffffff', wind:true});
 }
 
 // ---- teleport portals ----

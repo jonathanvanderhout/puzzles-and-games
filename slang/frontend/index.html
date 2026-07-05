@@ -798,34 +798,79 @@ function tone(f0, f1, dur, type='sine', vol=0.13){
     o.start(t0); o.stop(t0+dur);
   }catch(e){/* audio unavailable */}
 }
-// filtered-noise whoosh — oscillators can't do wind, so this one plays a
-// slice of white noise through a bandpass that swells up and dies away
-let noiseBuf = null;
-function whoosh(dur=0.4, vol=0.22){
-  if(muted) return;
-  try{
-    AC = AC || new (window.AudioContext || window.webkitAudioContext)();
-    if(!noiseBuf){
-      noiseBuf = AC.createBuffer(1, AC.sampleRate, AC.sampleRate);   // 1 s of noise
-      const d = noiseBuf.getChannelData(0);
-      for(let i=0;i<d.length;i++) d[i] = Math.random()*2 - 1;
+// filtered-noise wind puff — oscillators can't do wind, so this plays a slice
+// of noise through a sweeping filter that swells up and dies away. Tuned in the
+// sound designer (art2.html); PUFF_PARAMS is that exported config.
+const PUFF_PARAMS = {
+  duration:    1.1,
+  attack:      0.4,
+  noiseType:   'pink',
+  filterType:  'bandpass',
+  cutoffStart: 600,
+  cutoffEnd:   1100,
+  resonance:   8,
+  volume:      0.5,
+};
+
+// Reusable Web Audio wind/puff player. Pass in a shared AudioContext and one of
+// the exported JSON sound objects (see PUFF_PARAMS above).
+function playPuff(ctx, params, destination) {
+  const dur = Math.max(0.05, params.duration);
+
+  // --- build the noise buffer ---
+  const len = Math.max(1, Math.floor(ctx.sampleRate * dur));
+  const buffer = ctx.createBuffer(1, len, ctx.sampleRate);
+  const out = buffer.getChannelData(0);
+
+  if (params.noiseType === "pink") {
+    // Paul Kellett pink-noise approximation
+    let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+    for (let i = 0; i < len; i++) {
+      const w = Math.random() * 2 - 1;
+      b0 = 0.99886 * b0 + w * 0.0555179;
+      b1 = 0.99332 * b1 + w * 0.0750759;
+      b2 = 0.96900 * b2 + w * 0.1538520;
+      b3 = 0.86650 * b3 + w * 0.3104856;
+      b4 = 0.55000 * b4 + w * 0.5329522;
+      b5 = -0.7616 * b5 - w * 0.0168980;
+      out[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362) * 0.11;
+      b6 = w * 0.115926;
     }
-    const t0 = AC.currentTime;
-    const src = AC.createBufferSource();
-    src.buffer = noiseBuf;
-    src.playbackRate.value = 0.85 + Math.random()*0.3;   // each gust a little different
-    const bp = AC.createBiquadFilter();
-    bp.type = 'bandpass'; bp.Q.value = 1.2;
-    bp.frequency.setValueAtTime(320, t0);
-    bp.frequency.exponentialRampToValueAtTime(1500, t0 + dur*0.35);  // rising gust…
-    bp.frequency.exponentialRampToValueAtTime(380, t0 + dur);        // …trailing off
-    const g = AC.createGain();
-    g.gain.setValueAtTime(0.001, t0);
-    g.gain.exponentialRampToValueAtTime(vol, t0 + dur*0.15);
-    g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
-    src.connect(bp).connect(g).connect(AC.destination);
-    src.start(t0, Math.random()*0.5, dur + 0.05);
-  }catch(e){/* audio unavailable */}
+  } else {
+    for (let i = 0; i < len; i++) out[i] = Math.random() * 2 - 1;
+  }
+
+  // --- wire up the nodes: source -> filter -> gain -> output ---
+  const src = ctx.createBufferSource();
+  src.buffer = buffer;
+
+  const filter = ctx.createBiquadFilter();
+  filter.type = params.filterType;
+  filter.Q.value = params.resonance;
+
+  const gain = ctx.createGain();
+
+  const now = ctx.currentTime;
+
+  // filter cutoff sweep (equal start/end = static, different = whoosh)
+  filter.frequency.setValueAtTime(Math.max(20, params.cutoffStart), now);
+  filter.frequency.linearRampToValueAtTime(Math.max(20, params.cutoffEnd), now + dur);
+
+  // amplitude envelope: swell in over "attack", then fade out
+  const attack = Math.min(params.attack, dur * 0.6);
+  gain.gain.setValueAtTime(0.0001, now);
+  gain.gain.linearRampToValueAtTime(params.volume, now + attack);
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+  src.connect(filter);
+  filter.connect(gain);
+  gain.connect(destination || ctx.destination);
+
+  src.start(now);
+  src.stop(now + dur + 0.05);
+
+  // return the nodes in case the caller wants to route or cancel them
+  return { source: src, filter, gain };
 }
 const sfx = {
   launch(){ tone(220, 540, 0.18, 'triangle'); },
@@ -833,7 +878,13 @@ const sfx = {
   light(){ tone(660, 990, 0.22, 'sine', 0.15); },
   ground(){ tone(240, 170, 0.12, 'sine', 0.08); },
   slip(){ tone(430, 180, 0.14, 'triangle', 0.1); },
-  puff(){ whoosh(); },
+  puff(){
+    if(muted) return;
+    try{
+      AC = AC || new (window.AudioContext || window.webkitAudioContext)();
+      playPuff(AC, PUFF_PARAMS);
+    }catch(e){/* audio unavailable */}
+  },
   dud(){ tone(140, 80, 0.08, 'square', 0.03); },
   crack(){ tone(190, 55, 0.16, 'square', 0.1); },
   warp(){ tone(300, 900, 0.14, 'sine', 0.1); },
@@ -1975,9 +2026,9 @@ function draw(now){
   for(const c of coins){
     const sprite = c.type==='wind' ? drawWindCoin : drawCoin;
     if(c.dead){
-      if(c.fade > 0) sprite(ctx, c.x*S, c.y*S, 8, {fade:c.fade, angle:(1-c.fade)*4});
+      if(c.fade > 0) sprite(ctx, c.x*S, c.y*S, 10, {fade:c.fade, angle:(1-c.fade)*4});
     } else {
-      sprite(ctx, c.x*S, c.y*S, 8, {spin: ticks*0.05 + c.x});
+      sprite(ctx, c.x*S, c.y*S, 10, {spin: ticks*0.05 + c.x});
     }
   }
 
