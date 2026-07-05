@@ -137,8 +137,9 @@
     <div id="hud">
       <!-- mode: a segmented toggle that shows the CURRENT mode, not the destination -->
       <div id="modeToggle" role="tablist" aria-label="Play mode">
-        <button data-mode="levels" role="tab" aria-selected="false">Levels</button>
-        <button data-mode="endless" role="tab" aria-selected="true">Endless</button>
+        <button data-mode="fling" role="tab" aria-selected="true" title="Sling apple to apple, climb forever">Fling</button>
+        <button data-mode="fly" role="tab" aria-selected="false" title="Wall-climb through spikes, grab coins">Fly</button>
+        <button data-mode="levels" role="tab" aria-selected="false" title="Hand-built puzzle levels">Levels</button>
       </div>
       <button id="browseBtn" style="display:none" title="Browse levels to play">☰ Levels</button>
       <span id="pegBox" style="display:none">Level <b id="lvl">1</b> · 🍎 <b id="score">0</b>/<span id="total">0</span></span>
@@ -278,6 +279,10 @@ const DEFAULTS = {...P};
 let LEVELS = [];
 let level = 0, pendingAdvance = false;
 let gameMode = 'endless';                      // 'endless' (default) | 'levels'
+// which endless variant is running: 'fling' (sling apple→apple) or 'fly' (climb
+// the walls through spikes, grabbing coins). All the gameMode==='endless' logic
+// (camera ratchet, height, ground thorns) is shared; only generation differs.
+let endlessKind = 'fling';                     // 'fling' | 'fly'
 let exit = null, blocks = [];
 
 // user-made levels persist in localStorage and join the selector after LEVELS.
@@ -317,6 +322,10 @@ let portals = [];
 // They can patrol like pegs, so a moving coin makes a timing challenge.
 let coins = [];
 let redCoinTotal = 0;      // red coins count toward the level's 🍎 X/Y tally
+// ---- fly-mode spikes: [{x, y, hw, hh, base, patrol}] — deadly-on-touch blocks
+// (not solid colliders, so they can be spawned as the climb generates). Some
+// patrol sideways to open and close the gap the player has to thread.
+let spikes = [];
 const headLock = {p:null};              // portal end the player just exited from
 function polyCentroid(v){
   let x=0, y=0;
@@ -391,6 +400,25 @@ let baseY = 16;                                // height-0 reference (start hang
 const START = {x:4.8, y:8.5};
 const CAM_LINE = 0.58;                         // character rests this far down the screen
 const SPIKE_H = 0.6;                           // thorns on the ground are the only thing that kills
+
+// ---- Fly-mode tuning — all the knobs for the spike-climb in one place ----
+const FLY = {
+  WIDTH_MULT:   2,      // play area width = this × the screen width (1 = single screen)
+  SAFE_HEIGHT:  22,     // metres of blue-coin-only warm-up before any danger blocks
+  SAFE_COIN_GAP: 2.0,   // vertical spacing of the warm-up blue coins
+  ROW_GAP:      6.0,    // base vertical metres between danger rows…
+  ROW_GAP_RAND: 2.0,    // …plus a random 0–this on top
+  ROW_TIGHTEN:  0.6,    // rows draw this many metres closer at max difficulty
+  GAP:          3.2,    // horizontal gap to thread through, easiest…
+  GAP_MIN:      2.2,    // …tightening to this at max difficulty
+  DIFF_RAMP:    90,     // metres (past the warm-up) to reach max difficulty
+  MOVE_CHANCE:  0.12,   // base chance a block slides sideways…
+  MOVE_RAMP:    0.30,   // …rising by this much at max difficulty
+  MOVE_AMP:     0.6,    // a moving block sweeps this fraction of the gap (never seals it)
+  COINS_PER_ROW: 5,     // coins in the trail up through each gap
+  COIN_SPACING: 0.85,   // vertical spacing of that trail
+  RED_CHANCE:   0.4,    // chance the trail's middle coin is a red (scoring) one
+};
 let bestH = parseInt(localStorage.getItem('slingBestH')) || 0;
 let apples = 0;
 let puffs = 0;                                 // wind-puff charges (from wind apples)
@@ -429,9 +457,10 @@ function makeWorld(){
   };
   const t = 0.5;
   if(gameMode==='endless'){
-    wall(mx()/2, my()+t, mx()/2, t);      // floor only — the sky is open
-    wall(-t, my()-500, t, 501);           // side walls run 1000 m up
-    wall(mx()+t, my()-500, t, 501);
+    // width is lvlW (fly mode widens it); the sky is open, walls run 1000 m up
+    wall(lvlW/2, my()+t, lvlW/2, t);      // floor only
+    wall(-t, my()-500, t, 501);           // left wall
+    wall(lvlW+t, my()-500, t, 501);       // right wall
   } else {
     wall(lvlW/2, -t, lvlW/2, t);          // top
     wall(lvlW/2, lvlH+t, lvlW/2, t);      // bottom
@@ -524,21 +553,68 @@ function genPegsUpTo(yLimit){
     genY -= 1.2 + sparse*2.2 + Math.random()*(0.8 + sparse*1.4);
   }
 }
+// Fly mode: warm up with a stretch of blue coins and no danger, then spawn spike
+// blocks that hug one wall (leaving a gap to thread) with a coin trail up the
+// gap. Everything here is driven by the FLY constants up top. genY climbs upward
+// (decreasing); h is metres climbed above the start.
+function genFlyUpTo(yLimit){
+  while(genY > yLimit){
+    const h = Math.max(0, START.y - genY);
+    // --- warm-up zone: blue coins only, so the player learns to fly first ---
+    if(h < FLY.SAFE_HEIGHT){
+      const cx = 1 + Math.random()*(lvlW - 2);
+      coins.push({x:cx, y:genY, type:'wind', base:{x:cx, y:genY}, dead:false, fade:0, vy:0});
+      genY -= FLY.SAFE_COIN_GAP;
+      continue;
+    }
+    // --- danger zone: difficulty ramps over DIFF_RAMP metres past the warm-up ---
+    const diff = Math.min((h - FLY.SAFE_HEIGHT) / FLY.DIFF_RAMP, 1);
+    const y = genY;
+    const left = Math.random() < 0.5;               // which wall the block hugs
+    const gap = FLY.GAP - (FLY.GAP - FLY.GAP_MIN)*diff;
+    const blockW = lvlW - gap;
+    const hw = blockW/2, hh = 0.3 + Math.random()*0.3;
+    const cx = left ? hw : lvlW - hw;               // block sits against left or right wall
+    // some blocks slide toward the gap and back — but never seal it fully
+    const moving = Math.random() < FLY.MOVE_CHANCE + FLY.MOVE_RAMP*diff;
+    const amp = gap * FLY.MOVE_AMP;
+    const patrol = moving
+      ? {pts:[{dx: left ? amp : -amp, dy:0}], speed: 0.8 + diff*1.4, loop:false}
+      : null;
+    spikes.push({x:cx, y, hw, hh, base:{x:cx, y}, patrol});
+    // a trail of (mostly blue) coins runs up through the gap
+    const coinX = left ? lvlW - gap/2 : gap/2;
+    for(let k=0; k<FLY.COINS_PER_ROW; k++){
+      const cy = y - 0.15 - k*FLY.COIN_SPACING;
+      const mid = k === (FLY.COINS_PER_ROW>>1);
+      coins.push({x:coinX, y:cy, type: (mid && Math.random()<FLY.RED_CHANCE) ? 'red' : 'wind',
+        base:{x:coinX, y:cy}, dead:false, fade:0, vy:0});
+    }
+    genY -= FLY.ROW_GAP + Math.random()*FLY.ROW_GAP_RAND - diff*FLY.ROW_TIGHTEN;
+  }
+}
 function reset(){
+  spikes = [];
   if(gameMode==='endless'){
-    lvlW = mx(); lvlH = my(); TRUNKS = [mx()/2];
+    const fly = endlessKind==='fly';
+    // fly mode widens the shaft (and scrolls horizontally to follow the player)
+    lvlW = fly ? mx()*FLY.WIDTH_MULT : mx();
+    lvlH = my(); TRUNKS = trunksFor(lvlW);
     // every endless run climbs a different biome (style only)
     const bk = Object.keys(BIOMES);
     biome = bk[Math.floor(Math.random()*bk.length)];
-    pegs = [{...START, lit:false}];
+    // fling starts on an apple; fly starts on a neutral wood ledge (no scoring),
+    // centred in the wider shaft
+    pegs = [{...START, x: fly ? lvlW/2 : START.x, lit:false, type: fly ? 'wood' : undefined}];
     exit = null; blocks = []; polys = []; circles = []; portals = []; coins = []; redCoinTotal = 0;
     branches = [Tree.makeBranch(pegs[0], TRUNKS)];
     genY = START.y - 2.5;
     baseY = START.y + P.hang; minY = baseY; lastShownH = -1;
-    genPegsUpTo(-15);
+    if(fly) genFlyUpTo(-15); else genPegsUpTo(-15);
     apples = 0;
     camY = 0; camTarget = 0;
-    camX = 0; camTargetX = 0;
+    // frame horizontally on the start (0 for the single-screen fling shaft)
+    camX = camTargetX = Math.min(Math.max(pegs[0].x - mx()/2, 0), Math.max(lvlW - mx(), 0));
   } else {
     level = Math.min(level, ALL().length-1);
     const L = testing ? testLevel : (communityLevel ? communityLevel.data : ALL()[level]);
@@ -665,26 +741,35 @@ function updateHud(){
       communityLevel ? '🌐' : (testing ? 'TEST' : `${level+1}/${ALL().length}`);
   }
 }
+// the toggle's three keys map onto (gameMode, endlessKind)
+function modeKey(){ return gameMode==='levels' ? 'levels' : endlessKind; }
 function syncModeUI(){
   const lv = gameMode==='levels';
+  const key = modeKey();                       // 'fling' | 'fly' | 'levels'
   // segmented toggle reflects the CURRENT mode
   for(const b of document.querySelectorAll('#modeToggle button')){
-    const on = b.dataset.mode === gameMode;
+    const on = b.dataset.mode === key;
     b.classList.toggle('on', on);
     b.setAttribute('aria-selected', on ? 'true' : 'false');
   }
   document.getElementById('pegBox').style.display = lv ? '' : 'none';
   document.getElementById('browseBtn').style.display = (lv && !testing) ? '' : 'none';
   document.getElementById('endlessBox').style.display = lv ? 'none' : '';
-  autoBtn.style.display = lv ? 'none' : '';
+  // the auto-climber only understands apple-fling; hide it in fly & levels
+  autoBtn.style.display = (!lv && endlessKind==='fling') ? '' : 'none';
 }
 function setMode(mode){
-  if(mode === gameMode && !testing && !communityLevel){ return; }  // already there
-  gameMode = mode;
+  const nextGame = mode==='levels' ? 'levels' : 'endless';
+  const nextKind = mode==='fly' ? 'fly' : 'fling';
+  // already exactly here (and nothing overriding) → no-op
+  if(nextGame===gameMode && (nextGame==='levels' || nextKind===endlessKind)
+     && !testing && !communityLevel) return;
+  gameMode = nextGame;
+  endlessKind = nextKind;
   testing = false;
   communityLevel = null;
   if(designing){ Designer.close(); designing = false; }
-  if(gameMode==='levels') setAuto(false);
+  if(gameMode!=='endless' || endlessKind!=='fling') setAuto(false);   // auto is fling-only
   syncModeUI();
   reset();
 }
@@ -1033,9 +1118,26 @@ cv.addEventListener('pointerup', up);
 window.addEventListener('pointerup', up);
 window.addEventListener('pointercancel', cancelPtr);
 cv.addEventListener('contextmenu', e=>e.preventDefault());   // right button = peek
+// --- keyboard flying (desktop): each arrow/WASD tap fires exactly one puff in
+// that direction — the keyboard twin of a single tap-puff. Costs a wind charge
+// like tapping, so blue coins still gate flying. ---
+const PUFF_KEYS = {
+  arrowleft:[-1,0], arrowright:[1,0], arrowup:[0,-1], arrowdown:[0,1],
+  a:[-1,0], d:[1,0], w:[0,-1], s:[0,1],
+};
 window.addEventListener('keydown', e=>{
   if(designing || (e.target && /INPUT|SELECT|TEXTAREA/.test(e.target.tagName))) return;
   if(e.key==='r' || e.key==='R') manualReset();
+  const dir = PUFF_KEYS[e.key.toLowerCase()];
+  if(dir){
+    e.preventDefault();                      // no page scroll while flying
+    if(e.repeat) return;                     // one tap = one puff (ignore key auto-repeat)
+    if(puffs > 0 && (state.mode==='flying' || state.mode==='grounded' || state.mode==='resting')){
+      const t = head.translation();
+      const mul = dir[1]===0 ? 1/3 : 1;        // left/right puffs are gentler than up/down
+      puff(t, {x:t.x+dir[0], y:t.y+dir[1]}, Math.hypot(dir[0], dir[1]), mul);
+    }
+  }
 });
 document.getElementById('reset').onclick = manualReset;
 document.getElementById('again').onclick = ()=>{
@@ -1161,12 +1263,13 @@ function clampAim(){
   }
   return {x, y};
 }
-function puff(t, p, dist){
+function puff(t, p, dist, mul=1){
   if(puffs <= 0){ sfx.dud(); return; }          // out of wind — collect a wind apple
   puffs--;
   const nx = (p.x-t.x)/dist, ny = (p.y-t.y)/dist;
-  // impulse scaled by mass so the slider reads as delta-v in m/s
-  head.applyImpulse({x:nx*P.puffForce*head.mass(), y:ny*P.puffForce*head.mass()}, true);
+  // impulse scaled by mass so the slider reads as delta-v in m/s; `mul` lets a
+  // caller soften the kick (sideways key-puffs are weaker than up/down)
+  head.applyImpulse({x:nx*P.puffForce*mul*head.mass(), y:ny*P.puffForce*mul*head.mass()}, true);
   // a nudged "grounded" ball is airborne again — let the normal flying
   // logic (peg catching, settle-to-grounded) take over
   if(state.mode==='grounded'){
@@ -1410,6 +1513,13 @@ function tick(){
       if(off){ c.x = c.base.x + off.x; c.y = c.base.y + off.y; }
     }
   }
+  // spikes (fly mode) slide sideways on the same path logic
+  for(const s of spikes){
+    if(s.patrol && s.base){
+      const off = patrolOffset(s.patrol, ticks*DT);
+      if(off){ s.x = s.base.x + off.x; s.y = s.base.y + off.y; }
+    }
+  }
   followAnchor();   // anchors stuck onto moving bodies ride along
 
   if(state.mode==='aiming'){
@@ -1479,6 +1589,14 @@ function tick(){
         gameOver();
         break;
       }
+    }
+  }
+
+  // fly-mode spikes are deadly on touch (AABB vs the head circle, approximated)
+  if(state.mode!=='done' && spikes.length){
+    const t = head.translation(), r = P.headRadius;
+    for(const s of spikes){
+      if(Math.abs(t.x - s.x) < s.hw + r && Math.abs(t.y - s.y) < s.hh + r){ gameOver(); break; }
     }
   }
 
@@ -1562,9 +1680,14 @@ function tick(){
       const falling = (state.mode==='flying' || state.mode==='grounded') && head.linvel().y > 1;
       // parked (panned while at rest): hold the view, don't ratchet toward the player
       if(!camParked && (want < camTarget || falling)) camTarget = want;
+      // fly mode's wider shaft scrolls horizontally to keep the player in frame,
+      // but NOT while aiming — the world must hold still under a pull-back sling
+      if(endlessKind==='fly' && !camParked && state.mode!=='aiming')
+        camTargetX = Math.min(Math.max(t.x - mx()/2, 0), Math.max(lvlW - mx(), 0));
       // generate up to whichever is higher — the target or a parked scout view —
-      // so panning up to plan a shot actually shows the apples up there
-      genPegsUpTo(Math.min(camTarget, camY) - 15);
+      // so panning up to plan a shot actually shows what's up there
+      const genTo = Math.min(camTarget, camY) - 15;
+      if(endlessKind==='fly') genFlyUpTo(genTo); else genPegsUpTo(genTo);
       // only the thorns on the ground kill you
       if(state.mode!=='aiming' && t.y + P.headRadius > my() - SPIKE_H + 0.15){ gameOver(); }
       const h = Math.max(0, Math.round(baseY - minY));
@@ -1573,6 +1696,13 @@ function tick(){
     // unused apples stay forever — you might catch one on the way down;
     // only harvested ones get removed once they've faded out
     pegs = pegs.filter(p => !p.dead || p.fade > 0 || p===state.peg || p===state.from);
+    // fly mode: drop spikes and uncollected coins once they're well below the
+    // view so the arrays don't grow without bound over a long climb
+    if(endlessKind==='fly'){
+      const cutoff = camY + my() + 8;
+      spikes = spikes.filter(s => s.y < cutoff);
+      coins  = coins.filter(c => c.y < cutoff || (c.dead && c.fade > 0));
+    }
   }
   // harvested apples tumble away in every mode (levels keep the peg object
   // around for the score, it just stops drawing once faded out)
@@ -1657,6 +1787,31 @@ function gameOver(){
 // -------------------------------------------------------------------
 // Rendering
 // -------------------------------------------------------------------
+// fly-mode spike block: a dark slab fringed with thorns on every side, matching
+// the ground-thorn palette so it reads instantly as "deadly, don't touch"
+function drawFlySpike(s){
+  const x=(s.x-s.hw)*S, y=(s.y-s.hh)*S, w=s.hw*2*S, h=s.hh*2*S;
+  const sp = Math.max(0.42*S, 12);                 // spike pitch
+  ctx.save();
+  ctx.beginPath();
+  // slab
+  ctx.rect(x, y, w, h);
+  // thorn fringe on all four edges, pointing outward
+  for(let px=x; px<x+w-1; px+=sp){
+    const step = Math.min(sp, x+w-px);
+    ctx.moveTo(px, y);      ctx.lineTo(px+step/2, y-step*0.8);      ctx.lineTo(px+step, y);       // top
+    ctx.moveTo(px, y+h);    ctx.lineTo(px+step/2, y+h+step*0.8);   ctx.lineTo(px+step, y+h);     // bottom
+  }
+  for(let py=y; py<y+h-1; py+=sp){
+    const step = Math.min(sp, y+h-py);
+    ctx.moveTo(x, py);      ctx.lineTo(x-step*0.8, py+step/2);      ctx.lineTo(x, py+step);       // left
+    ctx.moveTo(x+w, py);    ctx.lineTo(x+w+step*0.8, py+step/2);    ctx.lineTo(x+w, py+step);     // right
+  }
+  ctx.fillStyle = '#7a3448'; ctx.fill();
+  ctx.fillStyle = '#5a2436'; ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = 'rgba(255,140,160,.4)'; ctx.lineWidth = 1; ctx.strokeRect(x, y, w, h);
+  ctx.restore();
+}
 function drawBlock(b){
   const M = MATERIALS[b.mat] || MATERIALS.stone;
   const x=(b.x-b.hw)*S, y=(b.y-b.hh)*S, w=b.hw*2*S, h=b.hh*2*S;
@@ -1750,16 +1905,17 @@ function draw(now){
       if(yw < camY) break;
       ctx.setLineDash([6,8]);
       ctx.strokeStyle='rgba(255,255,255,.07)'; ctx.lineWidth=1;
-      ctx.beginPath(); ctx.moveTo(0,yw*S); ctx.lineTo(W,yw*S); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0,yw*S); ctx.lineTo(lvlW*S,yw*S); ctx.stroke();
       ctx.setLineDash([]);
       ctx.fillStyle='rgba(255,255,255,.25)';
-      ctx.fillText(`${h} m`, 8, yw*S - 4);
+      ctx.fillText(`${h} m`, camX*S + 8, yw*S - 4);
     }
-    // thorns along the ground
-    const tip = (my()-SPIKE_H)*S, base = my()*S, w = 0.6*S;
+    // thorns along the ground — span the whole floor (0..lvlW) so they stay put
+    // when fly mode scrolls horizontally; off-screen spikes are just clipped
+    const tip = (my()-SPIKE_H)*S, base = my()*S, w = 0.6*S, end = lvlW*S;
     ctx.beginPath();
     ctx.moveTo(0, base);
-    for(let x=0; x<W; x+=w){ ctx.lineTo(x+w/2, tip); ctx.lineTo(x+w, base); }
+    for(let x=0; x<end; x+=w){ ctx.lineTo(x+w/2, tip); ctx.lineTo(x+w, base); }
     ctx.closePath();
     ctx.fillStyle='#7a3448'; ctx.fill();
     ctx.strokeStyle='rgba(255,140,160,.35)'; ctx.lineWidth=1; ctx.stroke();
@@ -1767,6 +1923,9 @@ function draw(now){
 
   // obstacle blocks (levels)
   for(const b of blocks) drawBlock(b);
+
+  // fly-mode spike blocks (drawn before coins so a coin in the gap reads clearly)
+  for(const s of spikes) drawFlySpike(s);
 
   // designer polygons — drawn at their live physics pose
   for(const pb of polyBodies) drawPolyBody(pb);
