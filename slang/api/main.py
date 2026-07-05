@@ -234,7 +234,12 @@ def _read_game_level(slug: str) -> dict:
 
 # --- Interaction aggregation ---------------------------------------------
 def level_stats(level_id: str, level_type: str) -> dict:
-    """Counts per event for one level, plus a completion rate."""
+    """Counts per outcome for one level, plus a win rate.
+
+    Every attempt ends in exactly one recorded outcome: a death, a reset, or a
+    win (complete). `plays` is the total of those; `failures` is deaths+resets;
+    `win_rate` is wins / plays. (We no longer track attempt *starts*.)
+    """
     with get_db() as conn:
         cur = conn.cursor()
         cur.execute(
@@ -245,17 +250,21 @@ def level_stats(level_id: str, level_type: str) -> dict:
         counts = {e: 0 for e in INTERACTION_EVENTS}
         for row in cur.fetchall():
             counts[row["event"]] = row["n"]
-    loads = counts["load"]
+    deaths = counts["death"]
+    resets = counts["reset"]
     completes = counts["complete"]
+    failures = deaths + resets
+    plays = failures + completes
     return {
         "level_id": level_id,
         "level_type": level_type,
-        "loads": loads,
-        "deaths": counts["death"],
-        "resets": counts["reset"],
+        "deaths": deaths,
+        "resets": resets,
         "completes": completes,
-        # a rough "how often a play ends in success" — handy for ranking
-        "completion_rate": round(completes / loads, 3) if loads else None,
+        "failures": failures,
+        "plays": plays,
+        # how often an attempt ends in a win — handy for ranking
+        "win_rate": round(completes / plays, 3) if plays else None,
     }
 
 
@@ -455,8 +464,11 @@ def list_levels(
 ):
     """Community levels with interaction aggregates.
 
-    sort: new (default) · played (most loads) · completed (most completes) ·
-          hardest (most deaths per load).
+    Every attempt ends in one recorded outcome (death / reset / win); `plays` is
+    their total, `failures` is deaths+resets, `win_rate` is wins / plays.
+
+    sort: new (default) · played (most plays) · completed (most wins) ·
+          hardest (lowest win rate).
     """
     with get_db() as conn:
         cur = conn.cursor()
@@ -464,7 +476,6 @@ def list_levels(
         # their creator (see /users/{secret_id}/levels)
         cur.execute("""
             SELECT l.level_id, l.title, l.created_at, u.public_name AS creator_name,
-                   COALESCE(s.loads, 0)     AS loads,
                    COALESCE(s.deaths, 0)    AS deaths,
                    COALESCE(s.resets, 0)    AS resets,
                    COALESCE(s.completes, 0) AS completes
@@ -472,7 +483,6 @@ def list_levels(
             JOIN users u ON l.creator_id = u.id
             LEFT JOIN (
                 SELECT level_id,
-                       SUM(event = 'load')     AS loads,
                        SUM(event = 'death')    AS deaths,
                        SUM(event = 'reset')    AS resets,
                        SUM(event = 'complete') AS completes
@@ -485,15 +495,19 @@ def list_levels(
         rows = [dict(r) for r in cur.fetchall()]
 
     for r in rows:
-        r["completion_rate"] = round(r["completes"] / r["loads"], 3) if r["loads"] else None
-        r["death_rate"] = round(r["deaths"] / r["loads"], 3) if r["loads"] else None
+        r["failures"] = r["deaths"] + r["resets"]
+        r["plays"] = r["failures"] + r["completes"]
+        r["win_rate"] = round(r["completes"] / r["plays"], 3) if r["plays"] else None
 
     if sort == "played":
-        rows.sort(key=lambda r: (r["loads"], r["created_at"]), reverse=True)
+        rows.sort(key=lambda r: (r["plays"], r["created_at"]), reverse=True)
     elif sort == "completed":
         rows.sort(key=lambda r: (r["completes"], r["created_at"]), reverse=True)
     elif sort == "hardest":
-        rows.sort(key=lambda r: ((r["death_rate"] or 0), r["deaths"]), reverse=True)
+        # lowest win rate first, but only among levels with enough plays to mean
+        # something; unplayed levels sink to the bottom
+        rows.sort(key=lambda r: (r["plays"] >= 3, -(r["win_rate"] if r["win_rate"] is not None else 1),
+                                 r["failures"]), reverse=True)
     else:  # new
         rows.sort(key=lambda r: r["created_at"], reverse=True)
 

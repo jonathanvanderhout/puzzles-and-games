@@ -48,6 +48,37 @@
   /* fullscreen toggle: only useful on small / touch screens */
   #fsBtn{display:none}
   @media (max-width:860px){ #fsBtn{display:inline-block} }
+
+  /* --- community level browser modal --- */
+  #communityModal{position:fixed;inset:0;z-index:10000;display:none;
+    align-items:center;justify-content:center;background:rgba(9,17,28,.85);
+    font-family:system-ui,Segoe UI,Roboto,sans-serif}
+  #communityModal .sheet{background:#0b111b;border:1px solid #2a3a5c;border-radius:14px;
+    padding:22px 22px 18px;max-width:560px;width:94%;max-height:88vh;display:flex;
+    flex-direction:column;box-shadow:0 12px 48px rgba(0,0,0,.6);color:#cdd6e4}
+  #communityModal h2{margin:0 0 2px;font-size:20px;color:#8ef0a0}
+  #communityModal .sub{font-size:12px;opacity:.6;margin-bottom:14px}
+  #cmSorts{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+  #cmSorts button{padding:6px 11px;font-size:12.5px;background:#1a2438;border:1px solid #38496b;
+    border-radius:20px;color:#aab6d4;cursor:pointer}
+  #cmSorts button.on{background:#1d4230;border-color:#4fbf7f;color:#8ef0a0}
+  #cmList{overflow-y:auto;flex:1;display:flex;flex-direction:column;gap:8px;
+    margin:0 -4px;padding:2px 4px;min-height:120px}
+  .cmCard{text-align:left;width:100%;background:#131c2e;border:1px solid #2a3a5c;
+    border-radius:10px;padding:12px 14px;cursor:pointer;color:#cdd6e4;
+    display:flex;justify-content:space-between;align-items:center;gap:12px}
+  .cmCard:hover{background:#1a2740;border-color:#4a6096}
+  .cmCard .meta{min-width:0}
+  .cmCard .title{font-size:15px;font-weight:700;color:#5cdbff;white-space:nowrap;
+    overflow:hidden;text-overflow:ellipsis}
+  .cmCard .by{font-size:11.5px;opacity:.65;margin-top:2px}
+  .cmCard .stats{display:flex;gap:14px;flex-shrink:0;text-align:center;font-size:11px}
+  .cmCard .stats .n{font-size:15px;font-weight:700;color:#8ef0a0;display:block;
+    font-variant-numeric:tabular-nums;line-height:1.1}
+  .cmCard .stats .lbl{opacity:.55}
+  #cmMsg{text-align:center;font-size:13px;opacity:.7;padding:28px 0}
+  #cmClose{margin-top:14px;padding:10px;background:#1a2438;border:1px solid #38496b;
+    border-radius:8px;color:#aab6d4;font-size:13px;cursor:pointer}
 </style>
 </head>
 <body>
@@ -56,6 +87,7 @@
     <div id="hud">
       <button id="modeBtn" title="Switch play mode">Levels</button>
       <select id="lvlSel" style="display:none" title="Jump to any level (dev)"></select>
+      <button id="communityBtn" style="display:none" title="Browse levels other players have published">🌐 Community</button>
       <span id="pegBox" style="display:none">Level <b id="lvl">1</b> · 🍎 <b id="score">0</b>/<span id="total">0</span></span>
       <span id="endlessBox">🍎 <b id="apples">0</b> · Height: <b id="height">0</b> m · Best <span id="best">0</span> m</span>
       <button id="autoBtn" title="Let the AI climb for you">🤖 Auto</button>
@@ -90,6 +122,22 @@
 </div>
 <div id="msg"><div id="msgtext"></div>
   <div id="msgbtns"><button id="publishBtn" style="display:none">📤 Publish level</button><button id="again">Climb again</button></div>
+</div>
+
+<div id="communityModal">
+  <div class="sheet">
+    <h2>Community levels</h2>
+    <div class="sub">Levels other players have built and published. Pick one to play.</div>
+    <div id="cmSorts">
+      <button data-sort="new" class="on">🆕 Recent</button>
+      <button data-sort="played">🔥 Most played</button>
+      <button data-sort="completed">🏆 Most beaten</button>
+      <button data-sort="hardest">💀 Hardest</button>
+    </div>
+    <div id="cmList"></div>
+    <div id="cmMsg" style="display:none"></div>
+    <button id="cmClose">Close</button>
+  </div>
 </div>
 
 <script src="api.js"></script>
@@ -179,6 +227,11 @@ function persistCustom(){
 }
 const ALL = () => LEVELS.concat(customLevels);
 let testing = false, testLevel = null;         // editor "Test" runs an unsaved level
+// a community level pulled from the API and played in place. Holds the server
+// level_id (so interactions land on the published level) plus its data + byline.
+// Non-null means "we're playing someone else's published level", overriding the
+// campaign slot for reset/tracking/HUD/win.
+let communityLevel = null;
 function trunksFor(w){                          // one tree per ~screen of width
   const n = Math.max(1, Math.round(w/9.6)), sp = w/n;
   return Array.from({length:n}, (_,i)=>sp*(i+0.5));
@@ -422,7 +475,7 @@ function reset(){
     camX = 0; camTargetX = 0;
   } else {
     level = Math.min(level, ALL().length-1);
-    const L = testing ? testLevel : ALL()[level];
+    const L = testing ? testLevel : (communityLevel ? communityLevel.data : ALL()[level]);
     // campaign is fetched async — nothing to play yet (offline or still loading)
     if(!L){
       pegs = [{...START, lit:false}]; exit = null;
@@ -465,7 +518,6 @@ function reset(){
   pendingAdvance = false;
   updateHud();
   document.getElementById('msg').style.display = 'none';
-  trackLevelLoad();
 }
 
 // -------------------------------------------------------------------
@@ -481,26 +533,19 @@ function slugify(s){
 function currentLevelRef(){
   if(gameMode==='endless') return {id:'endless', type:'game'};
   if(testing) return null;
+  // someone else's published level — stats land on its server level_id so the
+  // creator's win/loss numbers reflect everyone's plays
+  if(communityLevel) return {id:communityLevel.apiId, type:'user'};
   const L = ALL()[level];
   if(!L) return null;
   const name = slugify(L.name || ('level-'+(level+1)));
   return L.custom ? {id:'custom-'+name, type:'user'} : {id:L.slug || name, type:'game'};
 }
-let lastLoadKey = null;
-function trackLevelLoad(){
-  const ref = currentLevelRef();
-  if(!ref){ lastLoadKey = null; return; }
-  const key = ref.type+':'+ref.id;
-  if(key !== lastLoadKey){          // only a genuinely new level counts as a load
-    lastLoadKey = key;
-    window.SlangAPI && SlangAPI.logInteraction(ref.id, ref.type, 'load');
-  }
-}
 function trackEvent(event){
   const ref = currentLevelRef();
   if(ref && window.SlangAPI) SlangAPI.logInteraction(ref.id, ref.type, event);
 }
-// explicit restart (button / R key): a 'reset', not a fresh 'load'
+// explicit restart (button / R key): records a 'reset' outcome for the attempt
 function manualReset(){
   trackEvent('reset');
   reset();
@@ -516,6 +561,7 @@ function coreSig(o){
 // owns it — a directly-played custom level, or a designer test of a saved one
 function ownedRecordForWin(){
   if(gameMode!=='levels') return null;
+  if(communityLevel) return null;   // playing someone else's level — not ours to publish
   if(testing){
     if(!testLevel) return null;
     const sig = coreSig(testLevel);
@@ -548,8 +594,9 @@ function updateHud(){
     document.getElementById('score').textContent =
       pegs.filter(p=>p.lit).length + (redCoinTotal - redLeft);
     document.getElementById('total').textContent = pegs.length + redCoinTotal;
-    document.getElementById('lvl').textContent = testing ? 'TEST' : `${level+1}/${ALL().length}`;
-    if(!testing) document.getElementById('lvlSel').value = level;
+    document.getElementById('lvl').textContent =
+      communityLevel ? '🌐' : (testing ? 'TEST' : `${level+1}/${ALL().length}`);
+    if(!testing && !communityLevel) document.getElementById('lvlSel').value = level;
   }
 }
 function syncModeUI(){
@@ -557,12 +604,14 @@ function syncModeUI(){
   document.getElementById('modeBtn').textContent = lv ? 'Continuous' : 'Levels';
   document.getElementById('pegBox').style.display = lv ? '' : 'none';
   document.getElementById('lvlSel').style.display = (lv && !testing) ? '' : 'none';
+  document.getElementById('communityBtn').style.display = (lv && !testing) ? '' : 'none';
   document.getElementById('endlessBox').style.display = lv ? 'none' : '';
   autoBtn.style.display = lv ? 'none' : '';
 }
 document.getElementById('modeBtn').onclick = ()=>{
   gameMode = gameMode==='levels' ? 'endless' : 'levels';
   testing = false;
+  communityLevel = null;
   if(designing){ Designer.close(); designing = false; }
   if(gameMode==='levels') setAuto(false);
   syncModeUI();
@@ -890,7 +939,8 @@ window.addEventListener('keydown', e=>{
 });
 document.getElementById('reset').onclick = manualReset;
 document.getElementById('again').onclick = ()=>{
-  if(gameMode==='levels' && !testing){
+  // community levels just replay themselves (reset reads communityLevel, not `level`)
+  if(gameMode==='levels' && !testing && !communityLevel){
     if(pendingAdvance) level++;
     else if(state.result==='win') level = 0;   // beat the last level → start over
   }
@@ -1076,6 +1126,11 @@ function win(){
     document.getElementById('msgtext').textContent =
       `${perfect}✅ Test passed! (🍎 ${lit}/${pegs.length})`;
     document.getElementById('again').textContent = 'Test again';
+  } else if(communityLevel){
+    pendingAdvance = false;
+    document.getElementById('msgtext').textContent =
+      `${perfect}Beat ${communityLevel.title || 'this level'}! ✨ (🍎 ${lit}/${pegs.length})`;
+    document.getElementById('again').textContent = 'Play again';
   } else {
     pendingAdvance = level+1 < ALL().length;
     document.getElementById('msgtext').textContent = pendingAdvance
@@ -1883,7 +1938,7 @@ function buildLevelSelect(){
   });
   lvlSel.value = Math.min(level, ALL().length-1);
 }
-lvlSel.onchange = ()=>{ level = parseInt(lvlSel.value,10); testing = false; reset(); };
+lvlSel.onchange = ()=>{ level = parseInt(lvlSel.value,10); testing = false; communityLevel = null; reset(); };
 
 // Pull the shipped campaign from the API (one JSON file per level, server-side).
 // Best-effort: if the server is unreachable the campaign is just empty and the
@@ -1900,6 +1955,97 @@ async function loadGameLevels(){
   }catch(e){ /* offline — no campaign, game still fully playable */ }
 }
 loadGameLevels();
+
+// ===================================================================
+// Community level browser — pick a published level and play it in place.
+// Data comes from SlangAPI.getLevels() (list + stats) and getLevel() (full
+// level_data on selection); playing one routes through communityLevel so
+// interactions accrue against the published server level_id.
+// ===================================================================
+function playCommunityLevel(rec){        // rec: {apiId, data, title, creator}
+  if(designing){ Designer.close(); designing = false; }
+  communityLevel = rec;
+  testing = false;
+  gameMode = 'levels';
+  setAuto(false);
+  syncModeUI();
+  reset();
+}
+
+const communityModal = document.getElementById('communityModal');
+const cmList = document.getElementById('cmList');
+const cmMsg  = document.getElementById('cmMsg');
+let cmSort = 'new', cmReqToken = 0;
+
+function escapeHtml(s){
+  return String(s==null ? '' : s).replace(/[&<>"']/g,
+    c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function cmPct(rate){ return rate==null ? '—' : Math.round(rate*100)+'%'; }
+function cmShowMsg(text){
+  cmMsg.textContent = text;
+  cmMsg.style.display = text ? '' : 'none';
+  if(text) cmList.innerHTML = '';
+}
+function cmRenderLevels(levels){
+  cmMsg.style.display = 'none';
+  cmList.innerHTML = '';
+  if(!levels.length){ cmShowMsg('No published levels yet — be the first to publish one!'); return; }
+  for(const lv of levels){
+    const card = document.createElement('button');
+    card.className = 'cmCard';
+    card.innerHTML = `
+      <div class="meta">
+        <div class="title">${escapeHtml(lv.title || 'Untitled')}</div>
+        <div class="by">by ${escapeHtml(lv.creator_name || 'Unknown')}</div>
+      </div>
+      <div class="stats">
+        <div><span class="n">${lv.plays||0}</span><span class="lbl">plays</span></div>
+        <div><span class="n">${cmPct(lv.win_rate)}</span><span class="lbl">win rate</span></div>
+        <div><span class="n">${lv.failures||0}</span><span class="lbl">failures</span></div>
+      </div>`;
+    card.onclick = ()=> cmPlay(lv.level_id, lv.title);
+    cmList.appendChild(card);
+  }
+}
+async function cmLoad(sort){
+  cmSort = sort;
+  for(const b of document.querySelectorAll('#cmSorts button'))
+    b.classList.toggle('on', b.dataset.sort===sort);
+  cmShowMsg('Loading…');
+  const token = ++cmReqToken;
+  try{
+    const r = await SlangAPI.getLevels({sort, limit:50});
+    if(token!==cmReqToken) return;             // superseded by a newer request
+    cmRenderLevels(r.levels || []);
+  }catch(e){
+    if(token!==cmReqToken) return;
+    cmShowMsg('Could not reach the server — try again later.');
+  }
+}
+async function cmPlay(levelId, title){
+  cmShowMsg('Loading level…');
+  const token = ++cmReqToken;
+  try{
+    const full = await SlangAPI.getLevel(levelId);
+    if(token!==cmReqToken) return;
+    communityModal.style.display = 'none';
+    playCommunityLevel({ apiId: full.level_id, data: full.level_data,
+      title: full.title || title, creator: full.creator_name });
+  }catch(e){
+    if(token!==cmReqToken) return;
+    cmShowMsg('Could not load that level — try again.');
+  }
+}
+document.getElementById('communityBtn').onclick = ()=>{
+  communityModal.style.display = 'flex';
+  cmLoad(cmSort);
+};
+for(const b of document.querySelectorAll('#cmSorts button'))
+  b.onclick = ()=> cmLoad(b.dataset.sort);
+const cmClose = ()=> { communityModal.style.display = 'none'; };
+document.getElementById('cmClose').onclick = cmClose;
+communityModal.addEventListener('click', e=>{ if(e.target===communityModal) cmClose(); });
 
 // ===================================================================
 // Designer wiring — the rich editor itself lives in designer.js
@@ -1958,6 +2104,7 @@ const editBtn = document.getElementById('editBtn');
 editBtn.onclick = ()=>{
   if(designing){ Designer.close(); designing = false; syncModeUI(); return; }
   designing = true;
+  communityLevel = null;   // leave community-play when opening the editor
   Designer.open({
     getCurrent: ()=> gameMode==='levels' ? (testing ? testLevel : ALL()[level]) : null,
     store: {
@@ -2000,6 +2147,7 @@ editBtn.onclick = ()=>{
       designing = false;
       testLevel = finalizeLevel(lvl);
       testing = true;
+      communityLevel = null;
       gameMode = 'levels';
       setAuto(false);
       syncModeUI();
