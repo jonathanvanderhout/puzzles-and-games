@@ -3,9 +3,7 @@
 // server is unreachable.
 import { G, persistCustom, ALL } from '../state.js';
 import { SlangAPI } from './api.js';
-// buildLevelSelect currently lives in main.js; it moves to ui/levelBrowser.js in
-// Phase 4, at which point this import is repointed there.
-import { buildLevelSelect } from '../main.js';
+import { buildLevelSelect } from '../ui/levelBrowser.js';
 
 export function slugify(s){
   return (s||'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'') || 'level';

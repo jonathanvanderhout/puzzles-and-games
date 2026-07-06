@@ -21,6 +21,7 @@ import {
 import { genPegsUpTo, genFlyUpTo, reset, manualReset } from './game/generate.js';
 import { startAutoShot, setAuto, autoBtn } from './game/autoclimb.js';
 import { frame } from './game/loop.js';
+import { buildLevelSelect, registerBrowserRefresh } from './ui/levelBrowser.js';
 import './input/pointer.js';   // side-effect: pointer/keyboard/reset/again wiring
 await RAPIER.init();
 
@@ -48,21 +49,6 @@ await RAPIER.init();
 // in net/tracking.js.
 
 
-export function updateHud(){
-  if(G.gameMode==='endless'){
-    document.getElementById('apples').textContent = G.apples;
-    document.getElementById('best').textContent = G.bestH;
-  } else {
-    // red coins are apples too: count collected ones (total minus those still
-    // out there) and fold them into both sides of the 🍎 X/Y tally
-    const redLeft = G.coins.filter(c=>c.type==='red' && !c.dead).length;
-    document.getElementById('score').textContent =
-      G.pegs.filter(p=>p.lit).length + (G.redCoinTotal - redLeft);
-    document.getElementById('total').textContent = G.pegs.length + G.redCoinTotal;
-    document.getElementById('lvl').textContent =
-      G.communityLevel ? '🌐' : (G.testing ? 'TEST' : `${G.level+1}/${ALL().length}`);
-  }
-}
 // the toggle's three keys map onto (gameMode, endlessKind)
 function modeKey(){ return G.gameMode==='levels' ? 'levels' : G.endlessKind; }
 function syncModeUI(){
@@ -258,12 +244,13 @@ function buildSliders(){
 }
 
 // Levels are now browsed through the "☰ Levels" modal (Campaign / Community /
-// Yours) rather than a dropdown. buildLevelSelect() just refreshes that browser
-// if it happens to be open (e.g. after saving/removing a custom level).
-export function buildLevelSelect(){
+// Yours) rather than a dropdown. buildLevelSelect() (in ui/levelBrowser.js) just
+// refreshes that browser if it happens to be open (e.g. after saving/removing a
+// custom level). We own the render (cmRenderSource), so we register it there.
+registerBrowserRefresh(() => {
   const modal = document.getElementById('communityModal');
   if(modal && modal.style.display === 'flex') cmRenderSource();
-}
+});
 
 // Pull the shipped campaign from the API (one JSON file per level, server-side).
 // Best-effort: if the server is unreachable the campaign is just empty and the

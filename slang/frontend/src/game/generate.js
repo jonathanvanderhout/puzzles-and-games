@@ -11,7 +11,7 @@ import { MATERIALS } from '../render/art.js';
 import { triangulate, polyCentroid } from './geometry.js';
 import { attach } from './mechanics.js';
 import { trackEvent } from '../net/tracking.js';
-import { updateHud } from '../main.js';   // temp — moves to ui/hud.js in Phase 4
+import { updateHud } from '../ui/hud.js';
 
 export function makeWorld(){
   G.world = new RAPIER.World({x:0, y:P.gravity});

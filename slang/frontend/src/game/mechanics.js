@@ -9,7 +9,7 @@ import { sfx } from '../audio/sfx.js';
 import { MATERIALS } from '../render/art.js';
 import { pointInPoly, polyWorldVerts } from './geometry.js';
 import { trackEvent, ownedRecordForWin, apiPublishRecord } from '../net/tracking.js';
-import { updateHud } from '../main.js';   // temp — moves to ui/hud.js in Phase 4
+import { updateHud } from '../ui/hud.js';
 
 export function cancelAim(){
   // let go of the pull without launching — settle back onto the anchor

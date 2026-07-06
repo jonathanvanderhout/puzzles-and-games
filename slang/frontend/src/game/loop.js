@@ -16,7 +16,7 @@ import { startAutoShot } from './autoclimb.js';
 import { draw } from '../render/draw.js';
 import { sfx } from '../audio/sfx.js';
 import { trackEvent } from '../net/tracking.js';
-import { updateHud } from '../main.js';   // temp — moves to ui/hud.js in Phase 4
+import { updateHud } from '../ui/hud.js';
 import { axolotlAtRest, peek } from '../input/pointer.js';
 
 // coins are picked up just by flying/rolling through them — no aiming, no
