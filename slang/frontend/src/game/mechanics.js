@@ -1,0 +1,351 @@
+// Core game mechanics shared across the loop, input and generation: the tongue
+// sling (aim/launch/attach), surface anchoring, wind puffs, particle bursts,
+// patrol motion, teleport portals, breakable polygons, and the win screen.
+import RAPIER from 'https://cdn.jsdelivr.net/npm/@dimforge/rapier2d-compat@0.14.0/+esm';
+import { G, persistCustom, ALL } from '../state.js';
+import { P } from '../config/params.js';
+import { PORTAL_R } from '../core.js';
+import { sfx } from '../audio/sfx.js';
+import { MATERIALS } from '../render/art.js';
+import { pointInPoly, polyWorldVerts } from './geometry.js';
+import { trackEvent, ownedRecordForWin, apiPublishRecord } from '../net/tracking.js';
+import { updateHud } from '../main.js';   // temp — moves to ui/hud.js in Phase 4
+
+export function cancelAim(){
+  // let go of the pull without launching — settle back onto the anchor
+  const peg = G.state.peg;
+  G.aim = null; G.aimPrev = null;
+  G.head.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
+  if(G.pegs.includes(peg)){ attach(peg, true); }
+  else {
+    G.head.setLinearDamping(P.airDrag);
+    G.state = {mode:'flying', from:null, fromPhase:2, age:60};
+  }
+}
+
+// nearest point on any solid surface — the tongue anchors HERE, not to the
+// air below the axolotl. If the closest surface is a moving body (kinematic
+// or dynamic polygon), the owner comes back so the anchor can ride along.
+export function surfaceAnchor(t){
+  let best = null;
+  const consider = (x, y, d, pb)=>{ if(!best || d < best.dist) best = {x, y, dist:d, pb: pb||null}; };
+  consider(0, t.y, Math.abs(t.x));                       // left wall
+  consider(G.lvlW, t.y, Math.abs(G.lvlW-t.x));               // right wall
+  consider(t.x, G.lvlH, Math.abs(G.lvlH-t.y));               // floor
+  if(G.gameMode!=='endless') consider(t.x, 0, Math.abs(t.y));  // ceiling only in levels
+  for(const b of G.blocks){
+    let cx = Math.min(Math.max(t.x, b.x-b.hw), b.x+b.hw);
+    let cy = Math.min(Math.max(t.y, b.y-b.hh), b.y+b.hh);
+    if(cx===t.x && cy===t.y){                            // inside → nearest face
+      if(b.hw-Math.abs(t.x-b.x) < b.hh-Math.abs(t.y-b.y)) cx = b.x + Math.sign(t.x-b.x || 1)*b.hw;
+      else                                                cy = b.y + Math.sign(t.y-b.y || 1)*b.hh;
+    }
+    consider(cx, cy, Math.hypot(t.x-cx, t.y-cy));
+  }
+  for(const pb of G.polyBodies){
+    const wv = polyWorldVerts(pb);
+    for(let i=0;i<wv.length;i++){
+      const a = wv[i], b = wv[(i+1)%wv.length];
+      const dx=b.x-a.x, dy=b.y-a.y, l2=dx*dx+dy*dy;
+      const u = l2 ? Math.min(Math.max(((t.x-a.x)*dx+(t.y-a.y)*dy)/l2, 0), 1) : 0;
+      const px=a.x+u*dx, py=a.y+u*dy;
+      consider(px, py, Math.hypot(t.x-px, t.y-py), pb);
+    }
+  }
+  return best;
+}
+
+export function nearSurface(){
+  // forgiving proximity check: a bouncing ball spends half its time a hair
+  // off the ground, so require "close to" rather than strict contact
+  const t = G.head.translation();
+  return surfaceAnchor(t).dist - P.headRadius < 0.45;
+}
+
+// anchors stuck onto a moving body carry local coords; refresh world pos
+export function followAnchor(){
+  const pg = G.state.peg;
+  if(!pg || !pg.follow) return;
+  const b = pg.follow.pb.body, tt = b.translation(), rot = b.rotation();
+  const cr = Math.cos(rot), sr = Math.sin(rot);
+  pg.x = tt.x + cr*pg.follow.lx - sr*pg.follow.ly;
+  pg.y = tt.y + sr*pg.follow.lx + cr*pg.follow.ly;
+}
+
+export function release(){
+  const peg = G.state.peg, a = clampAim();
+  let dx = peg.x - a.x, dy = peg.y - a.y;             // sling fires THROUGH the anchor
+  const d = Math.hypot(dx,dy) || 1e-3;
+  // only the pull beyond the tongue's natural rest length creates tension
+  const tension = Math.min(d - G.state.restLen, P.maxStretch);
+  G.head.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
+  G.aim = null; G.aimPrev = null;
+  if(tension < 0.05){
+    // no tension in the tongue — nothing to launch, just let go
+    G.head.setLinvel({x:0, y:0}, true);
+    if(G.pegs.includes(peg)){ attach(peg, true); }
+    else { G.head.setLinearDamping(P.airDrag); G.state = {mode:'grounded'}; }
+    return;
+  }
+  G.head.setLinvel({x:(dx/d)*tension*P.launch, y:(dy/d)*tension*P.launch}, true);
+  G.head.setLinearDamping(P.airDrag);
+  G.head.setAngularDamping(P.rollResist);
+  if(G.pegs.includes(peg) && peg.type !== 'wood'){
+    // harvested apples break off and tumble away — no coming back;
+    // wood pegs are part of the tree and stay forever
+    peg.dead = true; peg.vy = -1; peg.fade = 1;
+  }
+  // fromPhase tracks the pass back through the origin apple: the axolotl
+  // fires straight through it, so it only becomes re-grabbable once it has
+  // entered and then left the catch radius again (age is a safety fallback).
+  G.state = {mode:'flying', from: G.pegs.includes(peg) ? peg : null, fromPhase: 0, age: 0};
+  G.cooldown = P.cooldown; G.stallFrames = 0;
+  sfx.launch();
+}
+
+// -------------------------------------------------------------------
+// Helpers
+// -------------------------------------------------------------------
+export function clampAim(){
+  const peg = G.state.peg;
+  let dx = G.aim.x-peg.x, dy = G.aim.y-peg.y, d = Math.hypot(dx,dy);
+  const lim = P.maxStretch + G.state.restLen;
+  if(d>lim){ dx*=lim/d; dy*=lim/d; }
+  const r = P.headRadius;
+  let x = Math.min(Math.max(peg.x+dx, r), G.lvlW-r);
+  let y = Math.min(peg.y+dy, G.lvlH-r);
+  if(G.gameMode!=='endless') y = Math.max(y, r);   // no ceiling in endless mode
+  // sweep from the previous drag position so the pull can't tunnel through a
+  // block: each substep pushes back out on the side the drag came from
+  if((G.blocks.length || G.polyBodies.length) && G.aimPrev){
+    let px = G.aimPrev.x, py = G.aimPrev.y;
+    const steps = 6;
+    for(let i=1;i<=steps;i++){
+      let nx = G.aimPrev.x + (x-G.aimPrev.x)*i/steps;
+      let ny = G.aimPrev.y + (y-G.aimPrev.y)*i/steps;
+      for(const b of G.blocks){
+        if(Math.abs(nx-b.x) < b.hw+r && Math.abs(ny-b.y) < b.hh+r){
+          const outX = Math.abs(px-b.x) - (b.hw+r);   // ≥0 → came from outside on x
+          const outY = Math.abs(py-b.y) - (b.hh+r);
+          if(outX >= outY) nx = b.x + Math.sign(px-b.x || 1)*(b.hw+r);
+          else             ny = b.y + Math.sign(py-b.y || 1)*(b.hh+r);
+          // corner case: still overlapping → clamp the other axis too
+          if(Math.abs(nx-b.x) < b.hw+r && Math.abs(ny-b.y) < b.hh+r){
+            if(outX >= outY) ny = b.y + Math.sign(py-b.y || 1)*(b.hh+r);
+            else             nx = b.x + Math.sign(px-b.x || 1)*(b.hw+r);
+          }
+        }
+      }
+      // solid polygons just stop the drag at the surface (no slide)
+      for(const pb of G.polyBodies){
+        if(pb.def.body === 'dynamic') continue;
+        const t = pb.body.translation(), rot = pb.body.rotation();
+        const cr = Math.cos(rot), sr = Math.sin(rot);
+        const dxp = nx-t.x, dyp = ny-t.y;
+        if(pointInPoly(cr*dxp + sr*dyp, -sr*dxp + cr*dyp, pb.local)){ nx = px; ny = py; break; }
+      }
+      px = nx; py = ny;
+    }
+    x = px; y = py;
+  }
+  return {x, y};
+}
+
+export function puff(t, p, dist, mul=1){
+  if(G.puffs <= 0){ sfx.dud(); return; }          // out of wind — collect a wind apple
+  G.puffs--;
+  const nx = (p.x-t.x)/dist, ny = (p.y-t.y)/dist;
+  // impulse scaled by mass so the slider reads as delta-v in m/s; `mul` lets a
+  // caller soften the kick (sideways key-puffs are weaker than up/down)
+  G.head.applyImpulse({x:nx*P.puffForce*mul*G.head.mass(), y:ny*P.puffForce*mul*G.head.mass()}, true);
+  // a nudged "grounded" ball is airborne again — let the normal flying
+  // logic (peg catching, settle-to-grounded) take over
+  if(G.state.mode==='grounded'){
+    G.state = {mode:'flying', from:null, fromPhase:2, age:60};
+    G.stallFrames = 0;
+  }
+  // wind streaks: spawned upwind of the player, streaming past it
+  for(let i=0;i<14;i++){
+    const off = (Math.random()-0.5)*1.8;              // spread across the gust
+    const back = 0.4 + Math.random()*1.3;             // start behind the player
+    const sp = 4 + Math.random()*3.5;
+    G.winds.push({
+      x: t.x - nx*back - ny*off,
+      y: t.y - ny*back + nx*off,
+      vx: nx*sp, vy: ny*sp,
+      life: 0.55 + Math.random()*0.35,
+    });
+  }
+  sfx.puff();
+}
+
+export function burst(x, y, color, n=18){
+  for(let i=0;i<n;i++){
+    const a = Math.random()*Math.PI*2, sp = 1+Math.random()*3.5;
+    G.particles.push({x, y, vx:Math.cos(a)*sp, vy:Math.sin(a)*sp-1, life:1, color});
+  }
+}
+
+export function attach(peg, quiet=false){
+  // the axolotl keeps its momentum: the soft tongue in tick() catches it,
+  // stretching under load and springing back as it swings in
+  G.head.setLinearDamping(P.ropeDamp);
+  G.state = {mode:'resting', peg};
+  G.stallFrames = 0;
+  if(!peg.lit){
+    peg.lit = true;
+    G.apples++; updateHud();
+    if(peg.type === 'wind'){
+      G.puffs += P.puffPer;                       // stock up on tap-puffs
+      burst(peg.x, peg.y, '#9fdcff');
+    } else {
+      burst(peg.x, peg.y, '#ff8f74');
+    }
+    sfx.light();
+  } else if(!quiet){
+    sfx.attach();
+  }
+}
+
+export function reachedExit(t){ return G.exit && Math.hypot(t.x-G.exit.x, t.y-G.exit.y) < P.exitRadius; }
+
+export function win(){
+  const lit = G.pegs.filter(p=>p.lit).length;
+  const perfect = G.pegs.every(p=>p.lit) ? 'Perfect! ' : '';
+  trackEvent('complete');
+  // beating your own level unlocks publishing it
+  const owned = ownedRecordForWin();
+  if(owned){ owned.beaten = true; persistCustom(); }
+  if(G.testing){
+    G.pendingAdvance = false;
+    document.getElementById('msgtext').textContent =
+      `${perfect}✅ Test passed! (🍎 ${lit}/${G.pegs.length})`;
+    document.getElementById('again').textContent = 'Test again';
+  } else if(G.communityLevel){
+    G.pendingAdvance = false;
+    document.getElementById('msgtext').textContent =
+      `${perfect}Beat ${G.communityLevel.title || 'this level'}! ✨ (🍎 ${lit}/${G.pegs.length})`;
+    document.getElementById('again').textContent = 'Play again';
+  } else {
+    G.pendingAdvance = G.level+1 < ALL().length;
+    document.getElementById('msgtext').textContent = G.pendingAdvance
+      ? `${perfect}Level ${G.level+1} complete! ✨ (🍎 ${lit}/${G.pegs.length})`
+      : `${perfect}You beat all ${ALL().length} levels! 🏆`;
+    document.getElementById('again').textContent = G.pendingAdvance ? 'Next level' : 'Play again';
+  }
+  // offer to publish when the player just beat their own unpublished level
+  showPublishOnWin(owned && !owned.published ? owned : null);
+  document.getElementById('msg').style.display = 'flex';
+  G.head.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
+  burst(G.exit.x, G.exit.y, '#78b4ff', 30);
+  sfx.win();
+  updateHud();
+  G.state = {mode:'done', result:'win'};
+}
+
+// the end-screen Publish button — only shown when you beat your own draft
+export let pendingPublishRec = null;
+
+export const publishBtn = document.getElementById('publishBtn');
+
+export function showPublishOnWin(rec){
+  pendingPublishRec = rec;
+  publishBtn.style.display = rec ? '' : 'none';
+  publishBtn.disabled = false;
+  publishBtn.textContent = '📤 Publish level';
+}
+
+// patrol offset at a given time. Waypoints are relative to the rest pose;
+// the path is rest → pts[0] → pts[1] → …, walked at constant speed.
+// loop:true closes the circuit back to rest; otherwise it ping-pongs.
+// Legacy patrols ({dx,dy}) become a single eased ping-pong, same feel as before.
+export function patrolOffset(pat, time){
+  const pts = (pat.pts && pat.pts.length) ? pat.pts : [{dx:pat.dx||0, dy:pat.dy||0}];
+  const nodes = [{x:0,y:0}, ...pts.map(p=>({x:p.dx||0, y:p.dy||0}))];
+  const loop = !!pat.loop && nodes.length > 2;
+  if(loop) nodes.push({x:0,y:0});
+  const acc = [0];
+  let L = 0;
+  for(let i=1;i<nodes.length;i++){
+    L += Math.hypot(nodes[i].x-nodes[i-1].x, nodes[i].y-nodes[i-1].y);
+    acc.push(L);
+  }
+  if(L < 0.02) return null;
+  const speed = Math.max(pat.speed||2, 0.01);
+  let s;
+  if(loop) s = (time*speed) % L;
+  else {
+    const period = 2*L/speed;
+    const ph = (time % period)/period;
+    let k = ph < 0.5 ? ph*2 : 2-ph*2;
+    if(nodes.length === 2) k = k*k*(3-2*k);   // smoothstep keeps the classic two-point feel
+    s = k*L;
+  }
+  let i = 1;
+  while(i < acc.length-1 && acc[i] < s) i++;
+  const u = (s - acc[i-1])/((acc[i]-acc[i-1]) || 1);
+  return {x: nodes[i-1].x + (nodes[i].x-nodes[i-1].x)*u,
+          y: nodes[i-1].y + (nodes[i].y-nodes[i-1].y)*u};
+}
+
+// teleport: a body whose centre enters one end pops out of the other with
+// its velocity intact. `holder[key]` remembers the exit portal so nothing
+// re-teleports until it has properly left that ring.
+export function portalHop(body, holder, key){
+  const t = body.translation();
+  const lock = holder[key];
+  if(lock){
+    if(Math.hypot(t.x-lock.x, t.y-lock.y) > PORTAL_R*1.5) holder[key] = null;
+    else return;
+  }
+  for(const pr of G.portals){
+    for(const [from, to] of [[pr.a, pr.b], [pr.b, pr.a]]){
+      if(Math.hypot(t.x-from.x, t.y-from.y) < PORTAL_R){
+        body.setTranslation({x:to.x, y:to.y}, true);
+        holder[key] = to;
+        for(const p of [from, to]) for(let k=0;k<7;k++){
+          const a = Math.random()*Math.PI*2, sp = 1.5+Math.random()*2;
+          G.particles.push({x:p.x, y:p.y, vx:Math.cos(a)*sp, vy:Math.sin(a)*sp,
+                          life:1, color:'rgba(255,190,120,.9)'});
+        }
+        sfx.warp();
+        return;
+      }
+    }
+  }
+}
+
+// breakable dynamic polygons shatter when jolted hard (a per-step velocity
+// jump means a big collision impulse — the sling, a fall, a dropped slab)
+export function breakPoly(pb){
+  const t = pb.body.translation(), rot = pb.body.rotation();
+  const cr = Math.cos(rot), sr = Math.sin(rot);
+  const M = MATERIALS[pb.def.mat] || MATERIALS.stone;
+  for(const p of pb.local){
+    const wx = t.x + cr*p.x - sr*p.y, wy = t.y + sr*p.x + cr*p.y;
+    for(let k=0;k<2;k++){
+      G.particles.push({x:wx, y:wy,
+        vx:(wx-t.x)*2.5 + (Math.random()-0.5)*2,
+        vy:(wy-t.y)*2.5 - 1 - Math.random()*2,
+        life:1, color: k ? M.stroke : M.fill});
+    }
+  }
+  // tongue stuck to the wreckage? let go cleanly
+  if(G.state.peg && G.state.peg.follow && G.state.peg.follow.pb === pb) G.state.peg.follow = null;
+  G.world.removeRigidBody(pb.body);
+  sfx.crack();
+}
+
+publishBtn.onclick = async ()=>{
+  if(!pendingPublishRec) return;
+  publishBtn.disabled = true;
+  publishBtn.textContent = 'Publishing…';
+  try{
+    await apiPublishRecord(pendingPublishRec);
+    publishBtn.textContent = '✓ Published!';
+    pendingPublishRec = null;
+  }catch(e){
+    publishBtn.textContent = '⚠ ' + (e.message || 'Failed');
+    publishBtn.disabled = false;
+  }
+};

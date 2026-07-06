@@ -1,0 +1,349 @@
+// The fixed-60 Hz simulation step (tick), coin pickups, game-over, and the
+// requestAnimationFrame driver (frame). tick is the hub that pulls together
+// mechanics, generation, the auto-climber, and rendering each frame.
+import RAPIER from 'https://cdn.jsdelivr.net/npm/@dimforge/rapier2d-compat@0.14.0/+esm';
+import { G } from '../state.js';
+import { P } from '../config/params.js';
+import { DT, mx, my, SPIKE_H, CAM_LINE, BREAK_DV } from '../core.js';
+import { MATERIALS } from '../render/art.js';
+import { distToSeg, polyWorldVerts } from './geometry.js';
+import {
+  attach, burst, clampAim, followAnchor, patrolOffset, portalHop, breakPoly,
+  reachedExit, release, win, showPublishOnWin,
+} from './mechanics.js';
+import { genFlyUpTo, genPegsUpTo } from './generate.js';
+import { startAutoShot } from './autoclimb.js';
+import { draw } from '../render/draw.js';
+import { sfx } from '../audio/sfx.js';
+import { trackEvent } from '../net/tracking.js';
+import { updateHud } from '../main.js';   // temp — moves to ui/hud.js in Phase 4
+import { axolotlAtRest, peek } from '../input/pointer.js';
+
+// coins are picked up just by flying/rolling through them — no aiming, no
+// attaching. Red scores like an apple; wind restocks the tap-puff.
+export function collectCoins(t){
+  const CR = P.headRadius + 0.34;          // forgiving "flew through it" reach
+  for(const c of G.coins){
+    if(c.dead) continue;
+    if(Math.hypot(t.x-c.x, t.y-c.y) < CR){
+      c.dead = true; c.vy = -1; c.fade = 1;  // tumble away like a picked apple
+      if(c.type === 'wind'){ G.puffs += P.puffPer; burst(c.x, c.y, '#bfe9ff'); }
+      else { G.apples++; updateHud(); burst(c.x, c.y, '#ffcf6a'); }
+      sfx.coin();
+    }
+  }
+}
+
+// -------------------------------------------------------------------
+// Main loop — fixed 60 Hz physics, draw once per animation frame
+// -------------------------------------------------------------------
+export function tick(){
+  G.ticks++;
+  G.cooldown = Math.max(0, G.cooldown-1);
+  G.world.gravity = {x:0, y:P.gravity};   // live gravity tuning
+
+  // auto climb: a beat of rest on each apple, an eased pull-back, then release
+  if(G.auto && G.gameMode==='endless' && G.state.mode!=='done'){
+    if(G.state.mode==='resting'){
+      if(G.autoWait < 0) G.autoWait = 50;
+      else if(--G.autoWait === 0) startAutoShot();
+    } else if(G.autoPlan && G.state.mode==='aiming'){
+      G.autoPlan.t++;
+      const k = Math.min(G.autoPlan.t/G.autoPlan.dur, 1);
+      const e = 1 - Math.pow(1-k, 3);   // ease-out: fast pull, gentle settle at full draw
+      G.aim = {x: G.autoPlan.from.x + (G.autoPlan.a.x - G.autoPlan.from.x)*e,
+             y: G.autoPlan.from.y + (G.autoPlan.a.y - G.autoPlan.from.y)*e};
+      if(G.autoPlan.t >= G.autoPlan.dur + G.autoPlan.hold){ G.autoPlan = null; release(); }
+    } else if(G.state.mode!=='aiming'){
+      G.autoWait = -1;
+    }
+  }
+
+  // pegs on patrol duty: same path logic as kinematic polygons
+  for(const p of G.pegs){
+    if(p.patrol && p.base && !p.dead){
+      const off = patrolOffset(p.patrol, G.ticks*DT);
+      if(off){ p.x = p.base.x + off.x; p.y = p.base.y + off.y; }
+    }
+  }
+  // patrolling wood pegs drag their enemy-only collider along
+  for(const pb of G.pegBodies)
+    if(pb.peg.patrol) pb.body.setNextKinematicTranslation({x:pb.peg.x, y:pb.peg.y});
+  // coins patrol on the same path logic (they carry no physics body)
+  for(const c of G.coins){
+    if(c.patrol && c.base && !c.dead){
+      const off = patrolOffset(c.patrol, G.ticks*DT);
+      if(off){ c.x = c.base.x + off.x; c.y = c.base.y + off.y; }
+    }
+  }
+  // spikes (fly mode) slide sideways on the same path logic
+  for(const s of G.spikes){
+    if(s.patrol && s.base){
+      const off = patrolOffset(s.patrol, G.ticks*DT);
+      if(off){ s.x = s.base.x + off.x; s.y = s.base.y + off.y; }
+    }
+  }
+  followAnchor();   // anchors stuck onto moving bodies ride along
+
+  if(G.state.mode==='aiming'){
+    const c = clampAim();
+    G.head.setNextKinematicTranslation(c);
+    G.aimPrev = c;                     // next sweep starts from the resolved spot
+  }
+  if(G.state.mode==='resting'){
+    // soft tongue: tension only exists once it's stretched past its rest
+    // length, so a hard catch stretches it and gets sprung back
+    const t = G.head.translation(), peg = G.state.peg;
+    const dx = t.x-peg.x, dy = t.y-peg.y, d = Math.hypot(dx,dy);
+    if(d > P.hang + P.maxStretch){
+      // a moving anchor (or body shoving the player) stretched the tongue
+      // to its absolute limit — the pad slips off cleanly, no yank
+      G.head.setLinearDamping(P.airDrag);
+      G.state = {mode:'flying', from:null, fromPhase:2, age:60};
+      G.cooldown = 0; G.stallFrames = 0;
+      sfx.slip();
+    } else if(d > P.hang){
+      const nx = dx/d, ny = dy/d;
+      const v = G.head.linvel();
+      const vr = v.x*nx + v.y*ny;   // radial (stretch) speed
+      // spring + radial damping so the stretch-bounce dissipates quickly;
+      // clamped at zero because a tongue can only pull, never push
+      const fd = 0.45 * 2*Math.sqrt(P.ropeK * G.head.mass()) * vr;
+      const f = Math.max(P.ropeK * (d - P.hang) + fd, 0) * DT;
+      G.head.applyImpulse({x:-nx*f, y:-ny*f}, true);
+    }
+  }
+  // kinematic polygons patrol between their waypoints
+  for(const pb of G.polyBodies){
+    if(pb.def.body==='kinematic' && pb.def.patrol){
+      const off = patrolOffset(pb.def.patrol, G.ticks*DT);
+      if(off) pb.body.setNextKinematicTranslation({x:pb.base.x+off.x, y:pb.base.y+off.y});
+    }
+  }
+  G.world.step();
+
+  // teleport portals: the player mid-flight/roll, and every enemy ball —
+  // send balls through a portal and they just keep coming back
+  if(G.portals.length){
+    if(G.state.mode==='flying' || G.state.mode==='grounded') portalHop(G.head, G.headLock, 'p');
+    for(const cb of G.circleBodies) portalHop(cb.body, cb, 'portLock');
+  }
+
+  // breakable bodies: a sudden velocity jump = a hard impact → shatter
+  for(let i=G.polyBodies.length-1;i>=0;i--){
+    const pb = G.polyBodies[i];
+    if(pb.def.body!=='dynamic' || !pb.def.breakable) continue;
+    const v = pb.body.linvel();
+    if(Math.hypot(v.x-pb.prevV.x, v.y-pb.prevV.y) > BREAK_DV){
+      breakPoly(pb);
+      G.polyBodies.splice(i,1);
+      continue;
+    }
+    pb.prevV = {x:v.x, y:v.y};
+  }
+
+  // enemy balls are deadly on touch, same rule as thorns — they're rolling
+  // hazards, not physics toys, so the player never has to wrestle one
+  if(G.state.mode!=='done'){
+    const t = G.head.translation();
+    for(const cb of G.circleBodies){
+      const bt = cb.body.translation();
+      if(Math.hypot(t.x-bt.x, t.y-bt.y) < P.headRadius + (cb.def.r||0.45) + 0.06){
+        gameOver();
+        break;
+      }
+    }
+  }
+
+  // fly-mode spikes are deadly on touch (AABB vs the head circle, approximated)
+  if(G.state.mode!=='done' && G.spikes.length){
+    const t = G.head.translation(), r = P.headRadius;
+    for(const s of G.spikes){
+      if(Math.abs(t.x - s.x) < s.hw + r && Math.abs(t.y - s.y) < s.hh + r){ gameOver(); break; }
+    }
+  }
+
+  // deadly (thorn) polygons kill on touch, in any mode and any state —
+  // even while aiming: a kinematic one can chase you, and dragging
+  // yourself into thorns is on you.
+  if(G.state.mode!=='done'){
+    const t = G.head.translation();
+    outer:
+    for(const pb of G.polyBodies){
+      if(!(MATERIALS[pb.def.mat] || {}).deadly) continue;
+      const wv = polyWorldVerts(pb);
+      for(let i=0;i<wv.length;i++){
+        if(distToSeg(t.x, t.y, wv[i], wv[(i+1)%wv.length]) < P.headRadius + 0.12){
+          gameOver(); break outer;
+        }
+      }
+    }
+  }
+
+  // coin pickups: any time the axolotl is loose in the world (not mid-aim)
+  if(G.coins.length && G.state.mode!=='done' && G.state.mode!=='aiming')
+    collectCoins(G.head.translation());
+
+  if(G.state.mode==='flying'){
+    G.state.age++;
+    const t = G.head.translation();
+    G.trail.push({x:t.x, y:t.y, life:1});
+    if(reachedExit(t)){ win(); }
+    else {
+      const CR = P.headRadius + P.attachPad;
+      let landed = false;
+      for(const p of G.pegs){
+        if(p.dead) continue;
+        const d = Math.hypot(t.x-p.x, t.y-p.y);
+        if(p===G.state.from){
+          if(d < CR){ if(G.state.fromPhase===0) G.state.fromPhase = 1; }
+          else if(G.state.fromPhase===1) G.state.fromPhase = 2;
+          // eligible again only after passing through and leaving, or after
+          // a generous timeout (covers weird trajectories that never enter)
+          if(!(G.state.fromPhase===2 || G.state.age > 50) || G.cooldown>0) continue;
+        }
+        if(d < CR){ attach(p); landed = true; break; }
+      }
+      // once the axolotl has rolled to a stop it becomes grabbable in place
+      if(!landed){
+        const v = G.head.linvel();
+        if(Math.hypot(v.x,v.y) < 0.5){
+          if(++G.stallFrames > P.settle*60){
+            G.state = {mode:'grounded'};
+            sfx.ground();
+          }
+        } else G.stallFrames = 0;
+      }
+    }
+  } else if(G.state.mode==='grounded' || G.state.mode==='resting'){
+    // still dynamic: it can swing or roll into an apple or the vortex
+    const t = G.head.translation();
+    if(reachedExit(t)){ win(); }
+    else if(G.state.mode==='grounded'){
+      const CR = P.headRadius + P.attachPad;
+      for(const p of G.pegs){
+        if(p.dead) continue;
+        if(Math.hypot(t.x-p.x, t.y-p.y) < CR){ attach(p); break; }
+      }
+    }
+  }
+
+  // endless mode: camera ratchets upward, apples spawn ahead and fall away behind
+  if(G.gameMode==='endless'){
+    if(G.state.mode!=='done'){
+      const t = G.head.translation();
+      G.minY = Math.min(G.minY, t.y);
+      // camera always follows upward; downward only during a real fall —
+      // the axolotl must be loose AND moving down, so neither pulling down to
+      // aim nor the moment just after a launch drags the view down.
+      // CAM_LINE keeps the axolotl low in the frame so most of the screen
+      // shows the apples above — the ones the next jump is aimed at
+      if(G.camParked && !axolotlAtRest()) G.camParked = false;   // it moved → resume follow
+      const want = Math.min(t.y - my()*CAM_LINE, 0);
+      const falling = (G.state.mode==='flying' || G.state.mode==='grounded') && G.head.linvel().y > 1;
+      // parked (panned while at rest): hold the view, don't ratchet toward the player
+      if(!G.camParked && (want < G.camTarget || falling)) G.camTarget = want;
+      // fly mode's wider shaft scrolls horizontally to keep the player in frame,
+      // but NOT while aiming — the world must hold still under a pull-back sling
+      if(G.endlessKind==='fly' && !G.camParked && G.state.mode!=='aiming')
+        G.camTargetX = Math.min(Math.max(t.x - mx()/2, 0), Math.max(G.lvlW - mx(), 0));
+      // generate up to whichever is higher — the target or a parked scout view —
+      // so panning up to plan a shot actually shows what's up there
+      const genTo = Math.min(G.camTarget, G.camY) - 15;
+      if(G.endlessKind==='fly') genFlyUpTo(genTo); else genPegsUpTo(genTo);
+      // only the thorns on the ground kill you
+      if(G.state.mode!=='aiming' && t.y + P.headRadius > my() - SPIKE_H + 0.15){ gameOver(); }
+      const h = Math.max(0, Math.round(G.baseY - G.minY));
+      if(h !== G.lastShownH){ G.lastShownH = h; document.getElementById('height').textContent = h; }
+    }
+    // unused apples stay forever — you might catch one on the way down;
+    // only harvested ones get removed once they've faded out
+    G.pegs = G.pegs.filter(p => !p.dead || p.fade > 0 || p===G.state.peg || p===G.state.from);
+    // fly mode: drop spikes and uncollected coins once they're well below the
+    // view so the arrays don't grow without bound over a long climb
+    if(G.endlessKind==='fly'){
+      const cutoff = G.camY + my() + 8;
+      G.spikes = G.spikes.filter(s => s.y < cutoff);
+      G.coins  = G.coins.filter(c => c.y < cutoff || (c.dead && c.fade > 0));
+    }
+  }
+  // harvested apples tumble away in every mode (levels keep the peg object
+  // around for the score, it just stops drawing once faded out)
+  for(const p of G.pegs){
+    if(p.dead && p.fade > 0){ p.vy += P.gravity*DT; p.y += p.vy*DT; p.fade -= 0.008; }
+  }
+  // collected coins tumble away the same way, then drop out of the list
+  for(const c of G.coins){
+    if(c.dead && c.fade > 0){ c.vy += P.gravity*DT; c.y += c.vy*DT; c.fade -= 0.02; }
+  }
+  G.coins = G.coins.filter(c => !c.dead || c.fade > 0);
+  // big levels: the camera follows in both axes, clamped to the level bounds.
+  // Frozen while aiming so the world doesn't slide under the player's finger.
+  if(G.gameMode==='levels' && G.state.mode!=='done' && G.state.mode!=='aiming'){
+    if(G.camParked && !axolotlAtRest()) G.camParked = false;   // it moved → resume follow
+    if(!G.camParked){
+      const t = G.head.translation();
+      G.camTargetX = Math.min(Math.max(t.x - mx()/2, 0), Math.max(G.lvlW - mx(), 0));
+      G.camTarget  = Math.min(Math.max(t.y - my()*0.5, 0), Math.max(G.lvlH - my(), 0));
+    }
+  }
+  // while peeking, the drag owns the camera; on release this lerp gently carries
+  // the view back to the player — unless it's parked (panned while at rest), in
+  // which case it holds until the axolotl moves
+  if(!peek && !G.camParked){
+    G.camX += (G.camTargetX - G.camX)*0.08;
+    G.camY += (G.camTarget - G.camY)*0.08;
+  }
+
+  // decay effects
+  for(const q of G.trail) q.life -= 0.045;
+  G.trail = G.trail.filter(q=>q.life>0);
+  for(const p of G.particles){
+    p.x += p.vx*DT; p.y += p.vy*DT; p.vy += 4*DT; p.life -= 0.022;
+  }
+  G.particles = G.particles.filter(p=>p.life>0);
+  for(const w of G.winds){ w.x += w.vx*DT; w.y += w.vy*DT; w.life -= 0.028; }
+  G.winds = G.winds.filter(w=>w.life>0);
+}
+
+export let last = performance.now(), acc = 0;
+
+export function frame(now){
+  if(G.designing){                             // designer overlay pauses the game
+    last = now; acc = 0;
+    requestAnimationFrame(frame);
+    return;
+  }
+  acc = Math.min(acc + (now - last), 250);   // cap catch-up after tab switch
+  last = now;
+  while(acc >= 1000/60){ tick(); acc -= 1000/60; }
+  draw(now);
+  requestAnimationFrame(frame);
+}
+
+export function gameOver(){
+  trackEvent('death');
+  showPublishOnWin(null);         // no publishing from the death screen
+  if(G.gameMode==='endless'){
+    const h = Math.max(0, Math.round(G.baseY - G.minY));
+    G.bestH = Math.max(G.bestH, h);
+    localStorage.setItem('slingBestH', G.bestH);
+    document.getElementById('msgtext').textContent =
+      `💥 Thorned! ${h} m · 🍎 ${G.apples} · Best: ${G.bestH} m`;
+    document.getElementById('again').textContent = 'Climb again';
+  } else {
+    G.pendingAdvance = false;
+    document.getElementById('msgtext').textContent = '💥 Thorned!';
+    document.getElementById('again').textContent = 'Try again';
+  }
+  document.getElementById('msg').style.display = 'flex';
+  updateHud();
+  // stay ragdoll behind the end screen: a little death-hop, then physics
+  // keeps it tumbling and flopping until the reset
+  G.head.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
+  G.head.setLinearDamping(P.airDrag);
+  G.head.applyImpulse({x:(Math.random()-0.5)*3*G.head.mass(), y:-2.8*G.head.mass()}, true);
+  G.head.applyTorqueImpulse((Math.random()-0.5)*0.4*G.head.mass(), true);
+  sfx.ground();
+  G.state = {mode:'done', result:'ko'};
+}

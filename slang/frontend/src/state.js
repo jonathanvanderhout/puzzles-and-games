@@ -16,7 +16,7 @@ export const G = {
   endlessKind: 'fling',       // 'fling' | 'fly'
   exit: null,                 // level exit vortex {x,y}
   blocks: [],                 // static obstacle blocks (levels)
-  customLevels: [],           // localStorage-backed user levels (hydrated in main)
+  customLevels: loadCustom(), // localStorage-backed user levels
   testing: false,             // editor "Test" runs an unsaved level
   testLevel: null,
   communityLevel: null,       // someone else's published level, played in place
@@ -59,4 +59,21 @@ export const G = {
   auto: false, autoWait: -1, autoPlan: null,   // auto-climb AI
   trail: [], particles: [], winds: [],
   ticks: 0,
+
+  // --- app mode ---
+  designing: false,           // the fullscreen level designer is open
 };
+
+// user-made levels persist in localStorage and join the selector after LEVELS.
+// Each record carries API bookkeeping (apiId, published, beaten) alongside its
+// pure level_data — see the designer store wiring in main.js.
+function loadCustom(){
+  try{ return JSON.parse(localStorage.getItem('slingCustomLevels')) || []; }catch(e){ return []; }
+}
+export function persistCustom(){
+  try{ localStorage.setItem('slingCustomLevels', JSON.stringify(G.customLevels)); }catch(e){}
+}
+
+// the flat level list `level` indexes into: shipped campaign first, then the
+// player's own customs. The level browser and win/advance logic address it.
+export const ALL = () => G.LEVELS.concat(G.customLevels);
