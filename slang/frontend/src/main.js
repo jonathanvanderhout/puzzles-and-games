@@ -22,6 +22,7 @@ import { genPegsUpTo, genFlyUpTo, reset, manualReset } from './game/generate.js'
 import { startAutoShot, setAuto, autoBtn } from './game/autoclimb.js';
 import { frame } from './game/loop.js';
 import { buildLevelSelect, registerBrowserRefresh } from './ui/levelBrowser.js';
+import { registerWinButtons } from './ui/winScreen.js';
 import './input/pointer.js';   // side-effect: pointer/keyboard/reset/again wiring
 await RAPIER.init();
 
@@ -302,6 +303,7 @@ const cmMsg   = document.getElementById('cmMsg');
 const cmSorts = document.getElementById('cmSorts');
 let cmSource = 'campaign';               // 'campaign' | 'community' | 'mine'
 let cmSort = 'new', cmReqToken = 0, cmLastFocus = null;
+let cmLevels = [];                        // the community list currently rendered (for "Next level")
 
 function escapeHtml(s){
   return String(s==null ? '' : s).replace(/[&<>"']/g,
@@ -372,8 +374,9 @@ function cmRenderMine(){
 function cmRenderCommunity(levels){
   cmMsg.style.display = 'none';
   cmList.innerHTML = '';
+  cmLevels = levels;                        // remember the list so "Next level" can walk it
   if(!levels.length){ cmShowMsg('No published levels yet — be the first to publish one!'); return; }
-  for(const lv of levels){
+  levels.forEach((lv, i)=>{
     const card = document.createElement('button');
     card.className = 'cmCard';
     card.setAttribute('aria-label',
@@ -389,9 +392,9 @@ function cmRenderCommunity(levels){
         <div><span class="n">${cmPct(lv.win_rate)}</span><span class="lbl">win rate</span></div>
         <div><span class="n">${lv.failures||0}</span><span class="lbl">failures</span></div>
       </div>`;
-    card.onclick = ()=> cmPlayCommunity(lv.level_id, lv.title);
+    card.onclick = ()=> cmPlayCommunity(i);
     cmList.appendChild(card);
-  }
+  });
 }
 async function cmLoadCommunity(sort){
   cmSort = sort;
@@ -412,19 +415,36 @@ async function cmLoadCommunity(sort){
     cmShowMsg('Could not reach the server — try again later.');
   }
 }
-async function cmPlayCommunity(levelId, title){
+async function cmPlayCommunity(idx){
+  const lv = cmLevels[idx];
+  if(!lv) return;
   cmShowMsg('Loading level…');
   const token = ++cmReqToken;
   try{
-    const full = await SlangAPI.getLevel(levelId);
+    const full = await SlangAPI.getLevel(lv.level_id);
     if(token!==cmReqToken) return;
     cmClose();
+    // snapshot the list you launched from so the win screen can walk it
+    G.communityList = cmLevels.map(l=>({level_id:l.level_id, title:l.title}));
+    G.communityIdx = idx;
     playCommunityLevel({ apiId: full.level_id, data: full.level_data,
-      title: full.title || title, creator: full.creator_name });
+      title: full.title || lv.title, creator: full.creator_name });
   }catch(e){
     if(token!==cmReqToken) return;
     cmShowMsg('Could not load that level — try again.');
   }
+}
+// win-screen "Next level" for community play: advance through the snapshotted list
+async function playNextCommunity(){
+  const nx = G.communityIdx + 1;
+  const entry = G.communityList[nx];
+  if(!entry) return;
+  try{
+    const full = await SlangAPI.getLevel(entry.level_id);
+    G.communityIdx = nx;
+    playCommunityLevel({ apiId: full.level_id, data: full.level_data,
+      title: full.title || entry.title, creator: full.creator_name });
+  }catch(e){ /* couldn't load the next one — leave the win screen up */ }
 }
 
 // render whichever source is active; only Community shows the sort tabs
@@ -456,6 +476,16 @@ function cmClose(){
   if(cmLastFocus && cmLastFocus.focus) cmLastFocus.focus();  // restore focus
 }
 document.getElementById('browseBtn').onclick = cmOpen;
+
+// Win-screen actions. "Next level" depends on which list you're playing: a
+// community level walks the browsed community list; campaign / your-own levels
+// advance by index through ALL(). win() only shows the button when a next exists.
+registerWinButtons({
+  tryAgain: () => reset(),                    // replay the level you just beat
+  next: () => { G.communityLevel ? playNextCommunity() : playIndex(G.level + 1); },
+  browse: cmOpen,
+});
+
 for(const b of document.querySelectorAll('#cmTabs button'))
   b.onclick = ()=> cmSelectSource(b.dataset.src);
 for(const b of cmSorts.querySelectorAll('button')){

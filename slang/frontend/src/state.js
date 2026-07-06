@@ -11,7 +11,6 @@ export const G = {
   // --- level & mode ---
   LEVELS: [],                 // shipped campaign, fetched from the API
   level: 0,                   // index into ALL() when playing levels
-  pendingAdvance: false,      // win screen "Next level" is available
   gameMode: 'endless',        // 'endless' | 'levels'
   endlessKind: 'fling',       // 'fling' | 'fly'
   exit: null,                 // level exit vortex {x,y}
@@ -20,6 +19,8 @@ export const G = {
   testing: false,             // editor "Test" runs an unsaved level
   testLevel: null,
   communityLevel: null,       // someone else's published level, played in place
+  communityList: [],          // the browsed community list you're playing through
+  communityIdx: -1,           // index of communityLevel within communityList
   lvlW: 9.6,                  // current world bounds in metres
   lvlH: 16,
   TRUNKS: [4.8],              // tree trunk x positions
@@ -47,6 +48,9 @@ export const G = {
   bestH: parseInt(localStorage.getItem('slingBestH')) || 0,
   apples: 0,
   puffs: 0,                   // wind-puff charges
+  shots: 0,                   // launches used this attempt (win-screen stat)
+  windsSent: 0,               // wind puffs fired this attempt (win-screen stat)
+  startT: 0,                  // performance.now() when the attempt began
 
   // --- physics handles ---
   world: null, head: null, headCollider: null,

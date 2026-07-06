@@ -172,6 +172,7 @@ export function genFlyUpTo(yLimit){
 
 export function reset(){
   G.spikes = [];
+  G.shots = 0; G.windsSent = 0; G.startT = performance.now();   // per-attempt stats for the win screen
   if(G.gameMode==='endless'){
     const fly = G.endlessKind==='fly';
     // fly mode widens the shaft (and scrolls horizontally to follow the player)
@@ -205,7 +206,7 @@ export function reset(){
       makeWorld(); G.pegs[0].lit = true; attach(G.pegs[0], true);
       G.cooldown = 0; G.stallFrames = 0; G.aim = null; G.aimPrev = null; G.headLock.p = null;
       G.autoPlan = null; G.autoWait = -1; G.trail = []; G.particles = []; G.winds = []; G.puffs = 0;
-      G.pendingAdvance = false; updateHud();
+      updateHud();
       document.getElementById('msg').style.display = 'none';
       return;
     }
@@ -235,7 +236,6 @@ export function reset(){
   G.trail = []; G.particles = []; G.winds = [];
   G.puffs = 0;
   G.camParked = false;                 // a fresh attempt re-centres on the axolotl
-  G.pendingAdvance = false;
   updateHud();
   document.getElementById('msg').style.display = 'none';
 }

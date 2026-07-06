@@ -9,7 +9,7 @@ import { G } from '../state.js';
 import { P } from '../config/params.js';
 import { cv, W, H, S, mx, my } from '../core.js';
 import { puff, surfaceAnchor, nearSurface, cancelAim, release } from '../game/mechanics.js';
-import { reset, manualReset } from '../game/generate.js';
+import { manualReset } from '../game/generate.js';
 
 function pointer(e){
   const r = cv.getBoundingClientRect();
@@ -167,11 +167,3 @@ window.addEventListener('keydown', e=>{
   }
 });
 document.getElementById('reset').onclick = manualReset;
-document.getElementById('again').onclick = ()=>{
-  // community levels just replay themselves (reset reads communityLevel, not `level`)
-  if(G.gameMode==='levels' && !G.testing && !G.communityLevel){
-    if(G.pendingAdvance) G.level++;
-    else if(G.state.result==='win') G.level = 0;   // beat the last level → start over
-  }
-  reset();
-};

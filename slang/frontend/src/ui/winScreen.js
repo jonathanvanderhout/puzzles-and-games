@@ -1,0 +1,72 @@
+// The end-of-run overlay (#msg) — one fullscreen panel over the canvas, used for
+// both winning and dying. Winning shows a stats card plus a helpful set of
+// actions (Try again / Next level / Levels); dying shows a short message.
+//
+// This module owns only the overlay chrome and knows nothing about game state:
+// callers pass in a plain info object, and the button actions are supplied via
+// registerWinButtons() so the entry module wires them (Next level, in
+// particular, needs to know which level list you're playing through).
+
+const msg       = document.getElementById('msg');
+const msgtext   = document.getElementById('msgtext');
+const winSub    = document.getElementById('winSub');
+const winStats  = document.getElementById('winStats');
+const againBtn  = document.getElementById('again');
+const nextBtn   = document.getElementById('nextBtn');
+const browseBtn = document.getElementById('winBrowse');
+
+let actions = { tryAgain(){}, next(){}, browse(){} };
+export function registerWinButtons(a){ Object.assign(actions, a); }
+
+againBtn.onclick  = ()=> actions.tryAgain();
+nextBtn.onclick   = ()=> actions.next();
+browseBtn.onclick = ()=> actions.browse();
+
+// pretty-print a completion time: "12.4s" under a minute, "1:23" beyond
+function fmtTime(ms){
+  const s = ms/1000;
+  if(s < 60) return s.toFixed(1) + 's';
+  const m = Math.floor(s/60), r = Math.round(s%60);
+  return `${m}:${String(r).padStart(2,'0')}`;
+}
+
+// one stat tile: big value over a small label
+function tile(value, label){
+  return `<div class="winTile"><span class="v">${value}</span><span class="k">${label}</span></div>`;
+}
+
+// stats: {apples:{lit,total}, redCoins:{got,total}|null, shots, winds, timeMs}
+function renderStats(stats){
+  const tiles = [ tile(`${stats.apples.lit}/${stats.apples.total}`, '🍎 apples') ];
+  if(stats.redCoins) tiles.push(tile(`${stats.redCoins.got}/${stats.redCoins.total}`, '🔴 red coins'));
+  tiles.push(tile(stats.shots, '🎯 shots'));
+  if(stats.winds) tiles.push(tile(stats.winds, '💨 winds'));
+  tiles.push(tile(fmtTime(stats.timeMs), '⏱ time'));
+  return tiles.join('');
+}
+
+// info: {title, subtitle, stats, hasNext, canBrowse}
+export function showWin(info){
+  msgtext.textContent = info.title;
+  winSub.textContent = info.subtitle || '';
+  winSub.style.display = info.subtitle ? '' : 'none';
+  winStats.innerHTML = renderStats(info.stats);
+  winStats.style.display = '';
+  nextBtn.style.display   = info.hasNext   ? '' : 'none';
+  browseBtn.style.display = info.canBrowse ? '' : 'none';
+  againBtn.textContent = 'Try again';
+  msg.classList.add('win');
+  msg.style.display = 'flex';
+}
+
+// info: {text, againLabel}
+export function showDeath(info){
+  winSub.style.display = 'none';
+  winStats.style.display = 'none';
+  nextBtn.style.display = 'none';
+  browseBtn.style.display = 'none';
+  msgtext.textContent = info.text;
+  againBtn.textContent = info.againLabel;
+  msg.classList.remove('win');
+  msg.style.display = 'flex';
+}

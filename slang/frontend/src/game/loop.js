@@ -17,6 +17,7 @@ import { draw } from '../render/draw.js';
 import { sfx } from '../audio/sfx.js';
 import { trackEvent } from '../net/tracking.js';
 import { updateHud } from '../ui/hud.js';
+import { showDeath } from '../ui/winScreen.js';
 import { axolotlAtRest, peek } from '../input/pointer.js';
 
 // coins are picked up just by flying/rolling through them — no aiming, no
@@ -328,15 +329,11 @@ export function gameOver(){
     const h = Math.max(0, Math.round(G.baseY - G.minY));
     G.bestH = Math.max(G.bestH, h);
     localStorage.setItem('slingBestH', G.bestH);
-    document.getElementById('msgtext').textContent =
-      `💥 Thorned! ${h} m · 🍎 ${G.apples} · Best: ${G.bestH} m`;
-    document.getElementById('again').textContent = 'Climb again';
+    showDeath({text: `💥 Thorned! ${h} m · 🍎 ${G.apples} · Best: ${G.bestH} m`,
+               againLabel: 'Climb again'});
   } else {
-    G.pendingAdvance = false;
-    document.getElementById('msgtext').textContent = '💥 Thorned!';
-    document.getElementById('again').textContent = 'Try again';
+    showDeath({text: '💥 Thorned!', againLabel: 'Try again'});
   }
-  document.getElementById('msg').style.display = 'flex';
   updateHud();
   // stay ragdoll behind the end screen: a little death-hop, then physics
   // keeps it tumbling and flopping until the reset

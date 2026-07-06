@@ -2,7 +2,7 @@
 // sling (aim/launch/attach), surface anchoring, wind puffs, particle bursts,
 // patrol motion, teleport portals, breakable polygons, and the win screen.
 import RAPIER from 'https://cdn.jsdelivr.net/npm/@dimforge/rapier2d-compat@0.14.0/+esm';
-import { G, persistCustom, ALL } from '../state.js';
+import { G, persistCustom } from '../state.js';
 import { P } from '../config/params.js';
 import { PORTAL_R } from '../core.js';
 import { sfx } from '../audio/sfx.js';
@@ -10,6 +10,7 @@ import { MATERIALS } from '../render/art.js';
 import { pointInPoly, polyWorldVerts } from './geometry.js';
 import { trackEvent, ownedRecordForWin, apiPublishRecord } from '../net/tracking.js';
 import { updateHud } from '../ui/hud.js';
+import { showWin } from '../ui/winScreen.js';
 
 export function cancelAim(){
   // let go of the pull without launching — settle back onto the anchor
@@ -88,6 +89,7 @@ export function release(){
     return;
   }
   G.head.setLinvel({x:(dx/d)*tension*P.launch, y:(dy/d)*tension*P.launch}, true);
+  G.shots++;                                    // a real launch — counted for the win stats
   G.head.setLinearDamping(P.airDrag);
   G.head.setAngularDamping(P.rollResist);
   if(G.pegs.includes(peg) && peg.type !== 'wood'){
@@ -153,7 +155,7 @@ export function clampAim(){
 
 export function puff(t, p, dist, mul=1){
   if(G.puffs <= 0){ sfx.dud(); return; }          // out of wind — collect a wind apple
-  G.puffs--;
+  G.puffs--; G.windsSent++;
   const nx = (p.x-t.x)/dist, ny = (p.y-t.y)/dist;
   // impulse scaled by mass so the slider reads as delta-v in m/s; `mul` lets a
   // caller soften the kick (sideways key-puffs are weaker than up/down)
@@ -210,32 +212,59 @@ export function attach(peg, quiet=false){
 export function reachedExit(t){ return G.exit && Math.hypot(t.x-G.exit.x, t.y-G.exit.y) < P.exitRadius; }
 
 export function win(){
-  const lit = G.pegs.filter(p=>p.lit).length;
-  const perfect = G.pegs.every(p=>p.lit) ? 'Perfect! ' : '';
+  // apples are the collectible pegs only — wood pegs are climbable tree
+  // structure, not part of the score
+  const applePegs = G.pegs.filter(p=>p.type!=='wood');
+  const lit = applePegs.filter(p=>p.lit).length;
+  const perfect = applePegs.every(p=>p.lit) ? 'Perfect! ' : '';
   trackEvent('complete');
   // beating your own level unlocks publishing it
   const owned = ownedRecordForWin();
   if(owned){ owned.beaten = true; persistCustom(); }
+
+  // red coins are collected as they're flown through; the leftover live ones
+  // tell us how many were missed
+  const redGot = G.redCoinTotal - G.coins.filter(c=>c.type==='red' && !c.dead).length;
+  const stats = {
+    apples: {lit, total: applePegs.length},
+    redCoins: G.redCoinTotal ? {got: redGot, total: G.redCoinTotal} : null,
+    shots: G.shots,
+    winds: G.windsSent,
+    timeMs: performance.now() - G.startT,
+  };
+
+  // Title/subtitle and "Next level" both depend on which list you're playing.
+  // ALL() is the campaign (G.LEVELS) followed by your own customs, so G.level's
+  // position tells the two apart; community levels walk the browsed list; an
+  // editor test has no next. The level name goes in the subtitle.
+  let title, subtitle = '', hasNext, canBrowse;
   if(G.testing){
-    G.pendingAdvance = false;
-    document.getElementById('msgtext').textContent =
-      `${perfect}✅ Test passed! (🍎 ${lit}/${G.pegs.length})`;
-    document.getElementById('again').textContent = 'Test again';
+    title = `${perfect}Test passed ✅`;
+    hasNext = false; canBrowse = false;
   } else if(G.communityLevel){
-    G.pendingAdvance = false;
-    document.getElementById('msgtext').textContent =
-      `${perfect}Beat ${G.communityLevel.title || 'this level'}! ✨ (🍎 ${lit}/${G.pegs.length})`;
-    document.getElementById('again').textContent = 'Play again';
+    title = `${perfect}Level complete ✨`;
+    subtitle = (G.communityLevel.title || 'Community level')
+      + (G.communityLevel.creator ? ` · by ${G.communityLevel.creator}` : '');
+    hasNext = G.communityIdx >= 0 && G.communityIdx + 1 < G.communityList.length;
+    canBrowse = true;
+  } else if(G.level < G.LEVELS.length){
+    const more = G.level + 1 < G.LEVELS.length;   // stay within the campaign
+    title = more ? `${perfect}Level ${G.level+1} complete ✨`
+                 : `${perfect}Campaign complete! 🏆`;
+    subtitle = (G.LEVELS[G.level] && G.LEVELS[G.level].name) || '';
+    hasNext = more; canBrowse = true;
   } else {
-    G.pendingAdvance = G.level+1 < ALL().length;
-    document.getElementById('msgtext').textContent = G.pendingAdvance
-      ? `${perfect}Level ${G.level+1} complete! ✨ (🍎 ${lit}/${G.pegs.length})`
-      : `${perfect}You beat all ${ALL().length} levels! 🏆`;
-    document.getElementById('again').textContent = G.pendingAdvance ? 'Next level' : 'Play again';
+    const ci = G.level - G.LEVELS.length;         // index within your own levels
+    const more = ci + 1 < G.customLevels.length;
+    title = more ? `${perfect}Level complete ✨`
+                 : `${perfect}You’ve beaten all your levels! 🏆`;
+    subtitle = (G.customLevels[ci] && G.customLevels[ci].name) || 'Your level';
+    hasNext = more; canBrowse = true;
   }
+
+  showWin({title, subtitle, stats, hasNext, canBrowse});
   // offer to publish when the player just beat their own unpublished level
   showPublishOnWin(owned && !owned.published ? owned : null);
-  document.getElementById('msg').style.display = 'flex';
   G.head.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
   burst(G.exit.x, G.exit.y, '#78b4ff', 30);
   sfx.win();

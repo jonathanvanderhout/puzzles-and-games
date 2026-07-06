@@ -8,12 +8,14 @@ export function updateHud(){
     document.getElementById('apples').textContent = G.apples;
     document.getElementById('best').textContent = G.bestH;
   } else {
+    // apples are the collectible pegs only (wood pegs are climbable structure).
     // red coins are apples too: count collected ones (total minus those still
     // out there) and fold them into both sides of the 🍎 X/Y tally
+    const applePegs = G.pegs.filter(p=>p.type!=='wood');
     const redLeft = G.coins.filter(c=>c.type==='red' && !c.dead).length;
     document.getElementById('score').textContent =
-      G.pegs.filter(p=>p.lit).length + (G.redCoinTotal - redLeft);
-    document.getElementById('total').textContent = G.pegs.length + G.redCoinTotal;
+      applePegs.filter(p=>p.lit).length + (G.redCoinTotal - redLeft);
+    document.getElementById('total').textContent = applePegs.length + G.redCoinTotal;
     document.getElementById('lvl').textContent =
       G.communityLevel ? '🌐' : (G.testing ? 'TEST' : `${G.level+1}/${ALL().length}`);
   }
