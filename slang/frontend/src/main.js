@@ -10,6 +10,7 @@ import { Designer } from './designer.js';
 import { polyCentroid, pointInPoly, triangulate, polyWorldVerts, distToSeg } from './game/geometry.js';
 import { PARAMS, P, DEFAULTS } from './config/params.js';
 import { sfx, toggleMute } from './audio/sfx.js';
+import { G } from './state.js';
 await RAPIER.init();
 
 const cv = document.getElementById('c'), ctx = cv.getContext('2d');
@@ -23,80 +24,30 @@ const DT = 1/60;
 // PARAMS/P/DEFAULTS live in config/params.js; P is the live tuning table the
 // game reads at use-site, mutated in place by the sliders below.
 // MATERIALS comes from art.js — shared with the level designer.
-
-// -------------------------------------------------------------------
-// Levels (positions in meters, world is 9.6 × 16, y points down).
-// pegs[0] is the start anchor. blocks are static obstacles
-// {x,y,hw,hh, mat?} where mat is a MATERIALS key.
 //
-// The shipped campaign is NOT hardcoded here — it lives as one JSON file
-// per level in the API's game_levels/ dir and is fetched on load by
-// loadGameLevels() below. Each level carries a `slug` (its filename) used
-// as its interaction-tracking id.
-// -------------------------------------------------------------------
-let LEVELS = [];
-let level = 0, pendingAdvance = false;
-let gameMode = 'endless';                      // 'endless' (default) | 'levels'
-// which endless variant is running: 'fling' (sling apple→apple) or 'fly' (climb
-// the walls through spikes, grabbing coins). All the gameMode==='endless' logic
-// (camera ratchet, height, ground thorns) is shared; only generation differs.
-let endlessKind = 'fling';                     // 'fling' | 'fly'
-let exit = null, blocks = [];
+// All the mutable game state (levels, world contents, climb/camera, run stats,
+// physics handles, launch state machine) lives in state.js as the `G` object.
+// See there for the field-by-field notes on what each holds. Comments below stay
+// with the code that reads/writes each field.
+
+// The shipped campaign is NOT hardcoded — it lives as one JSON file per level in
+// the API's game_levels/ dir, fetched on load by loadGameLevels() into G.LEVELS.
+// Each level carries a `slug` (its filename) used as its interaction-tracking id.
 
 // user-made levels persist in localStorage and join the selector after LEVELS.
 // Each record also carries API bookkeeping: apiId (server level_id), published,
 // and beaten (has the creator won it since the last save — gates publishing).
-let customLevels = [];
-try{ customLevels = JSON.parse(localStorage.getItem('slingCustomLevels')) || []; }catch(e){}
+try{ G.customLevels = JSON.parse(localStorage.getItem('slingCustomLevels')) || []; }catch(e){}
 function persistCustom(){
-  try{ localStorage.setItem('slingCustomLevels', JSON.stringify(customLevels)); }catch(e){}
+  try{ localStorage.setItem('slingCustomLevels', JSON.stringify(G.customLevels)); }catch(e){}
 }
-const ALL = () => LEVELS.concat(customLevels);
-let testing = false, testLevel = null;         // editor "Test" runs an unsaved level
-// a community level pulled from the API and played in place. Holds the server
-// level_id (so interactions land on the published level) plus its data + byline.
-// Non-null means "we're playing someone else's published level", overriding the
-// campaign slot for reset/tracking/HUD/win.
-let communityLevel = null;
+const ALL = () => G.LEVELS.concat(G.customLevels);
+
 function trunksFor(w){                          // one tree per ~screen of width
   const n = Math.max(1, Math.round(w/9.6)), sp = w/n;
   return Array.from({length:n}, (_,i)=>sp*(i+0.5));
 }
-let lvlW = 9.6, lvlH = 16;                     // current world bounds (= screen unless a big level)
-let TRUNKS = [4.8];                            // tree trunk x positions
-let biome = 'orchard';                         // visual style only — see tree.js
 
-// ---- designer-made polygon obstacles ----
-// {verts:[{x,y}...], mat, body:'static'|'dynamic'|'kinematic', breakable,
-//  patrol:{pts:[{dx,dy}...], speed, loop}} (legacy patrols carry a single dx/dy)
-let polys = [], polyBodies = [];
-// ---- designer-made enemy balls: dynamic circles that roll around ----
-// {x, y, r} — colliding with one does nothing yet; effect TBD
-let circles = [], circleBodies = [];
-// ---- teleport portals: [{a:{x,y}, b:{x,y}}], momentum carries through ----
-let portals = [];
-// ---- coins: [{x, y, type:'red'|'wind', patrol}] — grabbed by flying THROUGH
-// them, not attachment points. red scores like an apple, wind grants puffs.
-// They can patrol like pegs, so a moving coin makes a timing challenge.
-let coins = [];
-let redCoinTotal = 0;      // red coins count toward the level's 🍎 X/Y tally
-// ---- fly-mode spikes: [{x, y, hw, hh, base, patrol}] — deadly-on-touch blocks
-// (not solid colliders, so they can be spawned as the climb generates). Some
-// patrol sideways to open and close the gap the player has to thread.
-let spikes = [];
-const headLock = {p:null};              // portal end the player just exited from
-
-// -------------------------------------------------------------------
-// Continuous climb state (world is 9.6 × 16 m, y points down)
-// -------------------------------------------------------------------
-let pegs = [], branches = [];
-let camY = 0, camTarget = 0;                   // viewport top edge, meters
-let camX = 0, camTargetX = 0;                  // viewport left edge (big levels scroll sideways)
-// when the player pans the view while at rest, the camera stays parked where
-// they left it (to line up an off-screen shot) until the axolotl moves again
-let camParked = false;
-let minY = 16, genY = 0, lastShownH = -1;
-let baseY = 16;                                // height-0 reference (start hang point)
 // start hang point sits exactly on the camera eye-line (my * CAM_LINE) so the
 // opening frame keeps the ground in view, and stays high enough that a full
 // pull-back (hang + maxStretch ≈ 3.3 m) clears the thorns
@@ -122,11 +73,6 @@ const FLY = {
   COIN_SPACING: 0.85,   // vertical spacing of that trail
   RED_CHANCE:   0.4,    // chance the trail's middle coin is a red (scoring) one
 };
-let bestH = parseInt(localStorage.getItem('slingBestH')) || 0;
-let apples = 0;
-let puffs = 0;                                 // wind-puff charges (from wind apples)
-
-let world, head, headCollider, wallColliders = [], pegBodies = [];
 
 // collision groups: wood pegs are solid ONLY to enemy balls — the player
 // still flies through pegs and attaches by proximity. A collider pair
@@ -136,18 +82,14 @@ const GROUPS = {
   enemy: (0x0004<<16) | 0xFFFF,   // enemy balls: hit everything incl. pegs
   peg:   (0x0002<<16) | 0x0004,   // wood pegs: hit enemy balls only
 };
-let state, aim = null, aimPrev = null, cooldown = 0, stallFrames = 0;
-let auto = false, autoWait = -1, autoPlan = null;   // auto-climb AI
-let trail = [], particles = [], winds = [];
-let ticks = 0;
 
 function makeWorld(){
-  world = new RAPIER.World({x:0, y:P.gravity});
-  world.timestep = DT;
-  wallColliders = [];
+  G.world = new RAPIER.World({x:0, y:P.gravity});
+  G.world.timestep = DT;
+  G.wallColliders = [];
   const wall = (x,y,hw,hh,mat)=>{
     const M = mat && MATERIALS[mat];
-    const b = world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(x,y));
+    const b = G.world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(x,y));
     const desc = RAPIER.ColliderDesc.cuboid(hw,hh)
       .setCollisionGroups(GROUPS.world)
       .setRestitution(M ? M.restitution : P.restitution)
@@ -155,26 +97,26 @@ function makeWorld(){
       .setFrictionCombineRule(M && M.fRule==='min'
         ? RAPIER.CoefficientCombineRule.Min : RAPIER.CoefficientCombineRule.Max);
     if(M && M.rRule==='max') desc.setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Max);
-    const c = world.createCollider(desc, b);
-    wallColliders.push({col:c, mat: M ? mat : null});   // material blocks follow their own sliders
+    const c = G.world.createCollider(desc, b);
+    G.wallColliders.push({col:c, mat: M ? mat : null});   // material blocks follow their own sliders
   };
   const t = 0.5;
-  if(gameMode==='endless'){
+  if(G.gameMode==='endless'){
     // width is lvlW (fly mode widens it); the sky is open, walls run 1000 m up
-    wall(lvlW/2, my()+t, lvlW/2, t);      // floor only
+    wall(G.lvlW/2, my()+t, G.lvlW/2, t);      // floor only
     wall(-t, my()-500, t, 501);           // left wall
-    wall(lvlW+t, my()-500, t, 501);       // right wall
+    wall(G.lvlW+t, my()-500, t, 501);       // right wall
   } else {
-    wall(lvlW/2, -t, lvlW/2, t);          // top
-    wall(lvlW/2, lvlH+t, lvlW/2, t);      // bottom
-    wall(-t, lvlH/2, t, lvlH/2);          // left
-    wall(lvlW+t, lvlH/2, t, lvlH/2);      // right
-    for(const b of blocks) wall(b.x, b.y, b.hw, b.hh, b.mat);
+    wall(G.lvlW/2, -t, G.lvlW/2, t);          // top
+    wall(G.lvlW/2, G.lvlH+t, G.lvlW/2, t);      // bottom
+    wall(-t, G.lvlH/2, t, G.lvlH/2);          // left
+    wall(G.lvlW+t, G.lvlH/2, t, G.lvlH/2);      // right
+    for(const b of G.blocks) wall(b.x, b.y, b.hw, b.hh, b.mat);
   }
 
   // designer polygons: any shape, any material, static/dynamic/kinematic
-  polyBodies = [];
-  for(const pl of polys){
+  G.polyBodies = [];
+  for(const pl of G.polys){
     if(!pl.verts || pl.verts.length < 3) continue;
     const M = MATERIALS[pl.mat] || MATERIALS.stone;
     const c = polyCentroid(pl.verts);
@@ -183,7 +125,7 @@ function makeWorld(){
              : pl.body==='kinematic' ? RAPIER.RigidBodyDesc.kinematicPositionBased()
              : RAPIER.RigidBodyDesc.fixed();
     bd.setTranslation(c.x, c.y);
-    const body = world.createRigidBody(bd);
+    const body = G.world.createRigidBody(bd);
     for(const tri of triangulate(local)){
       const desc = RAPIER.ColliderDesc.triangle(tri[0], tri[1], tri[2])
         .setCollisionGroups(GROUPS.world)
@@ -193,54 +135,54 @@ function makeWorld(){
         .setFrictionCombineRule(M.fRule==='min'
           ? RAPIER.CoefficientCombineRule.Min : RAPIER.CoefficientCombineRule.Max);
       if(M.rRule==='max') desc.setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Max);
-      world.createCollider(desc, body);
+      G.world.createCollider(desc, body);
     }
-    polyBodies.push({body, def:pl, local, base:c, prevV:{x:0, y:0}});
+    G.polyBodies.push({body, def:pl, local, base:c, prevV:{x:0, y:0}});
   }
 
   // enemy balls: free-rolling dynamic circles
-  circleBodies = [];
-  for(const cd of circles){
-    const body = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic()
+  G.circleBodies = [];
+  for(const cd of G.circles){
+    const body = G.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic()
       .setTranslation(cd.x, cd.y).setLinearDamping(0.05).setAngularDamping(0.05));
-    world.createCollider(RAPIER.ColliderDesc.ball(cd.r || 0.45)
+    G.world.createCollider(RAPIER.ColliderDesc.ball(cd.r || 0.45)
       .setCollisionGroups(GROUPS.enemy)
       .setRestitution(0.35).setFriction(1.1).setDensity(1.3), body);
-    circleBodies.push({body, def:cd, portLock:null});
+    G.circleBodies.push({body, def:cd, portLock:null});
   }
 
   // wood pegs get an enemy-only collider so rolling balls can be blocked,
   // parked on, or ramped by them (endless mode has no enemies — skip)
-  pegBodies = [];
-  if(gameMode!=='endless'){
-    for(const p of pegs){
+  G.pegBodies = [];
+  if(G.gameMode!=='endless'){
+    for(const p of G.pegs){
       if(p.type!=='wood') continue;
       const bd = (p.patrol ? RAPIER.RigidBodyDesc.kinematicPositionBased()
                            : RAPIER.RigidBodyDesc.fixed()).setTranslation(p.x, p.y);
-      const body = world.createRigidBody(bd);
-      world.createCollider(RAPIER.ColliderDesc.ball(0.2)
+      const body = G.world.createRigidBody(bd);
+      G.world.createCollider(RAPIER.ColliderDesc.ball(0.2)
         .setCollisionGroups(GROUPS.peg)
         .setFriction(0.9).setRestitution(0.3), body);
-      pegBodies.push({peg:p, body});
+      G.pegBodies.push({peg:p, body});
     }
   }
 
   // the axolotl starts hanging BELOW its apple (gravity is +y = down)
-  const start = pegs[0];
+  const start = G.pegs[0];
   const bd = RAPIER.RigidBodyDesc.dynamic()
     .setTranslation(start.x, start.y + P.hang)
     .setLinearDamping(P.ropeDamp)
     .setAngularDamping(P.rollResist);
-  head = world.createRigidBody(bd);
-  headCollider = world.createCollider(
+  G.head = G.world.createRigidBody(bd);
+  G.headCollider = G.world.createCollider(
     RAPIER.ColliderDesc.ball(P.headRadius).setCollisionGroups(GROUPS.world)
-      .setRestitution(P.restitution).setFriction(P.friction), head);
+      .setRestitution(P.restitution).setFriction(P.friction), G.head);
 }
 
 function genPegsUpTo(yLimit){
-  while(genY > yLimit){
+  while(G.genY > yLimit){
     // dense at the start, thinning out over the first ~60 m of climb
-    const h = Math.max(0, START.y - genY);      // meters above the start apple
+    const h = Math.max(0, START.y - G.genY);      // meters above the start apple
     const sparse = Math.min(h/60, 1);           // 0 → 1 difficulty ramp
     const n = Math.random() < 0.8 - sparse*0.6 ? 2 : 1;
     for(let i=0;i<n;i++){
@@ -248,12 +190,12 @@ function genPegsUpTo(yLimit){
       // stubs that stay put forever, and a few are wind apples that
       // recharge the tap-puff
       const roll = Math.random();
-      const p = {x:1.5+Math.random()*(mx()-3), y:genY+(Math.random()-0.5), lit:false,
+      const p = {x:1.5+Math.random()*(mx()-3), y:G.genY+(Math.random()-0.5), lit:false,
                  type: roll<0.15 ? 'wood' : roll<0.24 ? 'wind' : 'apple'};
-      pegs.push(p);
-      branches.push(Tree.makeBranch(p, TRUNKS));
+      G.pegs.push(p);
+      G.branches.push(Tree.makeBranch(p, G.TRUNKS));
     }
-    genY -= 1.2 + sparse*2.2 + Math.random()*(0.8 + sparse*1.4);
+    G.genY -= 1.2 + sparse*2.2 + Math.random()*(0.8 + sparse*1.4);
   }
 }
 // Fly mode: warm up with a stretch of blue coins and no danger, then spawn spike
@@ -261,107 +203,107 @@ function genPegsUpTo(yLimit){
 // gap. Everything here is driven by the FLY constants up top. genY climbs upward
 // (decreasing); h is metres climbed above the start.
 function genFlyUpTo(yLimit){
-  while(genY > yLimit){
-    const h = Math.max(0, START.y - genY);
+  while(G.genY > yLimit){
+    const h = Math.max(0, START.y - G.genY);
     // --- warm-up zone: blue coins only, so the player learns to fly first ---
     if(h < FLY.SAFE_HEIGHT){
-      const cx = 1 + Math.random()*(lvlW - 2);
-      coins.push({x:cx, y:genY, type:'wind', base:{x:cx, y:genY}, dead:false, fade:0, vy:0});
-      genY -= FLY.SAFE_COIN_GAP;
+      const cx = 1 + Math.random()*(G.lvlW - 2);
+      G.coins.push({x:cx, y:G.genY, type:'wind', base:{x:cx, y:G.genY}, dead:false, fade:0, vy:0});
+      G.genY -= FLY.SAFE_COIN_GAP;
       continue;
     }
     // --- danger zone: difficulty ramps over DIFF_RAMP metres past the warm-up ---
     const diff = Math.min((h - FLY.SAFE_HEIGHT) / FLY.DIFF_RAMP, 1);
-    const y = genY;
+    const y = G.genY;
     const left = Math.random() < 0.5;               // which wall the block hugs
     const gap = FLY.GAP - (FLY.GAP - FLY.GAP_MIN)*diff;
-    const blockW = lvlW - gap;
+    const blockW = G.lvlW - gap;
     const hw = blockW/2, hh = 0.3 + Math.random()*0.3;
-    const cx = left ? hw : lvlW - hw;               // block sits against left or right wall
+    const cx = left ? hw : G.lvlW - hw;               // block sits against left or right wall
     // some blocks slide toward the gap and back — but never seal it fully
     const moving = Math.random() < FLY.MOVE_CHANCE + FLY.MOVE_RAMP*diff;
     const amp = gap * FLY.MOVE_AMP;
     const patrol = moving
       ? {pts:[{dx: left ? amp : -amp, dy:0}], speed: 0.8 + diff*1.4, loop:false}
       : null;
-    spikes.push({x:cx, y, hw, hh, base:{x:cx, y}, patrol});
+    G.spikes.push({x:cx, y, hw, hh, base:{x:cx, y}, patrol});
     // a trail of (mostly blue) coins runs up through the gap
-    const coinX = left ? lvlW - gap/2 : gap/2;
+    const coinX = left ? G.lvlW - gap/2 : gap/2;
     for(let k=0; k<FLY.COINS_PER_ROW; k++){
       const cy = y - 0.15 - k*FLY.COIN_SPACING;
       const mid = k === (FLY.COINS_PER_ROW>>1);
-      coins.push({x:coinX, y:cy, type: (mid && Math.random()<FLY.RED_CHANCE) ? 'red' : 'wind',
+      G.coins.push({x:coinX, y:cy, type: (mid && Math.random()<FLY.RED_CHANCE) ? 'red' : 'wind',
         base:{x:coinX, y:cy}, dead:false, fade:0, vy:0});
     }
-    genY -= FLY.ROW_GAP + Math.random()*FLY.ROW_GAP_RAND - diff*FLY.ROW_TIGHTEN;
+    G.genY -= FLY.ROW_GAP + Math.random()*FLY.ROW_GAP_RAND - diff*FLY.ROW_TIGHTEN;
   }
 }
 function reset(){
-  spikes = [];
-  if(gameMode==='endless'){
-    const fly = endlessKind==='fly';
+  G.spikes = [];
+  if(G.gameMode==='endless'){
+    const fly = G.endlessKind==='fly';
     // fly mode widens the shaft (and scrolls horizontally to follow the player)
-    lvlW = fly ? mx()*FLY.WIDTH_MULT : mx();
-    lvlH = my(); TRUNKS = trunksFor(lvlW);
+    G.lvlW = fly ? mx()*FLY.WIDTH_MULT : mx();
+    G.lvlH = my(); G.TRUNKS = trunksFor(G.lvlW);
     // every endless run climbs a different biome (style only)
     const bk = Object.keys(BIOMES);
-    biome = bk[Math.floor(Math.random()*bk.length)];
+    G.biome = bk[Math.floor(Math.random()*bk.length)];
     // fling starts on an apple; fly starts on a neutral wood ledge (no scoring),
     // centred in the wider shaft
-    pegs = [{...START, x: fly ? lvlW/2 : START.x, lit:false, type: fly ? 'wood' : undefined}];
-    exit = null; blocks = []; polys = []; circles = []; portals = []; coins = []; redCoinTotal = 0;
-    branches = [Tree.makeBranch(pegs[0], TRUNKS)];
-    genY = START.y - 2.5;
-    baseY = START.y + P.hang; minY = baseY; lastShownH = -1;
+    G.pegs = [{...START, x: fly ? G.lvlW/2 : START.x, lit:false, type: fly ? 'wood' : undefined}];
+    G.exit = null; G.blocks = []; G.polys = []; G.circles = []; G.portals = []; G.coins = []; G.redCoinTotal = 0;
+    G.branches = [Tree.makeBranch(G.pegs[0], G.TRUNKS)];
+    G.genY = START.y - 2.5;
+    G.baseY = START.y + P.hang; G.minY = G.baseY; G.lastShownH = -1;
     if(fly) genFlyUpTo(-15); else genPegsUpTo(-15);
-    apples = 0;
-    camY = 0; camTarget = 0;
+    G.apples = 0;
+    G.camY = 0; G.camTarget = 0;
     // frame horizontally on the start (0 for the single-screen fling shaft)
-    camX = camTargetX = Math.min(Math.max(pegs[0].x - mx()/2, 0), Math.max(lvlW - mx(), 0));
+    G.camX = G.camTargetX = Math.min(Math.max(G.pegs[0].x - mx()/2, 0), Math.max(G.lvlW - mx(), 0));
   } else {
-    level = Math.min(level, ALL().length-1);
-    const L = testing ? testLevel : (communityLevel ? communityLevel.data : ALL()[level]);
+    G.level = Math.min(G.level, ALL().length-1);
+    const L = G.testing ? G.testLevel : (G.communityLevel ? G.communityLevel.data : ALL()[G.level]);
     // campaign is fetched async — nothing to play yet (offline or still loading)
     if(!L){
-      pegs = [{...START, lit:false}]; exit = null;
-      blocks = []; polys = []; circles = []; portals = []; coins = []; redCoinTotal = 0;
-      lvlW = mx(); lvlH = my(); TRUNKS = [mx()/2]; biome = 'orchard';
-      branches = [Tree.makeBranch(pegs[0], TRUNKS)];
-      camX = camTargetX = 0; camY = camTarget = 0;
-      makeWorld(); pegs[0].lit = true; attach(pegs[0], true);
-      cooldown = 0; stallFrames = 0; aim = null; aimPrev = null; headLock.p = null;
-      autoPlan = null; autoWait = -1; trail = []; particles = []; winds = []; puffs = 0;
-      pendingAdvance = false; updateHud();
+      G.pegs = [{...START, lit:false}]; G.exit = null;
+      G.blocks = []; G.polys = []; G.circles = []; G.portals = []; G.coins = []; G.redCoinTotal = 0;
+      G.lvlW = mx(); G.lvlH = my(); G.TRUNKS = [mx()/2]; G.biome = 'orchard';
+      G.branches = [Tree.makeBranch(G.pegs[0], G.TRUNKS)];
+      G.camX = G.camTargetX = 0; G.camY = G.camTarget = 0;
+      makeWorld(); G.pegs[0].lit = true; attach(G.pegs[0], true);
+      G.cooldown = 0; G.stallFrames = 0; G.aim = null; G.aimPrev = null; G.headLock.p = null;
+      G.autoPlan = null; G.autoWait = -1; G.trail = []; G.particles = []; G.winds = []; G.puffs = 0;
+      G.pendingAdvance = false; updateHud();
       document.getElementById('msg').style.display = 'none';
       return;
     }
-    lvlW = L.w || mx(); lvlH = L.h || my();
-    TRUNKS = L.trunks || [lvlW/2];
-    biome = L.biome || 'orchard';
-    pegs = L.pegs.map(p=>({...p, lit:false, base:{x:p.x, y:p.y}}));
-    exit = L.exit;
-    blocks = L.blocks || [];
-    polys = L.polys || [];
-    circles = (L.circles || []).map(c=>({...c}));
-    portals = (L.portals || []).map(q=>({a:{...q.a}, b:{...q.b}}));
-    coins = (L.coins || []).map(c=>({x:c.x, y:c.y, type: c.type==='wind' ? 'wind' : 'red',
+    G.lvlW = L.w || mx(); G.lvlH = L.h || my();
+    G.TRUNKS = L.trunks || [G.lvlW/2];
+    G.biome = L.biome || 'orchard';
+    G.pegs = L.pegs.map(p=>({...p, lit:false, base:{x:p.x, y:p.y}}));
+    G.exit = L.exit;
+    G.blocks = L.blocks || [];
+    G.polys = L.polys || [];
+    G.circles = (L.circles || []).map(c=>({...c}));
+    G.portals = (L.portals || []).map(q=>({a:{...q.a}, b:{...q.b}}));
+    G.coins = (L.coins || []).map(c=>({x:c.x, y:c.y, type: c.type==='wind' ? 'wind' : 'red',
       patrol:c.patrol, base:{x:c.x, y:c.y}, dead:false, fade:0, vy:0}));
-    redCoinTotal = coins.filter(c=>c.type==='red').length;
+    G.redCoinTotal = G.coins.filter(c=>c.type==='red').length;
     // patrolling pegs float free — a tree branch can't follow them
-    branches = pegs.filter(p=>!p.patrol).map(p=>Tree.makeBranch(p, TRUNKS));
+    G.branches = G.pegs.filter(p=>!p.patrol).map(p=>Tree.makeBranch(p, G.TRUNKS));
     // open framed on the start apple, clamped inside the level
-    camX = camTargetX = Math.min(Math.max(pegs[0].x - mx()/2, 0), Math.max(lvlW - mx(), 0));
-    camY = camTarget  = Math.min(Math.max(pegs[0].y + P.hang - my()*0.5, 0), Math.max(lvlH - my(), 0));
+    G.camX = G.camTargetX = Math.min(Math.max(G.pegs[0].x - mx()/2, 0), Math.max(G.lvlW - mx(), 0));
+    G.camY = G.camTarget  = Math.min(Math.max(G.pegs[0].y + P.hang - my()*0.5, 0), Math.max(G.lvlH - my(), 0));
   }
   makeWorld();
-  pegs[0].lit = true;
-  attach(pegs[0], true);
-  cooldown = 0; stallFrames = 0; aim = null; aimPrev = null; headLock.p = null;
-  autoPlan = null; autoWait = -1;
-  trail = []; particles = []; winds = [];
-  puffs = 0;
-  camParked = false;                 // a fresh attempt re-centres on the axolotl
-  pendingAdvance = false;
+  G.pegs[0].lit = true;
+  attach(G.pegs[0], true);
+  G.cooldown = 0; G.stallFrames = 0; G.aim = null; G.aimPrev = null; G.headLock.p = null;
+  G.autoPlan = null; G.autoWait = -1;
+  G.trail = []; G.particles = []; G.winds = [];
+  G.puffs = 0;
+  G.camParked = false;                 // a fresh attempt re-centres on the axolotl
+  G.pendingAdvance = false;
   updateHud();
   document.getElementById('msg').style.display = 'none';
 }
@@ -377,14 +319,14 @@ function slugify(s){
 // their server slug); localStorage customs are 'user' levels; designer drafts
 // aren't tracked.
 function currentLevelRef(){
-  if(gameMode==='endless') return {id:'endless', type:'game'};
-  if(testing) return null;
+  if(G.gameMode==='endless') return {id:'endless', type:'game'};
+  if(G.testing) return null;
   // someone else's published level — stats land on its server level_id so the
   // creator's win/loss numbers reflect everyone's plays
-  if(communityLevel) return {id:communityLevel.apiId, type:'user'};
-  const L = ALL()[level];
+  if(G.communityLevel) return {id:G.communityLevel.apiId, type:'user'};
+  const L = ALL()[G.level];
   if(!L) return null;
-  const name = slugify(L.name || ('level-'+(level+1)));
+  const name = slugify(L.name || ('level-'+(G.level+1)));
   return L.custom ? {id:'custom-'+name, type:'user'} : {id:L.slug || name, type:'game'};
 }
 function trackEvent(event){
@@ -406,14 +348,14 @@ function coreSig(o){
 // the saved custom-level record the current play "belongs to", if the player
 // owns it — a directly-played custom level, or a designer test of a saved one
 function ownedRecordForWin(){
-  if(gameMode!=='levels') return null;
-  if(communityLevel) return null;   // playing someone else's level — not ours to publish
-  if(testing){
-    if(!testLevel) return null;
-    const sig = coreSig(testLevel);
-    return customLevels.find(c=> c.apiId && coreSig(c)===sig) || null;
+  if(G.gameMode!=='levels') return null;
+  if(G.communityLevel) return null;   // playing someone else's level — not ours to publish
+  if(G.testing){
+    if(!G.testLevel) return null;
+    const sig = coreSig(G.testLevel);
+    return G.customLevels.find(c=> c.apiId && coreSig(c)===sig) || null;
   }
-  const L = ALL()[level];
+  const L = ALL()[G.level];
   return (L && L.custom && L.apiId) ? L : null;
 }
 // strip local bookkeeping to get the pure level_data we send to the API
@@ -430,24 +372,24 @@ async function apiPublishRecord(rec){
   return true;
 }
 function updateHud(){
-  if(gameMode==='endless'){
-    document.getElementById('apples').textContent = apples;
-    document.getElementById('best').textContent = bestH;
+  if(G.gameMode==='endless'){
+    document.getElementById('apples').textContent = G.apples;
+    document.getElementById('best').textContent = G.bestH;
   } else {
     // red coins are apples too: count collected ones (total minus those still
     // out there) and fold them into both sides of the 🍎 X/Y tally
-    const redLeft = coins.filter(c=>c.type==='red' && !c.dead).length;
+    const redLeft = G.coins.filter(c=>c.type==='red' && !c.dead).length;
     document.getElementById('score').textContent =
-      pegs.filter(p=>p.lit).length + (redCoinTotal - redLeft);
-    document.getElementById('total').textContent = pegs.length + redCoinTotal;
+      G.pegs.filter(p=>p.lit).length + (G.redCoinTotal - redLeft);
+    document.getElementById('total').textContent = G.pegs.length + G.redCoinTotal;
     document.getElementById('lvl').textContent =
-      communityLevel ? '🌐' : (testing ? 'TEST' : `${level+1}/${ALL().length}`);
+      G.communityLevel ? '🌐' : (G.testing ? 'TEST' : `${G.level+1}/${ALL().length}`);
   }
 }
 // the toggle's three keys map onto (gameMode, endlessKind)
-function modeKey(){ return gameMode==='levels' ? 'levels' : endlessKind; }
+function modeKey(){ return G.gameMode==='levels' ? 'levels' : G.endlessKind; }
 function syncModeUI(){
-  const lv = gameMode==='levels';
+  const lv = G.gameMode==='levels';
   const key = modeKey();                       // 'fling' | 'fly' | 'levels'
   // segmented toggle reflects the CURRENT mode
   for(const b of document.querySelectorAll('#modeToggle button')){
@@ -456,23 +398,23 @@ function syncModeUI(){
     b.setAttribute('aria-selected', on ? 'true' : 'false');
   }
   document.getElementById('pegBox').style.display = lv ? '' : 'none';
-  document.getElementById('browseBtn').style.display = (lv && !testing) ? '' : 'none';
+  document.getElementById('browseBtn').style.display = (lv && !G.testing) ? '' : 'none';
   document.getElementById('endlessBox').style.display = lv ? 'none' : '';
   // the auto-climber only understands apple-fling; hide it in fly & levels
-  autoBtn.style.display = (!lv && endlessKind==='fling') ? '' : 'none';
+  autoBtn.style.display = (!lv && G.endlessKind==='fling') ? '' : 'none';
 }
 function setMode(mode){
   const nextGame = mode==='levels' ? 'levels' : 'endless';
   const nextKind = mode==='fly' ? 'fly' : 'fling';
   // already exactly here (and nothing overriding) → no-op
-  if(nextGame===gameMode && (nextGame==='levels' || nextKind===endlessKind)
-     && !testing && !communityLevel) return;
-  gameMode = nextGame;
-  endlessKind = nextKind;
-  testing = false;
-  communityLevel = null;
+  if(nextGame===G.gameMode && (nextGame==='levels' || nextKind===G.endlessKind)
+     && !G.testing && !G.communityLevel) return;
+  G.gameMode = nextGame;
+  G.endlessKind = nextKind;
+  G.testing = false;
+  G.communityLevel = null;
   if(designing){ Designer.close(); designing = false; }
-  if(gameMode!=='endless' || endlessKind!=='fling') setAuto(false);   // auto is fling-only
+  if(G.gameMode!=='endless' || G.endlessKind!=='fling') setAuto(false);   // auto is fling-only
   syncModeUI();
   reset();
 }
@@ -542,7 +484,7 @@ if(SlangAPI) SlangAPI.initUser().then(refreshNameBtn).catch(()=>{});
 // -------------------------------------------------------------------
 function pointer(e){
   const r = cv.getBoundingClientRect();
-  return {x: (e.clientX-r.left)*(W/r.width)/S + camX, y: (e.clientY-r.top)*(H/r.height)/S + camY};
+  return {x: (e.clientX-r.left)*(W/r.width)/S + G.camX, y: (e.clientY-r.top)*(H/r.height)/S + G.camY};
 }
 
 // ---- camera peek: right-drag (mouse) or two-finger drag (touch) pans the
@@ -555,43 +497,43 @@ const touchPts = new Map();      // live touch pointers (two = peek gesture)
 // the axolotl is "at rest": anchored to a peg, or settled still on a platform.
 // (aiming counts — you're anchored and lining up a shot.)
 function axolotlAtRest(){
-  if(state.mode==='resting' || state.mode==='aiming') return true;
-  if(state.mode==='grounded'){ const v = head.linvel(); return Math.hypot(v.x, v.y) < 0.6; }
+  if(G.state.mode==='resting' || G.state.mode==='aiming') return true;
+  if(G.state.mode==='grounded'){ const v = G.head.linvel(); return Math.hypot(v.x, v.y) < 0.6; }
   return false;
 }
 function canPeek(){
-  if(state.mode==='resting' || state.mode==='aiming') return pegs.includes(state.peg);
-  if(state.mode==='grounded') return axolotlAtRest();   // settled on a platform
+  if(G.state.mode==='resting' || G.state.mode==='aiming') return G.pegs.includes(G.state.peg);
+  if(G.state.mode==='grounded') return axolotlAtRest();   // settled on a platform
   return false;
 }
-function clampCamX(x){ return Math.min(Math.max(x, 0), Math.max(lvlW - mx(), 0)); }
+function clampCamX(x){ return Math.min(Math.max(x, 0), Math.max(G.lvlW - mx(), 0)); }
 function clampCamY(y){
-  const maxY = Math.max(lvlH - my(), 0);
+  const maxY = Math.max(G.lvlH - my(), 0);
   // endless mode is open-topped: peek as far up as you like, never below ground
-  return gameMode==='endless' ? Math.min(y, maxY) : Math.min(Math.max(y, 0), maxY);
+  return G.gameMode==='endless' ? Math.min(y, maxY) : Math.min(Math.max(y, 0), maxY);
 }
 function startPeek(sx, sy){
-  if(state.mode==='aiming' && !autoPlan) cancelAim();
-  peek = {sx, sy, x0:camX, y0:camY};
+  if(G.state.mode==='aiming' && !G.autoPlan) cancelAim();
+  peek = {sx, sy, x0:G.camX, y0:G.camY};
   // panning while at rest parks the view — it won't snap back to the axolotl
   // until it moves (launches / leaves its perch)
-  if(axolotlAtRest()) camParked = true;
+  if(axolotlAtRest()) G.camParked = true;
 }
 const PEEK_GAIN = 2.5;           // pan faster than 1:1 so big maps are reachable
 function movePeek(sx, sy){
   const r = cv.getBoundingClientRect();
-  camX = clampCamX(peek.x0 - (sx-peek.sx)*PEEK_GAIN*(W/r.width)/S);
-  camY = clampCamY(peek.y0 - (sy-peek.sy)*PEEK_GAIN*(H/r.height)/S);
+  G.camX = clampCamX(peek.x0 - (sx-peek.sx)*PEEK_GAIN*(W/r.width)/S);
+  G.camY = clampCamY(peek.y0 - (sy-peek.sy)*PEEK_GAIN*(H/r.height)/S);
 }
 function cancelAim(){
   // let go of the pull without launching — settle back onto the anchor
-  const peg = state.peg;
-  aim = null; aimPrev = null;
-  head.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
-  if(pegs.includes(peg)){ attach(peg, true); }
+  const peg = G.state.peg;
+  G.aim = null; G.aimPrev = null;
+  G.head.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
+  if(G.pegs.includes(peg)){ attach(peg, true); }
   else {
-    head.setLinearDamping(P.airDrag);
-    state = {mode:'flying', from:null, fromPhase:2, age:60};
+    G.head.setLinearDamping(P.airDrag);
+    G.state = {mode:'flying', from:null, fromPhase:2, age:60};
   }
 }
 // nearest point on any solid surface — the tongue anchors HERE, not to the
@@ -601,10 +543,10 @@ function surfaceAnchor(t){
   let best = null;
   const consider = (x, y, d, pb)=>{ if(!best || d < best.dist) best = {x, y, dist:d, pb: pb||null}; };
   consider(0, t.y, Math.abs(t.x));                       // left wall
-  consider(lvlW, t.y, Math.abs(lvlW-t.x));               // right wall
-  consider(t.x, lvlH, Math.abs(lvlH-t.y));               // floor
-  if(gameMode!=='endless') consider(t.x, 0, Math.abs(t.y));  // ceiling only in levels
-  for(const b of blocks){
+  consider(G.lvlW, t.y, Math.abs(G.lvlW-t.x));               // right wall
+  consider(t.x, G.lvlH, Math.abs(G.lvlH-t.y));               // floor
+  if(G.gameMode!=='endless') consider(t.x, 0, Math.abs(t.y));  // ceiling only in levels
+  for(const b of G.blocks){
     let cx = Math.min(Math.max(t.x, b.x-b.hw), b.x+b.hw);
     let cy = Math.min(Math.max(t.y, b.y-b.hh), b.y+b.hh);
     if(cx===t.x && cy===t.y){                            // inside → nearest face
@@ -613,7 +555,7 @@ function surfaceAnchor(t){
     }
     consider(cx, cy, Math.hypot(t.x-cx, t.y-cy));
   }
-  for(const pb of polyBodies){
+  for(const pb of G.polyBodies){
     const wv = polyWorldVerts(pb);
     for(let i=0;i<wv.length;i++){
       const a = wv[i], b = wv[(i+1)%wv.length];
@@ -628,12 +570,12 @@ function surfaceAnchor(t){
 function nearSurface(){
   // forgiving proximity check: a bouncing ball spends half its time a hair
   // off the ground, so require "close to" rather than strict contact
-  const t = head.translation();
+  const t = G.head.translation();
   return surfaceAnchor(t).dist - P.headRadius < 0.45;
 }
 // anchors stuck onto a moving body carry local coords; refresh world pos
 function followAnchor(){
-  const pg = state.peg;
+  const pg = G.state.peg;
   if(!pg || !pg.follow) return;
   const b = pg.follow.pb.body, tt = b.translation(), rot = b.rotation();
   const cr = Math.cos(rot), sr = Math.sin(rot);
@@ -656,26 +598,26 @@ function down(e){
   }
   if(e.button === 2){ if(canPeek()) startPeek(e.clientX, e.clientY); e.preventDefault(); return; }
   if(peek) return;                       // panning — no aiming or puffing
-  const p = pointer(e), t = head.translation();
+  const p = pointer(e), t = G.head.translation();
   const dist = Math.hypot(p.x-t.x, p.y-t.y);
   if(dist >= P.grabRadius){
     // tap clearly away from the player: a puff of wind blows it toward the tap
     // (later this will cost air apples; free while we tune the feel)
     if(dist > P.puffDead &&
-       (state.mode==='flying' || state.mode==='grounded' || state.mode==='resting')){
+       (G.state.mode==='flying' || G.state.mode==='grounded' || G.state.mode==='resting')){
       puff(t, p, dist);
       e.preventDefault();
     }
     return;
   }
-  if(state.mode === 'resting'){
-    head.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
-    state = {mode:'aiming', peg: state.peg, restLen:P.hang};
-  } else if(state.mode === 'grounded' || (state.mode === 'flying' && nearSurface())){
+  if(G.state.mode === 'resting'){
+    G.head.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
+    G.state = {mode:'aiming', peg: G.state.peg, restLen:P.hang};
+  } else if(G.state.mode === 'grounded' || (G.state.mode === 'flying' && nearSurface())){
     // grab it whenever it's touching a surface — no need to wait for it to
     // stop; the anchor is the nearest point ON the surface (a wall counts,
     // not just the ground), so the tongue never sticks to thin air
-    head.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
+    G.head.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
     const a = surfaceAnchor(t);
     const peg = {x:a.x, y:a.y};
     if(a.pb && a.pb.def.body !== 'static'){
@@ -686,10 +628,10 @@ function down(e){
       const dx = a.x-tt.x, dy = a.y-tt.y;
       peg.follow = {pb:a.pb, lx: cr*dx + sr*dy, ly: -sr*dx + cr*dy};
     }
-    state = {mode:'aiming', peg, restLen: Math.min(Math.max(a.dist, P.headRadius), P.hang)};
+    G.state = {mode:'aiming', peg, restLen: Math.min(Math.max(a.dist, P.headRadius), P.hang)};
   } else return;
-  aim = p;
-  aimPrev = {x:t.x, y:t.y};   // sweep origin: where the drag started
+  G.aim = p;
+  G.aimPrev = {x:t.x, y:t.y};   // sweep origin: where the drag started
   cv.setPointerCapture?.(e.pointerId);
   e.preventDefault();
 }
@@ -708,7 +650,7 @@ function move(e){
     e.preventDefault();
     return;
   }
-  if(state.mode==='aiming'){ aim = pointer(e); e.preventDefault(); }
+  if(G.state.mode==='aiming'){ G.aim = pointer(e); e.preventDefault(); }
 }
 function up(e){
   if(designing) return;
@@ -717,7 +659,7 @@ function up(e){
     if(peek && touchPts.size < 2) peek = null;   // camera eases home from here
   }
   if(e.button === 2 && peek){ peek = null; e.preventDefault(); return; }
-  if(state.mode!=='aiming' || autoPlan) return;   // the AI owns its own shot
+  if(G.state.mode!=='aiming' || G.autoPlan) return;   // the AI owns its own shot
   release();
   e.preventDefault();
 }
@@ -726,24 +668,24 @@ function cancelPtr(e){
   if(peek && touchPts.size < 2 && e.pointerType==='touch') peek = null;
 }
 function release(){
-  const peg = state.peg, a = clampAim();
+  const peg = G.state.peg, a = clampAim();
   let dx = peg.x - a.x, dy = peg.y - a.y;             // sling fires THROUGH the anchor
   const d = Math.hypot(dx,dy) || 1e-3;
   // only the pull beyond the tongue's natural rest length creates tension
-  const tension = Math.min(d - state.restLen, P.maxStretch);
-  head.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
-  aim = null; aimPrev = null;
+  const tension = Math.min(d - G.state.restLen, P.maxStretch);
+  G.head.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
+  G.aim = null; G.aimPrev = null;
   if(tension < 0.05){
     // no tension in the tongue — nothing to launch, just let go
-    head.setLinvel({x:0, y:0}, true);
-    if(pegs.includes(peg)){ attach(peg, true); }
-    else { head.setLinearDamping(P.airDrag); state = {mode:'grounded'}; }
+    G.head.setLinvel({x:0, y:0}, true);
+    if(G.pegs.includes(peg)){ attach(peg, true); }
+    else { G.head.setLinearDamping(P.airDrag); G.state = {mode:'grounded'}; }
     return;
   }
-  head.setLinvel({x:(dx/d)*tension*P.launch, y:(dy/d)*tension*P.launch}, true);
-  head.setLinearDamping(P.airDrag);
-  head.setAngularDamping(P.rollResist);
-  if(pegs.includes(peg) && peg.type !== 'wood'){
+  G.head.setLinvel({x:(dx/d)*tension*P.launch, y:(dy/d)*tension*P.launch}, true);
+  G.head.setLinearDamping(P.airDrag);
+  G.head.setAngularDamping(P.rollResist);
+  if(G.pegs.includes(peg) && peg.type !== 'wood'){
     // harvested apples break off and tumble away — no coming back;
     // wood pegs are part of the tree and stay forever
     peg.dead = true; peg.vy = -1; peg.fade = 1;
@@ -751,8 +693,8 @@ function release(){
   // fromPhase tracks the pass back through the origin apple: the axolotl
   // fires straight through it, so it only becomes re-grabbable once it has
   // entered and then left the catch radius again (age is a safety fallback).
-  state = {mode:'flying', from: pegs.includes(peg) ? peg : null, fromPhase: 0, age: 0};
-  cooldown = P.cooldown; stallFrames = 0;
+  G.state = {mode:'flying', from: G.pegs.includes(peg) ? peg : null, fromPhase: 0, age: 0};
+  G.cooldown = P.cooldown; G.stallFrames = 0;
   sfx.launch();
 }
 cv.addEventListener('pointerdown', down);
@@ -775,8 +717,8 @@ window.addEventListener('keydown', e=>{
   if(dir){
     e.preventDefault();                      // no page scroll while flying
     if(e.repeat) return;                     // one tap = one puff (ignore key auto-repeat)
-    if(puffs > 0 && (state.mode==='flying' || state.mode==='grounded' || state.mode==='resting')){
-      const t = head.translation();
+    if(G.puffs > 0 && (G.state.mode==='flying' || G.state.mode==='grounded' || G.state.mode==='resting')){
+      const t = G.head.translation();
       const mul = dir[1]===0 ? 1/3 : 1;        // left/right puffs are gentler than up/down
       puff(t, {x:t.x+dir[0], y:t.y+dir[1]}, Math.hypot(dir[0], dir[1]), mul);
     }
@@ -785,9 +727,9 @@ window.addEventListener('keydown', e=>{
 document.getElementById('reset').onclick = manualReset;
 document.getElementById('again').onclick = ()=>{
   // community levels just replay themselves (reset reads communityLevel, not `level`)
-  if(gameMode==='levels' && !testing && !communityLevel){
-    if(pendingAdvance) level++;
-    else if(state.result==='win') level = 0;   // beat the last level → start over
+  if(G.gameMode==='levels' && !G.testing && !G.communityLevel){
+    if(G.pendingAdvance) G.level++;
+    else if(G.state.result==='win') G.level = 0;   // beat the last level → start over
   }
   reset();
 };
@@ -798,10 +740,10 @@ document.getElementById('again').onclick = ()=>{
 // the highest apple. Shots that would clip a wall or the thorns are out.
 // -------------------------------------------------------------------
 function autoThink(){
-  const peg = state.peg;
+  const peg = G.state.peg;
   const CR = P.headRadius + P.attachPad, r = P.headRadius;
   const damp = 1/(1 + P.airDrag*DT);
-  const targets = pegs.filter(p => !p.dead && p !== peg);
+  const targets = G.pegs.filter(p => !p.dead && p !== peg);
   if(!targets.length) return null;
   let best = null;
   const ANGLES = 88, TENSIONS = 7;
@@ -837,49 +779,49 @@ function autoThink(){
 function startAutoShot(){
   const plan = autoThink();
   if(!plan){ setAuto(false); return; }   // nowhere to go — hand control back
-  const t = head.translation();
-  head.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
-  state = {mode:'aiming', peg: state.peg, restLen: P.hang};
-  aim = {x: t.x, y: t.y};
-  aimPrev = {x: t.x, y: t.y};
-  autoPlan = {a: plan.a, target: plan.target, from: {x: t.x, y: t.y}, t: 0, dur: 34, hold: 12};
+  const t = G.head.translation();
+  G.head.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
+  G.state = {mode:'aiming', peg: G.state.peg, restLen: P.hang};
+  G.aim = {x: t.x, y: t.y};
+  G.aimPrev = {x: t.x, y: t.y};
+  G.autoPlan = {a: plan.a, target: plan.target, from: {x: t.x, y: t.y}, t: 0, dur: 34, hold: 12};
 }
 const autoBtn = document.getElementById('autoBtn');
 function setAuto(on){
-  auto = on;
+  G.auto = on;
   autoBtn.textContent = on ? '🤖 Auto: on' : '🤖 Auto';
   autoBtn.classList.toggle('on', on);
-  autoWait = -1;
-  if(!on && autoPlan){
+  G.autoWait = -1;
+  if(!on && G.autoPlan){
     // cancelled mid-pull: let go gently and settle back onto the apple
-    autoPlan = null; aim = null;
-    head.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
-    attach(state.peg, true);
+    G.autoPlan = null; G.aim = null;
+    G.head.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
+    attach(G.state.peg, true);
   }
 }
-autoBtn.onclick = ()=> setAuto(!auto);
+autoBtn.onclick = ()=> setAuto(!G.auto);
 
 // -------------------------------------------------------------------
 // Helpers
 // -------------------------------------------------------------------
 function clampAim(){
-  const peg = state.peg;
-  let dx = aim.x-peg.x, dy = aim.y-peg.y, d = Math.hypot(dx,dy);
-  const lim = P.maxStretch + state.restLen;
+  const peg = G.state.peg;
+  let dx = G.aim.x-peg.x, dy = G.aim.y-peg.y, d = Math.hypot(dx,dy);
+  const lim = P.maxStretch + G.state.restLen;
   if(d>lim){ dx*=lim/d; dy*=lim/d; }
   const r = P.headRadius;
-  let x = Math.min(Math.max(peg.x+dx, r), lvlW-r);
-  let y = Math.min(peg.y+dy, lvlH-r);
-  if(gameMode!=='endless') y = Math.max(y, r);   // no ceiling in endless mode
+  let x = Math.min(Math.max(peg.x+dx, r), G.lvlW-r);
+  let y = Math.min(peg.y+dy, G.lvlH-r);
+  if(G.gameMode!=='endless') y = Math.max(y, r);   // no ceiling in endless mode
   // sweep from the previous drag position so the pull can't tunnel through a
   // block: each substep pushes back out on the side the drag came from
-  if((blocks.length || polyBodies.length) && aimPrev){
-    let px = aimPrev.x, py = aimPrev.y;
+  if((G.blocks.length || G.polyBodies.length) && G.aimPrev){
+    let px = G.aimPrev.x, py = G.aimPrev.y;
     const steps = 6;
     for(let i=1;i<=steps;i++){
-      let nx = aimPrev.x + (x-aimPrev.x)*i/steps;
-      let ny = aimPrev.y + (y-aimPrev.y)*i/steps;
-      for(const b of blocks){
+      let nx = G.aimPrev.x + (x-G.aimPrev.x)*i/steps;
+      let ny = G.aimPrev.y + (y-G.aimPrev.y)*i/steps;
+      for(const b of G.blocks){
         if(Math.abs(nx-b.x) < b.hw+r && Math.abs(ny-b.y) < b.hh+r){
           const outX = Math.abs(px-b.x) - (b.hw+r);   // ≥0 → came from outside on x
           const outY = Math.abs(py-b.y) - (b.hh+r);
@@ -893,7 +835,7 @@ function clampAim(){
         }
       }
       // solid polygons just stop the drag at the surface (no slide)
-      for(const pb of polyBodies){
+      for(const pb of G.polyBodies){
         if(pb.def.body === 'dynamic') continue;
         const t = pb.body.translation(), rot = pb.body.rotation();
         const cr = Math.cos(rot), sr = Math.sin(rot);
@@ -907,24 +849,24 @@ function clampAim(){
   return {x, y};
 }
 function puff(t, p, dist, mul=1){
-  if(puffs <= 0){ sfx.dud(); return; }          // out of wind — collect a wind apple
-  puffs--;
+  if(G.puffs <= 0){ sfx.dud(); return; }          // out of wind — collect a wind apple
+  G.puffs--;
   const nx = (p.x-t.x)/dist, ny = (p.y-t.y)/dist;
   // impulse scaled by mass so the slider reads as delta-v in m/s; `mul` lets a
   // caller soften the kick (sideways key-puffs are weaker than up/down)
-  head.applyImpulse({x:nx*P.puffForce*mul*head.mass(), y:ny*P.puffForce*mul*head.mass()}, true);
+  G.head.applyImpulse({x:nx*P.puffForce*mul*G.head.mass(), y:ny*P.puffForce*mul*G.head.mass()}, true);
   // a nudged "grounded" ball is airborne again — let the normal flying
   // logic (peg catching, settle-to-grounded) take over
-  if(state.mode==='grounded'){
-    state = {mode:'flying', from:null, fromPhase:2, age:60};
-    stallFrames = 0;
+  if(G.state.mode==='grounded'){
+    G.state = {mode:'flying', from:null, fromPhase:2, age:60};
+    G.stallFrames = 0;
   }
   // wind streaks: spawned upwind of the player, streaming past it
   for(let i=0;i<14;i++){
     const off = (Math.random()-0.5)*1.8;              // spread across the gust
     const back = 0.4 + Math.random()*1.3;             // start behind the player
     const sp = 4 + Math.random()*3.5;
-    winds.push({
+    G.winds.push({
       x: t.x - nx*back - ny*off,
       y: t.y - ny*back + nx*off,
       vx: nx*sp, vy: ny*sp,
@@ -936,20 +878,20 @@ function puff(t, p, dist, mul=1){
 function burst(x, y, color, n=18){
   for(let i=0;i<n;i++){
     const a = Math.random()*Math.PI*2, sp = 1+Math.random()*3.5;
-    particles.push({x, y, vx:Math.cos(a)*sp, vy:Math.sin(a)*sp-1, life:1, color});
+    G.particles.push({x, y, vx:Math.cos(a)*sp, vy:Math.sin(a)*sp-1, life:1, color});
   }
 }
 function attach(peg, quiet=false){
   // the axolotl keeps its momentum: the soft tongue in tick() catches it,
   // stretching under load and springing back as it swings in
-  head.setLinearDamping(P.ropeDamp);
-  state = {mode:'resting', peg};
-  stallFrames = 0;
+  G.head.setLinearDamping(P.ropeDamp);
+  G.state = {mode:'resting', peg};
+  G.stallFrames = 0;
   if(!peg.lit){
     peg.lit = true;
-    apples++; updateHud();
+    G.apples++; updateHud();
     if(peg.type === 'wind'){
-      puffs += P.puffPer;                       // stock up on tap-puffs
+      G.puffs += P.puffPer;                       // stock up on tap-puffs
       burst(peg.x, peg.y, '#9fdcff');
     } else {
       burst(peg.x, peg.y, '#ff8f74');
@@ -959,39 +901,39 @@ function attach(peg, quiet=false){
     sfx.attach();
   }
 }
-function reachedExit(t){ return exit && Math.hypot(t.x-exit.x, t.y-exit.y) < P.exitRadius; }
+function reachedExit(t){ return G.exit && Math.hypot(t.x-G.exit.x, t.y-G.exit.y) < P.exitRadius; }
 function win(){
-  const lit = pegs.filter(p=>p.lit).length;
-  const perfect = pegs.every(p=>p.lit) ? 'Perfect! ' : '';
+  const lit = G.pegs.filter(p=>p.lit).length;
+  const perfect = G.pegs.every(p=>p.lit) ? 'Perfect! ' : '';
   trackEvent('complete');
   // beating your own level unlocks publishing it
   const owned = ownedRecordForWin();
   if(owned){ owned.beaten = true; persistCustom(); }
-  if(testing){
-    pendingAdvance = false;
+  if(G.testing){
+    G.pendingAdvance = false;
     document.getElementById('msgtext').textContent =
-      `${perfect}✅ Test passed! (🍎 ${lit}/${pegs.length})`;
+      `${perfect}✅ Test passed! (🍎 ${lit}/${G.pegs.length})`;
     document.getElementById('again').textContent = 'Test again';
-  } else if(communityLevel){
-    pendingAdvance = false;
+  } else if(G.communityLevel){
+    G.pendingAdvance = false;
     document.getElementById('msgtext').textContent =
-      `${perfect}Beat ${communityLevel.title || 'this level'}! ✨ (🍎 ${lit}/${pegs.length})`;
+      `${perfect}Beat ${G.communityLevel.title || 'this level'}! ✨ (🍎 ${lit}/${G.pegs.length})`;
     document.getElementById('again').textContent = 'Play again';
   } else {
-    pendingAdvance = level+1 < ALL().length;
-    document.getElementById('msgtext').textContent = pendingAdvance
-      ? `${perfect}Level ${level+1} complete! ✨ (🍎 ${lit}/${pegs.length})`
+    G.pendingAdvance = G.level+1 < ALL().length;
+    document.getElementById('msgtext').textContent = G.pendingAdvance
+      ? `${perfect}Level ${G.level+1} complete! ✨ (🍎 ${lit}/${G.pegs.length})`
       : `${perfect}You beat all ${ALL().length} levels! 🏆`;
-    document.getElementById('again').textContent = pendingAdvance ? 'Next level' : 'Play again';
+    document.getElementById('again').textContent = G.pendingAdvance ? 'Next level' : 'Play again';
   }
   // offer to publish when the player just beat their own unpublished level
   showPublishOnWin(owned && !owned.published ? owned : null);
   document.getElementById('msg').style.display = 'flex';
-  head.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
-  burst(exit.x, exit.y, '#78b4ff', 30);
+  G.head.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
+  burst(G.exit.x, G.exit.y, '#78b4ff', 30);
   sfx.win();
   updateHud();
-  state = {mode:'done', result:'win'};
+  G.state = {mode:'done', result:'win'};
 }
 // the end-screen Publish button — only shown when you beat your own draft
 let pendingPublishRec = null;
@@ -1060,14 +1002,14 @@ function portalHop(body, holder, key){
     if(Math.hypot(t.x-lock.x, t.y-lock.y) > PORTAL_R*1.5) holder[key] = null;
     else return;
   }
-  for(const pr of portals){
+  for(const pr of G.portals){
     for(const [from, to] of [[pr.a, pr.b], [pr.b, pr.a]]){
       if(Math.hypot(t.x-from.x, t.y-from.y) < PORTAL_R){
         body.setTranslation({x:to.x, y:to.y}, true);
         holder[key] = to;
         for(const p of [from, to]) for(let k=0;k<7;k++){
           const a = Math.random()*Math.PI*2, sp = 1.5+Math.random()*2;
-          particles.push({x:p.x, y:p.y, vx:Math.cos(a)*sp, vy:Math.sin(a)*sp,
+          G.particles.push({x:p.x, y:p.y, vx:Math.cos(a)*sp, vy:Math.sin(a)*sp,
                           life:1, color:'rgba(255,190,120,.9)'});
         }
         sfx.warp();
@@ -1087,15 +1029,15 @@ function breakPoly(pb){
   for(const p of pb.local){
     const wx = t.x + cr*p.x - sr*p.y, wy = t.y + sr*p.x + cr*p.y;
     for(let k=0;k<2;k++){
-      particles.push({x:wx, y:wy,
+      G.particles.push({x:wx, y:wy,
         vx:(wx-t.x)*2.5 + (Math.random()-0.5)*2,
         vy:(wy-t.y)*2.5 - 1 - Math.random()*2,
         life:1, color: k ? M.stroke : M.fill});
     }
   }
   // tongue stuck to the wreckage? let go cleanly
-  if(state.peg && state.peg.follow && state.peg.follow.pb === pb) state.peg.follow = null;
-  world.removeRigidBody(pb.body);
+  if(G.state.peg && G.state.peg.follow && G.state.peg.follow.pb === pb) G.state.peg.follow = null;
+  G.world.removeRigidBody(pb.body);
   sfx.crack();
 }
 
@@ -1103,12 +1045,12 @@ function breakPoly(pb){
 // attaching. Red scores like an apple; wind restocks the tap-puff.
 function collectCoins(t){
   const CR = P.headRadius + 0.34;          // forgiving "flew through it" reach
-  for(const c of coins){
+  for(const c of G.coins){
     if(c.dead) continue;
     if(Math.hypot(t.x-c.x, t.y-c.y) < CR){
       c.dead = true; c.vy = -1; c.fade = 1;  // tumble away like a picked apple
-      if(c.type === 'wind'){ puffs += P.puffPer; burst(c.x, c.y, '#bfe9ff'); }
-      else { apples++; updateHud(); burst(c.x, c.y, '#ffcf6a'); }
+      if(c.type === 'wind'){ G.puffs += P.puffPer; burst(c.x, c.y, '#bfe9ff'); }
+      else { G.apples++; updateHud(); burst(c.x, c.y, '#ffcf6a'); }
       sfx.coin();
     }
   }
@@ -1118,105 +1060,105 @@ function collectCoins(t){
 // Main loop — fixed 60 Hz physics, draw once per animation frame
 // -------------------------------------------------------------------
 function tick(){
-  ticks++;
-  cooldown = Math.max(0, cooldown-1);
-  world.gravity = {x:0, y:P.gravity};   // live gravity tuning
+  G.ticks++;
+  G.cooldown = Math.max(0, G.cooldown-1);
+  G.world.gravity = {x:0, y:P.gravity};   // live gravity tuning
 
   // auto climb: a beat of rest on each apple, an eased pull-back, then release
-  if(auto && gameMode==='endless' && state.mode!=='done'){
-    if(state.mode==='resting'){
-      if(autoWait < 0) autoWait = 50;
-      else if(--autoWait === 0) startAutoShot();
-    } else if(autoPlan && state.mode==='aiming'){
-      autoPlan.t++;
-      const k = Math.min(autoPlan.t/autoPlan.dur, 1);
+  if(G.auto && G.gameMode==='endless' && G.state.mode!=='done'){
+    if(G.state.mode==='resting'){
+      if(G.autoWait < 0) G.autoWait = 50;
+      else if(--G.autoWait === 0) startAutoShot();
+    } else if(G.autoPlan && G.state.mode==='aiming'){
+      G.autoPlan.t++;
+      const k = Math.min(G.autoPlan.t/G.autoPlan.dur, 1);
       const e = 1 - Math.pow(1-k, 3);   // ease-out: fast pull, gentle settle at full draw
-      aim = {x: autoPlan.from.x + (autoPlan.a.x - autoPlan.from.x)*e,
-             y: autoPlan.from.y + (autoPlan.a.y - autoPlan.from.y)*e};
-      if(autoPlan.t >= autoPlan.dur + autoPlan.hold){ autoPlan = null; release(); }
-    } else if(state.mode!=='aiming'){
-      autoWait = -1;
+      G.aim = {x: G.autoPlan.from.x + (G.autoPlan.a.x - G.autoPlan.from.x)*e,
+             y: G.autoPlan.from.y + (G.autoPlan.a.y - G.autoPlan.from.y)*e};
+      if(G.autoPlan.t >= G.autoPlan.dur + G.autoPlan.hold){ G.autoPlan = null; release(); }
+    } else if(G.state.mode!=='aiming'){
+      G.autoWait = -1;
     }
   }
 
   // pegs on patrol duty: same path logic as kinematic polygons
-  for(const p of pegs){
+  for(const p of G.pegs){
     if(p.patrol && p.base && !p.dead){
-      const off = patrolOffset(p.patrol, ticks*DT);
+      const off = patrolOffset(p.patrol, G.ticks*DT);
       if(off){ p.x = p.base.x + off.x; p.y = p.base.y + off.y; }
     }
   }
   // patrolling wood pegs drag their enemy-only collider along
-  for(const pb of pegBodies)
+  for(const pb of G.pegBodies)
     if(pb.peg.patrol) pb.body.setNextKinematicTranslation({x:pb.peg.x, y:pb.peg.y});
   // coins patrol on the same path logic (they carry no physics body)
-  for(const c of coins){
+  for(const c of G.coins){
     if(c.patrol && c.base && !c.dead){
-      const off = patrolOffset(c.patrol, ticks*DT);
+      const off = patrolOffset(c.patrol, G.ticks*DT);
       if(off){ c.x = c.base.x + off.x; c.y = c.base.y + off.y; }
     }
   }
   // spikes (fly mode) slide sideways on the same path logic
-  for(const s of spikes){
+  for(const s of G.spikes){
     if(s.patrol && s.base){
-      const off = patrolOffset(s.patrol, ticks*DT);
+      const off = patrolOffset(s.patrol, G.ticks*DT);
       if(off){ s.x = s.base.x + off.x; s.y = s.base.y + off.y; }
     }
   }
   followAnchor();   // anchors stuck onto moving bodies ride along
 
-  if(state.mode==='aiming'){
+  if(G.state.mode==='aiming'){
     const c = clampAim();
-    head.setNextKinematicTranslation(c);
-    aimPrev = c;                     // next sweep starts from the resolved spot
+    G.head.setNextKinematicTranslation(c);
+    G.aimPrev = c;                     // next sweep starts from the resolved spot
   }
-  if(state.mode==='resting'){
+  if(G.state.mode==='resting'){
     // soft tongue: tension only exists once it's stretched past its rest
     // length, so a hard catch stretches it and gets sprung back
-    const t = head.translation(), peg = state.peg;
+    const t = G.head.translation(), peg = G.state.peg;
     const dx = t.x-peg.x, dy = t.y-peg.y, d = Math.hypot(dx,dy);
     if(d > P.hang + P.maxStretch){
       // a moving anchor (or body shoving the player) stretched the tongue
       // to its absolute limit — the pad slips off cleanly, no yank
-      head.setLinearDamping(P.airDrag);
-      state = {mode:'flying', from:null, fromPhase:2, age:60};
-      cooldown = 0; stallFrames = 0;
+      G.head.setLinearDamping(P.airDrag);
+      G.state = {mode:'flying', from:null, fromPhase:2, age:60};
+      G.cooldown = 0; G.stallFrames = 0;
       sfx.slip();
     } else if(d > P.hang){
       const nx = dx/d, ny = dy/d;
-      const v = head.linvel();
+      const v = G.head.linvel();
       const vr = v.x*nx + v.y*ny;   // radial (stretch) speed
       // spring + radial damping so the stretch-bounce dissipates quickly;
       // clamped at zero because a tongue can only pull, never push
-      const fd = 0.45 * 2*Math.sqrt(P.ropeK * head.mass()) * vr;
+      const fd = 0.45 * 2*Math.sqrt(P.ropeK * G.head.mass()) * vr;
       const f = Math.max(P.ropeK * (d - P.hang) + fd, 0) * DT;
-      head.applyImpulse({x:-nx*f, y:-ny*f}, true);
+      G.head.applyImpulse({x:-nx*f, y:-ny*f}, true);
     }
   }
   // kinematic polygons patrol between their waypoints
-  for(const pb of polyBodies){
+  for(const pb of G.polyBodies){
     if(pb.def.body==='kinematic' && pb.def.patrol){
-      const off = patrolOffset(pb.def.patrol, ticks*DT);
+      const off = patrolOffset(pb.def.patrol, G.ticks*DT);
       if(off) pb.body.setNextKinematicTranslation({x:pb.base.x+off.x, y:pb.base.y+off.y});
     }
   }
-  world.step();
+  G.world.step();
 
   // teleport portals: the player mid-flight/roll, and every enemy ball —
   // send balls through a portal and they just keep coming back
-  if(portals.length){
-    if(state.mode==='flying' || state.mode==='grounded') portalHop(head, headLock, 'p');
-    for(const cb of circleBodies) portalHop(cb.body, cb, 'portLock');
+  if(G.portals.length){
+    if(G.state.mode==='flying' || G.state.mode==='grounded') portalHop(G.head, G.headLock, 'p');
+    for(const cb of G.circleBodies) portalHop(cb.body, cb, 'portLock');
   }
 
   // breakable bodies: a sudden velocity jump = a hard impact → shatter
-  for(let i=polyBodies.length-1;i>=0;i--){
-    const pb = polyBodies[i];
+  for(let i=G.polyBodies.length-1;i>=0;i--){
+    const pb = G.polyBodies[i];
     if(pb.def.body!=='dynamic' || !pb.def.breakable) continue;
     const v = pb.body.linvel();
     if(Math.hypot(v.x-pb.prevV.x, v.y-pb.prevV.y) > BREAK_DV){
       breakPoly(pb);
-      polyBodies.splice(i,1);
+      G.polyBodies.splice(i,1);
       continue;
     }
     pb.prevV = {x:v.x, y:v.y};
@@ -1224,9 +1166,9 @@ function tick(){
 
   // enemy balls are deadly on touch, same rule as thorns — they're rolling
   // hazards, not physics toys, so the player never has to wrestle one
-  if(state.mode!=='done'){
-    const t = head.translation();
-    for(const cb of circleBodies){
+  if(G.state.mode!=='done'){
+    const t = G.head.translation();
+    for(const cb of G.circleBodies){
       const bt = cb.body.translation();
       if(Math.hypot(t.x-bt.x, t.y-bt.y) < P.headRadius + (cb.def.r||0.45) + 0.06){
         gameOver();
@@ -1236,9 +1178,9 @@ function tick(){
   }
 
   // fly-mode spikes are deadly on touch (AABB vs the head circle, approximated)
-  if(state.mode!=='done' && spikes.length){
-    const t = head.translation(), r = P.headRadius;
-    for(const s of spikes){
+  if(G.state.mode!=='done' && G.spikes.length){
+    const t = G.head.translation(), r = P.headRadius;
+    for(const s of G.spikes){
       if(Math.abs(t.x - s.x) < s.hw + r && Math.abs(t.y - s.y) < s.hh + r){ gameOver(); break; }
     }
   }
@@ -1246,10 +1188,10 @@ function tick(){
   // deadly (thorn) polygons kill on touch, in any mode and any state —
   // even while aiming: a kinematic one can chase you, and dragging
   // yourself into thorns is on you.
-  if(state.mode!=='done'){
-    const t = head.translation();
+  if(G.state.mode!=='done'){
+    const t = G.head.translation();
     outer:
-    for(const pb of polyBodies){
+    for(const pb of G.polyBodies){
       if(!(MATERIALS[pb.def.mat] || {}).deadly) continue;
       const wv = polyWorldVerts(pb);
       for(let i=0;i<wv.length;i++){
@@ -1261,47 +1203,47 @@ function tick(){
   }
 
   // coin pickups: any time the axolotl is loose in the world (not mid-aim)
-  if(coins.length && state.mode!=='done' && state.mode!=='aiming')
-    collectCoins(head.translation());
+  if(G.coins.length && G.state.mode!=='done' && G.state.mode!=='aiming')
+    collectCoins(G.head.translation());
 
-  if(state.mode==='flying'){
-    state.age++;
-    const t = head.translation();
-    trail.push({x:t.x, y:t.y, life:1});
+  if(G.state.mode==='flying'){
+    G.state.age++;
+    const t = G.head.translation();
+    G.trail.push({x:t.x, y:t.y, life:1});
     if(reachedExit(t)){ win(); }
     else {
       const CR = P.headRadius + P.attachPad;
       let landed = false;
-      for(const p of pegs){
+      for(const p of G.pegs){
         if(p.dead) continue;
         const d = Math.hypot(t.x-p.x, t.y-p.y);
-        if(p===state.from){
-          if(d < CR){ if(state.fromPhase===0) state.fromPhase = 1; }
-          else if(state.fromPhase===1) state.fromPhase = 2;
+        if(p===G.state.from){
+          if(d < CR){ if(G.state.fromPhase===0) G.state.fromPhase = 1; }
+          else if(G.state.fromPhase===1) G.state.fromPhase = 2;
           // eligible again only after passing through and leaving, or after
           // a generous timeout (covers weird trajectories that never enter)
-          if(!(state.fromPhase===2 || state.age > 50) || cooldown>0) continue;
+          if(!(G.state.fromPhase===2 || G.state.age > 50) || G.cooldown>0) continue;
         }
         if(d < CR){ attach(p); landed = true; break; }
       }
       // once the axolotl has rolled to a stop it becomes grabbable in place
       if(!landed){
-        const v = head.linvel();
+        const v = G.head.linvel();
         if(Math.hypot(v.x,v.y) < 0.5){
-          if(++stallFrames > P.settle*60){
-            state = {mode:'grounded'};
+          if(++G.stallFrames > P.settle*60){
+            G.state = {mode:'grounded'};
             sfx.ground();
           }
-        } else stallFrames = 0;
+        } else G.stallFrames = 0;
       }
     }
-  } else if(state.mode==='grounded' || state.mode==='resting'){
+  } else if(G.state.mode==='grounded' || G.state.mode==='resting'){
     // still dynamic: it can swing or roll into an apple or the vortex
-    const t = head.translation();
+    const t = G.head.translation();
     if(reachedExit(t)){ win(); }
-    else if(state.mode==='grounded'){
+    else if(G.state.mode==='grounded'){
       const CR = P.headRadius + P.attachPad;
-      for(const p of pegs){
+      for(const p of G.pegs){
         if(p.dead) continue;
         if(Math.hypot(t.x-p.x, t.y-p.y) < CR){ attach(p); break; }
       }
@@ -1309,81 +1251,81 @@ function tick(){
   }
 
   // endless mode: camera ratchets upward, apples spawn ahead and fall away behind
-  if(gameMode==='endless'){
-    if(state.mode!=='done'){
-      const t = head.translation();
-      minY = Math.min(minY, t.y);
+  if(G.gameMode==='endless'){
+    if(G.state.mode!=='done'){
+      const t = G.head.translation();
+      G.minY = Math.min(G.minY, t.y);
       // camera always follows upward; downward only during a real fall —
       // the axolotl must be loose AND moving down, so neither pulling down to
       // aim nor the moment just after a launch drags the view down.
       // CAM_LINE keeps the axolotl low in the frame so most of the screen
       // shows the apples above — the ones the next jump is aimed at
-      if(camParked && !axolotlAtRest()) camParked = false;   // it moved → resume follow
+      if(G.camParked && !axolotlAtRest()) G.camParked = false;   // it moved → resume follow
       const want = Math.min(t.y - my()*CAM_LINE, 0);
-      const falling = (state.mode==='flying' || state.mode==='grounded') && head.linvel().y > 1;
+      const falling = (G.state.mode==='flying' || G.state.mode==='grounded') && G.head.linvel().y > 1;
       // parked (panned while at rest): hold the view, don't ratchet toward the player
-      if(!camParked && (want < camTarget || falling)) camTarget = want;
+      if(!G.camParked && (want < G.camTarget || falling)) G.camTarget = want;
       // fly mode's wider shaft scrolls horizontally to keep the player in frame,
       // but NOT while aiming — the world must hold still under a pull-back sling
-      if(endlessKind==='fly' && !camParked && state.mode!=='aiming')
-        camTargetX = Math.min(Math.max(t.x - mx()/2, 0), Math.max(lvlW - mx(), 0));
+      if(G.endlessKind==='fly' && !G.camParked && G.state.mode!=='aiming')
+        G.camTargetX = Math.min(Math.max(t.x - mx()/2, 0), Math.max(G.lvlW - mx(), 0));
       // generate up to whichever is higher — the target or a parked scout view —
       // so panning up to plan a shot actually shows what's up there
-      const genTo = Math.min(camTarget, camY) - 15;
-      if(endlessKind==='fly') genFlyUpTo(genTo); else genPegsUpTo(genTo);
+      const genTo = Math.min(G.camTarget, G.camY) - 15;
+      if(G.endlessKind==='fly') genFlyUpTo(genTo); else genPegsUpTo(genTo);
       // only the thorns on the ground kill you
-      if(state.mode!=='aiming' && t.y + P.headRadius > my() - SPIKE_H + 0.15){ gameOver(); }
-      const h = Math.max(0, Math.round(baseY - minY));
-      if(h !== lastShownH){ lastShownH = h; document.getElementById('height').textContent = h; }
+      if(G.state.mode!=='aiming' && t.y + P.headRadius > my() - SPIKE_H + 0.15){ gameOver(); }
+      const h = Math.max(0, Math.round(G.baseY - G.minY));
+      if(h !== G.lastShownH){ G.lastShownH = h; document.getElementById('height').textContent = h; }
     }
     // unused apples stay forever — you might catch one on the way down;
     // only harvested ones get removed once they've faded out
-    pegs = pegs.filter(p => !p.dead || p.fade > 0 || p===state.peg || p===state.from);
+    G.pegs = G.pegs.filter(p => !p.dead || p.fade > 0 || p===G.state.peg || p===G.state.from);
     // fly mode: drop spikes and uncollected coins once they're well below the
     // view so the arrays don't grow without bound over a long climb
-    if(endlessKind==='fly'){
-      const cutoff = camY + my() + 8;
-      spikes = spikes.filter(s => s.y < cutoff);
-      coins  = coins.filter(c => c.y < cutoff || (c.dead && c.fade > 0));
+    if(G.endlessKind==='fly'){
+      const cutoff = G.camY + my() + 8;
+      G.spikes = G.spikes.filter(s => s.y < cutoff);
+      G.coins  = G.coins.filter(c => c.y < cutoff || (c.dead && c.fade > 0));
     }
   }
   // harvested apples tumble away in every mode (levels keep the peg object
   // around for the score, it just stops drawing once faded out)
-  for(const p of pegs){
+  for(const p of G.pegs){
     if(p.dead && p.fade > 0){ p.vy += P.gravity*DT; p.y += p.vy*DT; p.fade -= 0.008; }
   }
   // collected coins tumble away the same way, then drop out of the list
-  for(const c of coins){
+  for(const c of G.coins){
     if(c.dead && c.fade > 0){ c.vy += P.gravity*DT; c.y += c.vy*DT; c.fade -= 0.02; }
   }
-  coins = coins.filter(c => !c.dead || c.fade > 0);
+  G.coins = G.coins.filter(c => !c.dead || c.fade > 0);
   // big levels: the camera follows in both axes, clamped to the level bounds.
   // Frozen while aiming so the world doesn't slide under the player's finger.
-  if(gameMode==='levels' && state.mode!=='done' && state.mode!=='aiming'){
-    if(camParked && !axolotlAtRest()) camParked = false;   // it moved → resume follow
-    if(!camParked){
-      const t = head.translation();
-      camTargetX = Math.min(Math.max(t.x - mx()/2, 0), Math.max(lvlW - mx(), 0));
-      camTarget  = Math.min(Math.max(t.y - my()*0.5, 0), Math.max(lvlH - my(), 0));
+  if(G.gameMode==='levels' && G.state.mode!=='done' && G.state.mode!=='aiming'){
+    if(G.camParked && !axolotlAtRest()) G.camParked = false;   // it moved → resume follow
+    if(!G.camParked){
+      const t = G.head.translation();
+      G.camTargetX = Math.min(Math.max(t.x - mx()/2, 0), Math.max(G.lvlW - mx(), 0));
+      G.camTarget  = Math.min(Math.max(t.y - my()*0.5, 0), Math.max(G.lvlH - my(), 0));
     }
   }
   // while peeking, the drag owns the camera; on release this lerp gently carries
   // the view back to the player — unless it's parked (panned while at rest), in
   // which case it holds until the axolotl moves
-  if(!peek && !camParked){
-    camX += (camTargetX - camX)*0.08;
-    camY += (camTarget - camY)*0.08;
+  if(!peek && !G.camParked){
+    G.camX += (G.camTargetX - G.camX)*0.08;
+    G.camY += (G.camTarget - G.camY)*0.08;
   }
 
   // decay effects
-  for(const q of trail) q.life -= 0.045;
-  trail = trail.filter(q=>q.life>0);
-  for(const p of particles){
+  for(const q of G.trail) q.life -= 0.045;
+  G.trail = G.trail.filter(q=>q.life>0);
+  for(const p of G.particles){
     p.x += p.vx*DT; p.y += p.vy*DT; p.vy += 4*DT; p.life -= 0.022;
   }
-  particles = particles.filter(p=>p.life>0);
-  for(const w of winds){ w.x += w.vx*DT; w.y += w.vy*DT; w.life -= 0.028; }
-  winds = winds.filter(w=>w.life>0);
+  G.particles = G.particles.filter(p=>p.life>0);
+  for(const w of G.winds){ w.x += w.vx*DT; w.y += w.vy*DT; w.life -= 0.028; }
+  G.winds = G.winds.filter(w=>w.life>0);
 }
 
 let last = performance.now(), acc = 0;
@@ -1403,15 +1345,15 @@ function frame(now){
 function gameOver(){
   trackEvent('death');
   showPublishOnWin(null);         // no publishing from the death screen
-  if(gameMode==='endless'){
-    const h = Math.max(0, Math.round(baseY - minY));
-    bestH = Math.max(bestH, h);
-    localStorage.setItem('slingBestH', bestH);
+  if(G.gameMode==='endless'){
+    const h = Math.max(0, Math.round(G.baseY - G.minY));
+    G.bestH = Math.max(G.bestH, h);
+    localStorage.setItem('slingBestH', G.bestH);
     document.getElementById('msgtext').textContent =
-      `💥 Thorned! ${h} m · 🍎 ${apples} · Best: ${bestH} m`;
+      `💥 Thorned! ${h} m · 🍎 ${G.apples} · Best: ${G.bestH} m`;
     document.getElementById('again').textContent = 'Climb again';
   } else {
-    pendingAdvance = false;
+    G.pendingAdvance = false;
     document.getElementById('msgtext').textContent = '💥 Thorned!';
     document.getElementById('again').textContent = 'Try again';
   }
@@ -1419,12 +1361,12 @@ function gameOver(){
   updateHud();
   // stay ragdoll behind the end screen: a little death-hop, then physics
   // keeps it tumbling and flopping until the reset
-  head.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
-  head.setLinearDamping(P.airDrag);
-  head.applyImpulse({x:(Math.random()-0.5)*3*head.mass(), y:-2.8*head.mass()}, true);
-  head.applyTorqueImpulse((Math.random()-0.5)*0.4*head.mass(), true);
+  G.head.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
+  G.head.setLinearDamping(P.airDrag);
+  G.head.applyImpulse({x:(Math.random()-0.5)*3*G.head.mass(), y:-2.8*G.head.mass()}, true);
+  G.head.applyTorqueImpulse((Math.random()-0.5)*0.4*G.head.mass(), true);
   sfx.ground();
-  state = {mode:'done', result:'ko'};
+  G.state = {mode:'done', result:'ko'};
 }
 
 // -------------------------------------------------------------------
@@ -1531,31 +1473,31 @@ function drawVortex(wx, wy, spin){
 function draw(now){
   ctx.clearRect(0,0,W,H);
   // biome sky: gradient + far parallax (clouds, ridges, auroras, rays…)
-  Tree.drawSky(ctx, {w:W, h:H, camX, camY, S, groundY:lvlH, biome, t:now});
+  Tree.drawSky(ctx, {w:W, h:H, camX: G.camX, camY: G.camY, S, groundY:G.lvlH, biome: G.biome, t:now});
   ctx.save();
-  ctx.translate(-camX*S, -camY*S);    // camera (x scrolls only in big levels)
+  ctx.translate(-G.camX*S, -G.camY*S);    // camera (x scrolls only in big levels)
 
   // the support structures — trunks/spires/kelp climb the world, one branch per peg
-  Tree.draw(ctx, {camX, camY, viewW:mx(), viewH:my(), groundY:lvlH,
-                  trunks:TRUNKS, S, branches, biome, t:now});
+  Tree.draw(ctx, {camX: G.camX, camY: G.camY, viewW:mx(), viewH:my(), groundY:G.lvlH,
+                  trunks:G.TRUNKS, S, branches: G.branches, biome: G.biome, t:now});
 
-  if(gameMode==='endless'){
+  if(G.gameMode==='endless'){
     // altitude markers
     ctx.font='11px system-ui,sans-serif'; ctx.textAlign='left';
     for(let h=10; h<100000; h+=10){
-      const yw = baseY - h;
-      if(yw > camY + my()) continue;
-      if(yw < camY) break;
+      const yw = G.baseY - h;
+      if(yw > G.camY + my()) continue;
+      if(yw < G.camY) break;
       ctx.setLineDash([6,8]);
       ctx.strokeStyle='rgba(255,255,255,.07)'; ctx.lineWidth=1;
-      ctx.beginPath(); ctx.moveTo(0,yw*S); ctx.lineTo(lvlW*S,yw*S); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0,yw*S); ctx.lineTo(G.lvlW*S,yw*S); ctx.stroke();
       ctx.setLineDash([]);
       ctx.fillStyle='rgba(255,255,255,.25)';
-      ctx.fillText(`${h} m`, camX*S + 8, yw*S - 4);
+      ctx.fillText(`${h} m`, G.camX*S + 8, yw*S - 4);
     }
     // thorns along the ground — span the whole floor (0..lvlW) so they stay put
     // when fly mode scrolls horizontally; off-screen spikes are just clipped
-    const tip = (my()-SPIKE_H)*S, base = my()*S, w = 0.6*S, end = lvlW*S;
+    const tip = (my()-SPIKE_H)*S, base = my()*S, w = 0.6*S, end = G.lvlW*S;
     ctx.beginPath();
     ctx.moveTo(0, base);
     for(let x=0; x<end; x+=w){ ctx.lineTo(x+w/2, tip); ctx.lineTo(x+w, base); }
@@ -1565,38 +1507,38 @@ function draw(now){
   }
 
   // obstacle blocks (levels)
-  for(const b of blocks) drawBlock(b);
+  for(const b of G.blocks) drawBlock(b);
 
   // fly-mode spike blocks (drawn before coins so a coin in the gap reads clearly)
-  for(const s of spikes) drawFlySpike(s);
+  for(const s of G.spikes) drawFlySpike(s);
 
   // designer polygons — drawn at their live physics pose
-  for(const pb of polyBodies) drawPolyBody(pb);
+  for(const pb of G.polyBodies) drawPolyBody(pb);
 
   // enemy balls, tumbling at their live physics pose
-  for(const cb of circleBodies){
+  for(const cb of G.circleBodies){
     const bt = cb.body.translation();
     drawEnemyBall(ctx, bt.x*S, bt.y*S, (cb.def.r||0.45)*S, {angle: cb.body.rotation()});
   }
 
   // teleport portals — warm rings, one colour per pair
-  for(let i=0;i<portals.length;i++){
+  for(let i=0;i<G.portals.length;i++){
     const col = PORTAL_COLS[i%PORTAL_COLS.length];
-    for(const end of [portals[i].a, portals[i].b])
-      drawPortalRing(ctx, end.x*S, end.y*S, PORTAL_R*S, col, ticks*0.04);
+    for(const end of [G.portals[i].a, G.portals[i].b])
+      drawPortalRing(ctx, end.x*S, end.y*S, PORTAL_R*S, col, G.ticks*0.04);
   }
 
   // exit vortex (levels)
-  if(exit) drawVortex(exit.x, exit.y, ticks*0.03);
+  if(G.exit) drawVortex(G.exit.x, G.exit.y, G.ticks*0.03);
 
   // trail behind the flying axolotl
-  for(const q of trail){
+  for(const q of G.trail){
     ctx.beginPath(); ctx.arc(q.x*S, q.y*S, P.headRadius*S*q.life*0.55, 0, 7);
     ctx.fillStyle = `rgba(255,159,196,${q.life*0.22})`; ctx.fill();
   }
 
   // apples (the pegs)
-  for(const p of pegs){
+  for(const p of G.pegs){
     const sprite = p.type==='wind' ? drawWindApple : drawAppleSprite;
     if(p.dead){
       if(p.fade > 0) sprite(ctx, p.x*S, p.y*S, 10, {fade:p.fade, angle:(1-p.fade)*3});
@@ -1604,26 +1546,26 @@ function draw(now){
     }
     if(p.type === 'wood') drawWoodPeg(ctx, p.x*S, p.y*S, 9);
     else sprite(ctx, p.x*S, p.y*S, 10);
-    if(p===state.peg && (state.mode==='resting' || state.mode==='aiming')){
-      const pulse = 15 + Math.sin(ticks*0.06)*1.5;
+    if(p===G.state.peg && (G.state.mode==='resting' || G.state.mode==='aiming')){
+      const pulse = 15 + Math.sin(G.ticks*0.06)*1.5;
       ctx.beginPath(); ctx.arc(p.x*S, p.y*S, pulse, 0, 7);
       ctx.strokeStyle='rgba(255,220,160,.3)'; ctx.lineWidth=1.5; ctx.stroke();
     }
   }
 
   // coins — grabbed by flying through, so they spin to read as "pick me up"
-  for(const c of coins){
+  for(const c of G.coins){
     const sprite = c.type==='wind' ? drawWindCoin : drawCoin;
     if(c.dead){
       if(c.fade > 0) sprite(ctx, c.x*S, c.y*S, 10, {fade:c.fade, angle:(1-c.fade)*4});
     } else {
-      sprite(ctx, c.x*S, c.y*S, 10, {spin: ticks*0.05 + c.x});
+      sprite(ctx, c.x*S, c.y*S, 10, {spin: G.ticks*0.05 + c.x});
     }
   }
 
   // wind streaks — short trailing lines along the gust direction
   ctx.lineCap = 'round';
-  for(const w of winds){
+  for(const w of G.winds){
     ctx.beginPath();
     ctx.moveTo((w.x - w.vx*0.14)*S, (w.y - w.vy*0.14)*S);
     ctx.lineTo(w.x*S, w.y*S);
@@ -1633,31 +1575,31 @@ function draw(now){
   }
 
   // particles
-  for(const p of particles){
+  for(const p of G.particles){
     ctx.globalAlpha = p.life;
     ctx.beginPath(); ctx.arc(p.x*S, p.y*S, 2.5+p.life*2, 0, 7);
     ctx.fillStyle = p.color; ctx.fill();
   }
   ctx.globalAlpha = 1;
 
-  const t = head.translation();
+  const t = G.head.translation();
   const hx=t.x*S, hy=t.y*S;
 
   // AI's chosen apple gets a pulsing marker while it lines up the shot
-  if(autoPlan){
-    const p = autoPlan.target;
+  if(G.autoPlan){
+    const p = G.autoPlan.target;
     ctx.beginPath(); ctx.setLineDash([4,4]);
-    ctx.arc(p.x*S, p.y*S, 16 + Math.sin(ticks*0.15)*2, 0, 7);
+    ctx.arc(p.x*S, p.y*S, 16 + Math.sin(G.ticks*0.15)*2, 0, 7);
     ctx.strokeStyle='rgba(255,215,120,.8)'; ctx.lineWidth=2; ctx.stroke();
     ctx.setLineDash([]);
   }
 
   // aim trajectory preview (mirrors real launch + gravity + air drag);
   // no guide in endless mode — you climb on skill alone (the AI shows its work)
-  if(state.mode==='aiming' && (gameMode!=='endless' || autoPlan)){
-    const peg=state.peg, a=clampAim();
+  if(G.state.mode==='aiming' && (G.gameMode!=='endless' || G.autoPlan)){
+    const peg=G.state.peg, a=clampAim();
     let dx=peg.x-a.x, dy=peg.y-a.y, d=Math.hypot(dx,dy)||1e-3;
-    const tension=Math.min(Math.max(d-state.restLen,0),P.maxStretch);
+    const tension=Math.min(Math.max(d-G.state.restLen,0),P.maxStretch);
     if(tension>=0.05){
       let vx=(dx/d)*tension*P.launch, vy=(dy/d)*tension*P.launch;
       let px=a.x, py=a.y;
@@ -1667,8 +1609,8 @@ function draw(now){
         vy += P.gravity*DT; vx*=damp; vy*=damp;
         px += vx*DT; py += vy*DT;
         ctx.lineTo(px*S,py*S);
-        if(px<0||px>lvlW||py>lvlH) break;
-        if(gameMode!=='endless' && py<0) break;
+        if(px<0||px>G.lvlW||py>G.lvlH) break;
+        if(G.gameMode!=='endless' && py<0) break;
       }
       ctx.setLineDash([4,6]); ctx.strokeStyle='rgba(255,255,255,.35)'; ctx.lineWidth=2; ctx.stroke();
       ctx.setLineDash([]);
@@ -1676,9 +1618,9 @@ function draw(now){
   }
 
   // grounded: pulsing ring shows it's grabbable in place
-  if(state.mode==='grounded'){
+  if(G.state.mode==='grounded'){
     ctx.beginPath(); ctx.setLineDash([5,5]);
-    ctx.arc(hx, hy, P.headRadius*S + 7 + Math.sin(ticks*0.1)*2, 0, 7);
+    ctx.arc(hx, hy, P.headRadius*S + 7 + Math.sin(G.ticks*0.1)*2, 0, 7);
     ctx.strokeStyle='rgba(142,240,160,.5)'; ctx.lineWidth=2; ctx.stroke();
     ctx.setLineDash([]);
   }
@@ -1686,19 +1628,19 @@ function draw(now){
   // the axolotl — its tongue replaces the rope
   {
     let axState = 'grounded', tongue = null, tension = 0;
-    if(state.mode==='resting' || state.mode==='aiming'){
-      axState = state.mode;
-      tongue = {x: state.peg.x*S, y: state.peg.y*S};
-      const d = Math.hypot(t.x-state.peg.x, t.y-state.peg.y);
-      tension = state.mode==='aiming'
-        ? Math.min(Math.max((d - state.restLen)/P.maxStretch, 0), 1)
+    if(G.state.mode==='resting' || G.state.mode==='aiming'){
+      axState = G.state.mode;
+      tongue = {x: G.state.peg.x*S, y: G.state.peg.y*S};
+      const d = Math.hypot(t.x-G.state.peg.x, t.y-G.state.peg.y);
+      tension = G.state.mode==='aiming'
+        ? Math.min(Math.max((d - G.state.restLen)/P.maxStretch, 0), 1)
         : Math.min(Math.max((d - P.hang)/1.2, 0), 1);   // hard-catch stretch
-    } else if(state.mode==='flying'){
+    } else if(G.state.mode==='flying'){
       axState = 'flying';
-    } else if(state.mode==='done'){
-      axState = state.result==='win' ? 'win' : 'ko';
+    } else if(G.state.mode==='done'){
+      axState = G.state.result==='win' ? 'win' : 'ko';
     }
-    const v = head.linvel();
+    const v = G.head.linvel();
     drawAxolotl(ctx, {
       x: hx, y: hy, r: P.headRadius*S, t: now,
       state: axState, tongue, tension,
@@ -1709,29 +1651,29 @@ function draw(now){
   ctx.restore();   // camera
 
   // biome weather in front of the world (snow / spores / bubbles)
-  Tree.drawFront(ctx, {w:W, h:H, camX, camY, S, biome, t:now});
+  Tree.drawFront(ctx, {w:W, h:H, camX: G.camX, camY: G.camY, S, biome: G.biome, t:now});
 
   // wind-puff charges — one pip per remaining tap (screen space, top-left)
   {
     ctx.font = '15px system-ui,sans-serif'; ctx.textAlign = 'left';
-    ctx.globalAlpha = puffs > 0 ? 1 : 0.35;
+    ctx.globalAlpha = G.puffs > 0 ? 1 : 0.35;
     ctx.fillText('💨', 10, 26);
-    const shown = Math.min(puffs, 20);
+    const shown = Math.min(G.puffs, 20);
     for(let i=0;i<shown;i++){
       ctx.fillStyle = 'rgba(160,215,255,.9)';
       ctx.fillRect(34 + i*9, 14, 6, 12);
     }
-    if(puffs > 20){
+    if(G.puffs > 20){
       ctx.fillStyle = 'rgba(160,215,255,.9)';
       ctx.font = '12px system-ui,sans-serif';
-      ctx.fillText(`+${puffs-20}`, 34 + 20*9 + 4, 25);
+      ctx.fillText(`+${G.puffs-20}`, 34 + 20*9 + 4, 25);
     }
     ctx.globalAlpha = 1;
   }
 
   // big levels: when the vortex is off-screen, point the way (screen space)
-  if(exit && state.mode!=='done'){
-    const ex=(exit.x-camX)*S, ey=(exit.y-camY)*S;
+  if(G.exit && G.state.mode!=='done'){
+    const ex=(G.exit.x-G.camX)*S, ey=(G.exit.y-G.camY)*S;
     if(ex<-10 || ex>W+10 || ey<-10 || ey>H+10){
       const px = Math.min(Math.max(ex, 26), W-26);
       const py = Math.min(Math.max(ey, 26), H-26);
@@ -1751,19 +1693,19 @@ function draw(now){
 // -------------------------------------------------------------------
 function applyLive(k){
   // apply parameters that can change without rebuilding the world
-  if(!world) return;
+  if(!G.world) return;
   if(k.startsWith('mat_')){
     // write back into MATERIALS, then retouch every live collider of that
     // material (walls with a mat, and all designer polygons)
     const [, mk, prop] = k.split('_');
     MATERIALS[mk][prop] = P[k];
     const M = MATERIALS[mk];
-    for(const w of wallColliders){
+    for(const w of G.wallColliders){
       if(w.mat !== mk) continue;
       w.col.setFriction(M.friction);
       w.col.setRestitution(M.restitution);
     }
-    for(const pb of polyBodies){
+    for(const pb of G.polyBodies){
       if((pb.def.mat || 'stone') !== mk) continue;
       for(let i=0;i<pb.body.numColliders();i++){
         const c = pb.body.collider(i);
@@ -1776,22 +1718,22 @@ function applyLive(k){
   }
   switch(k){
     case 'restitution':
-      headCollider.setRestitution(P.restitution);
-      wallColliders.forEach(w=>{ if(!w.mat) w.col.setRestitution(P.restitution); }); break;
+      G.headCollider.setRestitution(P.restitution);
+      G.wallColliders.forEach(w=>{ if(!w.mat) w.col.setRestitution(P.restitution); }); break;
     case 'friction':
-      headCollider.setFriction(P.friction); break;
+      G.headCollider.setFriction(P.friction); break;
     case 'floorFriction':
-      wallColliders.forEach(w=>{ if(!w.mat) w.col.setFriction(P.floorFriction); }); break;
+      G.wallColliders.forEach(w=>{ if(!w.mat) w.col.setFriction(P.floorFriction); }); break;
     case 'rollResist':
-      head.setAngularDamping(P.rollResist); break;
+      G.head.setAngularDamping(P.rollResist); break;
     case 'airDrag':
-      if(state.mode==='flying' || state.mode==='grounded') head.setLinearDamping(P.airDrag); break;
+      if(G.state.mode==='flying' || G.state.mode==='grounded') G.head.setLinearDamping(P.airDrag); break;
     case 'ropeDamp':
-      if(state.mode==='resting') head.setLinearDamping(P.ropeDamp); break;
+      if(G.state.mode==='resting') G.head.setLinearDamping(P.ropeDamp); break;
     case 'headRadius':
-      world.removeCollider(headCollider, true);
-      headCollider = world.createCollider(
-        RAPIER.ColliderDesc.ball(P.headRadius).setRestitution(P.restitution).setFriction(P.friction), head);
+      G.world.removeCollider(G.headCollider, true);
+      G.headCollider = G.world.createCollider(
+        RAPIER.ColliderDesc.ball(P.headRadius).setRestitution(P.restitution).setFriction(P.friction), G.head);
       break;
     // gravity handled per-frame; launch/stretch/hang/grab/etc read live at use-site
   }
@@ -1852,11 +1794,11 @@ async function loadGameLevels(){
   if(!SlangAPI) return;
   try{
     const r = await SlangAPI.getGameLevels();
-    LEVELS = (r.levels || []).map(l => ({...(l.level_data || {}),
+    G.LEVELS = (r.levels || []).map(l => ({...(l.level_data || {}),
       name: (l.level_data && l.level_data.name) || l.title || l.slug,
       slug: l.slug}));
     buildLevelSelect();
-    if(gameMode==='levels' && !testing) reset();   // refresh if already in levels mode
+    if(G.gameMode==='levels' && !G.testing) reset();   // refresh if already in levels mode
   }catch(e){ /* offline — no campaign, game still fully playable */ }
 }
 loadGameLevels();
@@ -1870,21 +1812,21 @@ loadGameLevels();
 // ===================================================================
 function playCommunityLevel(rec){        // rec: {apiId, data, title, creator}
   if(designing){ Designer.close(); designing = false; }
-  communityLevel = rec;
-  testing = false;
-  gameMode = 'levels';
+  G.communityLevel = rec;
+  G.testing = false;
+  G.gameMode = 'levels';
   setAuto(false);
   syncModeUI();
   reset();
 }
 // play a level that lives in ALL() (a campaign level or one of your customs)
 function playIndex(idx){
-  communityLevel = null;
-  testing = false;
+  G.communityLevel = null;
+  G.testing = false;
   if(designing){ Designer.close(); designing = false; }
-  gameMode = 'levels';
+  G.gameMode = 'levels';
   setAuto(false);
-  level = Math.max(0, Math.min(idx, ALL().length - 1));
+  G.level = Math.max(0, Math.min(idx, ALL().length - 1));
   syncModeUI();
   reset();
 }
@@ -1908,7 +1850,7 @@ function cmShowMsg(text){
 }
 // is ALL()[idx] the level currently loaded? (used to mark the active card)
 function cmIsCurrent(idx){
-  return gameMode==='levels' && !testing && !communityLevel && level===idx;
+  return G.gameMode==='levels' && !G.testing && !G.communityLevel && G.level===idx;
 }
 // a lightweight card for campaign / your levels: title + optional badge + play
 function cmSimpleCard({title, badge, current, onPlay, ariaLabel}){
@@ -1927,11 +1869,11 @@ function cmSimpleCard({title, badge, current, onPlay, ariaLabel}){
 function cmRenderCampaign(){
   cmMsg.style.display = 'none';
   cmList.innerHTML = '';
-  if(!LEVELS.length){
+  if(!G.LEVELS.length){
     cmShowMsg(SlangAPI ? 'Loading campaign…' : 'Campaign is unavailable offline.');
     return;
   }
-  LEVELS.forEach((L,i)=>{
+  G.LEVELS.forEach((L,i)=>{
     const current = cmIsCurrent(i);
     cmList.appendChild(cmSimpleCard({
       title: `${i+1}. ${L.name || 'Level'}`,
@@ -1945,12 +1887,12 @@ function cmRenderCampaign(){
 function cmRenderMine(){
   cmMsg.style.display = 'none';
   cmList.innerHTML = '';
-  if(!customLevels.length){
+  if(!G.customLevels.length){
     cmShowMsg('You haven’t made any levels yet — tap ✏️ Editor to build one.');
     return;
   }
-  customLevels.forEach((L,i)=>{
-    const idx = LEVELS.length + i;
+  G.customLevels.forEach((L,i)=>{
+    const idx = G.LEVELS.length + i;
     const current = cmIsCurrent(idx);
     cmList.appendChild(cmSimpleCard({
       title: L.name || 'Untitled',
@@ -2118,30 +2060,30 @@ const editBtn = document.getElementById('editBtn');
 // the level currently on screen, ready to load into the editor. A community
 // level opens as a local remix; endless mode has nothing to edit (null).
 function currentEditableLevel(){
-  if(gameMode!=='levels') return null;
-  if(testing) return testLevel;
-  if(communityLevel) return communityLevel.data;
-  return ALL()[level] || null;
+  if(G.gameMode!=='levels') return null;
+  if(G.testing) return G.testLevel;
+  if(G.communityLevel) return G.communityLevel.data;
+  return ALL()[G.level] || null;
 }
 editBtn.onclick = ()=>{
   if(designing){ Designer.close(); designing = false; syncModeUI(); return; }
   const current = currentEditableLevel();   // capture before clearing community-play
   designing = true;
-  communityLevel = null;   // leave community-play when opening the editor
+  G.communityLevel = null;   // leave community-play when opening the editor
   Designer.open({
     level: current || undefined,   // load the selected level straight into the editor
     getCurrent: ()=> current,
     store: {
-      list: ()=> customLevels,
+      list: ()=> G.customLevels,
       save(lvl){
         const clean = finalizeLevel(lvl);          // pure level_data, no bookkeeping
-        const i = customLevels.findIndex(c=>c.name===clean.name);
-        const prev = i>=0 ? customLevels[i] : null;
+        const i = G.customLevels.findIndex(c=>c.name===clean.name);
+        const prev = i>=0 ? G.customLevels[i] : null;
         // a fresh save means the level may have changed → must be re-won before
         // it can be (re)published; keep the apiId/published from the prior save
         const rec = {...clean, apiId: prev && prev.apiId,
                      published: prev ? !!prev.published : false, beaten:false};
-        if(i>=0) customLevels[i] = rec; else customLevels.push(rec);
+        if(i>=0) G.customLevels[i] = rec; else G.customLevels.push(rec);
         persistCustom();
         buildLevelSelect();
         syncLevelToApi(rec, clean);                // every save goes to the API
@@ -2149,30 +2091,30 @@ editBtn.onclick = ()=>{
       },
       // flip a saved+beaten draft to published; returns a promise
       publish(name){
-        return apiPublishRecord(customLevels.find(c=>c.name===name));
+        return apiPublishRecord(G.customLevels.find(c=>c.name===name));
       },
       // publish status for the designer's button (by level name)
       status(name){
-        const rec = customLevels.find(c=>c.name===name);
+        const rec = G.customLevels.find(c=>c.name===name);
         if(!rec) return {saved:false, beaten:false, published:false};
         return {saved:!!rec.apiId, beaten:!!rec.beaten, published:!!rec.published};
       },
       remove(name){
-        const i = customLevels.findIndex(c=>c.name===name);
+        const i = G.customLevels.findIndex(c=>c.name===name);
         if(i>=0){
-          customLevels.splice(i,1);
+          G.customLevels.splice(i,1);
           persistCustom();
-          level = Math.min(level, ALL().length-1);
+          G.level = Math.min(G.level, ALL().length-1);
           buildLevelSelect();
         }
       },
     },
     onTest(lvl){
       designing = false;
-      testLevel = finalizeLevel(lvl);
-      testing = true;
-      communityLevel = null;
-      gameMode = 'levels';
+      G.testLevel = finalizeLevel(lvl);
+      G.testing = true;
+      G.communityLevel = null;
+      G.gameMode = 'levels';
       setAuto(false);
       syncModeUI();
       reset();
