@@ -10,7 +10,14 @@
 //   store.remove(name)  → delete a saved level
 //   onTest(lvl)         → play this (unsaved) level now
 //   onExit()            → user closed the designer
-(function(){
+import {
+  MATERIALS, PORTAL_COLS,
+  drawSpikeFringe, drawEnemyBall, drawPortalRing,
+  drawAppleSprite, drawCoin, drawWindApple, drawWindCoin, drawWoodPeg,
+} from './render/art.js';
+import { Tree, BIOMES } from './render/tree.js';
+
+export const Designer = (function(){
 'use strict';
 const TAU = Math.PI*2;
 
@@ -1498,5 +1505,5 @@ function open(o){
   rafId = requestAnimationFrame(loop);
 }
 
-window.Designer = { open, close: hide, isActive: ()=>active };
+return { open, close: hide, isActive: ()=>active };
 })();

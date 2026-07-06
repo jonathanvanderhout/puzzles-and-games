@@ -13,7 +13,7 @@
 //   Tree.draw(ctx, {camX,camY,viewW,viewH,groundY,trunks,S,branches,biome,t})
 //                                                   inside the camera
 //   Tree.drawFront(ctx, {w,h,camX,camY,S,biome,t}) screen space, over all
-(function(){
+const _treeModule = (function(){
 'use strict';
 const TAU = Math.PI*2;
 const hash = n => { const s = Math.sin(n*127.1 + 311.7)*43758.5453; return s - Math.floor(s); };
@@ -658,6 +658,7 @@ function drawFront(ctx, o){
   if(B.front) B.front(ctx, o);
 }
 
-window.Tree = { makeBranch, draw, drawSky, drawFront, trunkX };
-window.BIOMES = BIOMES;
+return { Tree: { makeBranch, draw, drawSky, drawFront, trunkX }, BIOMES };
 })();
+
+export const { Tree, BIOMES } = _treeModule;

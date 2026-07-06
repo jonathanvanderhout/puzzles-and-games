@@ -4,7 +4,7 @@
 // Everything here is best-effort: if the server is down the game must play on,
 // so initUser and interaction logs swallow their errors. Only the explicit
 // name-change flow surfaces failures (the user is waiting on it).
-(function () {
+export const SlangAPI = (function () {
   'use strict';
 
   // Always same-origin under /api. In production a reverse proxy forwards
@@ -290,5 +290,5 @@
     }
   }
 
-  window.SlangAPI = new SlangAPIClient();
+  return new SlangAPIClient();
 })();

@@ -565,3 +565,9 @@ function drawAppleSprite(ctx, x, y, r, o={}){
   ctx.beginPath(); ctx.ellipse(-r*0.4,-r*0.45, r*0.22, r*0.34, -0.6, 0, TAU); ctx.fill();
   ctx.restore();
 }
+
+export {
+  MATERIALS, PORTAL_COLS,
+  drawSpikeFringe, drawAxolotl, drawWoodPeg, drawWindApple,
+  drawCoin, drawWindCoin, drawPortalRing, drawEnemyBall, drawAppleSprite,
+};
