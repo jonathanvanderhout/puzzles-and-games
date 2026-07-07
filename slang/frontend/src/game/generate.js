@@ -10,6 +10,7 @@ import { Tree, BIOMES } from '../render/tree.js';
 import { MATERIALS } from '../render/art.js';
 import { triangulate, polyCentroid } from './geometry.js';
 import { attach } from './mechanics.js';
+import { beginAttempt, endReplay } from './replay.js';
 import { trackEvent } from '../net/tracking.js';
 import { updateHud } from '../ui/hud.js';
 
@@ -171,6 +172,12 @@ export function genFlyUpTo(yLimit){
 }
 
 export function reset(){
+  // every attempt starts at tick 0 so the sim is a pure function of the level
+  // plus per-tick input: patrol phases always begin from the rest pose (they
+  // used to carry the phase of wall-time-since-load across resets), and replay
+  // event stamps share the same origin
+  G.ticks = 0;
+  beginAttempt();   // arm the input recorder (levels mode; no-op during replay)
   G.spikes = [];
   G.shots = 0; G.windsSent = 0; G.startT = performance.now();   // per-attempt stats for the win screen
   if(G.gameMode==='endless'){
@@ -242,6 +249,7 @@ export function reset(){
 
 // explicit restart (button / R key): records a 'reset' outcome for the attempt
 export function manualReset(){
+  if(G.replaying){ endReplay(); reset(); return; }   // just bail out of the replay
   trackEvent('reset');
   reset();
 }

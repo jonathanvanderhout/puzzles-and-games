@@ -23,6 +23,7 @@ export function currentLevelRef(){
   return L.custom ? {id:'custom-'+name, type:'user'} : {id:L.slug || name, type:'game'};
 }
 export function trackEvent(event){
+  if(G.replaying) return;   // a replay is not a fresh play — don't skew the stats
   const ref = currentLevelRef();
   if(ref && SlangAPI) SlangAPI.logInteraction(ref.id, ref.type, event);
 }

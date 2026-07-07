@@ -14,13 +14,18 @@ const winStats  = document.getElementById('winStats');
 const againBtn  = document.getElementById('again');
 const nextBtn   = document.getElementById('nextBtn');
 const browseBtn = document.getElementById('winBrowse');
+const replayBtn = document.getElementById('replayBtn');
 
-let actions = { tryAgain(){}, next(){}, browse(){} };
+let actions = { tryAgain(){}, next(){}, browse(){}, watchReplay(){} };
 export function registerWinButtons(a){ Object.assign(actions, a); }
 
 againBtn.onclick  = ()=> actions.tryAgain();
 nextBtn.onclick   = ()=> actions.next();
 browseBtn.onclick = ()=> actions.browse();
+replayBtn.onclick = ()=> actions.watchReplay();
+
+// the end-of-run callers decide whether a replay of the attempt exists
+export function showReplayButton(on){ replayBtn.style.display = on ? '' : 'none'; }
 
 // pretty-print a completion time: "12.4s" under a minute, "1:23" beyond
 function fmtTime(ms){
@@ -54,6 +59,7 @@ export function showWin(info){
   winStats.style.display = '';
   nextBtn.style.display   = info.hasNext   ? '' : 'none';
   browseBtn.style.display = info.canBrowse ? '' : 'none';
+  replayBtn.style.display = 'none';          // callers re-show it via showReplayButton
   againBtn.textContent = 'Try again';
   msg.classList.add('win');
   msg.style.display = 'flex';
@@ -65,6 +71,7 @@ export function showDeath(info){
   winStats.style.display = 'none';
   nextBtn.style.display = 'none';
   browseBtn.style.display = 'none';
+  replayBtn.style.display = 'none';          // callers re-show it via showReplayButton
   msgtext.textContent = info.text;
   againBtn.textContent = info.againLabel;
   msg.classList.remove('win');

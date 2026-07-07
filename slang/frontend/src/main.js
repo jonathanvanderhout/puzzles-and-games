@@ -19,6 +19,7 @@ import {
   patrolOffset, portalHop, breakPoly,
 } from './game/mechanics.js';
 import { genPegsUpTo, genFlyUpTo, reset, manualReset } from './game/generate.js';
+import { startReplay } from './game/replay.js';
 import { startAutoShot, setAuto, autoBtn } from './game/autoclimb.js';
 import { frame } from './game/loop.js';
 import { buildLevelSelect, registerBrowserRefresh } from './ui/levelBrowser.js';
@@ -484,6 +485,7 @@ registerWinButtons({
   tryAgain: () => reset(),                    // replay the level you just beat
   next: () => { G.communityLevel ? playNextCommunity() : playIndex(G.level + 1); },
   browse: cmOpen,
+  watchReplay: startReplay,                   // re-simulate the recorded attempt
 });
 
 for(const b of document.querySelectorAll('#cmTabs button'))

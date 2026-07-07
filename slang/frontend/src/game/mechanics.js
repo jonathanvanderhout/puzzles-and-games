@@ -10,7 +10,8 @@ import { MATERIALS } from '../render/art.js';
 import { pointInPoly, polyWorldVerts } from './geometry.js';
 import { trackEvent, ownedRecordForWin, apiPublishRecord } from '../net/tracking.js';
 import { updateHud } from '../ui/hud.js';
-import { showWin } from '../ui/winScreen.js';
+import { showWin, showReplayButton } from '../ui/winScreen.js';
+import { finishRecording, hasReplay, endReplay } from './replay.js';
 
 export function cancelAim(){
   // let go of the pull without launching — settle back onto the anchor
@@ -71,6 +72,38 @@ export function followAnchor(){
   const cr = Math.cos(rot), sr = Math.sin(rot);
   pg.x = tt.x + cr*pg.follow.lx - sr*pg.follow.ly;
   pg.y = tt.y + sr*pg.follow.lx + cr*pg.follow.ly;
+}
+
+// grab: seize the axolotl and enter aiming. From a peg the tongue keeps its
+// rest length; from a surface (or mid-flight brushing one) the anchor is the
+// nearest point ON that surface. Shared by live input (pointer.js) and replay
+// injection (replay.js) so both paths run identical code. Returns false when
+// there's nothing to grab from.
+export function beginAim(p){
+  const t = G.head.translation();
+  if(G.state.mode === 'resting'){
+    G.head.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
+    G.state = {mode:'aiming', peg: G.state.peg, restLen:P.hang};
+  } else if(G.state.mode === 'grounded' || (G.state.mode === 'flying' && nearSurface())){
+    // grab it whenever it's touching a surface — no need to wait for it to
+    // stop; the anchor is the nearest point ON the surface (a wall counts,
+    // not just the ground), so the tongue never sticks to thin air
+    G.head.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
+    const a = surfaceAnchor(t);
+    const peg = {x:a.x, y:a.y};
+    if(a.pb && a.pb.def.body !== 'static'){
+      // moving surface: remember the spot in body-local coords so the
+      // anchor rides along with it
+      const tt = a.pb.body.translation(), rot = a.pb.body.rotation();
+      const cr = Math.cos(rot), sr = Math.sin(rot);
+      const dx = a.x-tt.x, dy = a.y-tt.y;
+      peg.follow = {pb:a.pb, lx: cr*dx + sr*dy, ly: -sr*dx + cr*dy};
+    }
+    G.state = {mode:'aiming', peg, restLen: Math.min(Math.max(a.dist, P.headRadius), P.hang)};
+  } else return false;
+  G.aim = p;
+  G.aimPrev = {x:t.x, y:t.y};   // sweep origin: where the drag started
+  return true;
 }
 
 export function release(){
@@ -212,6 +245,7 @@ export function attach(peg, quiet=false){
 export function reachedExit(t){ return G.exit && Math.hypot(t.x-G.exit.x, t.y-G.exit.y) < P.exitRadius; }
 
 export function win(){
+  finishRecording();   // freeze the attempt's input stream for replay
   // apples are the collectible pegs only — wood pegs are climbable tree
   // structure, not part of the score
   const applePegs = G.pegs.filter(p=>p.type!=='wood');
@@ -263,6 +297,7 @@ export function win(){
   }
 
   showWin({title, subtitle, stats, hasNext, canBrowse});
+  showReplayButton(hasReplay());
   // offer to publish when the player just beat their own unpublished level
   showPublishOnWin(owned && !owned.published ? owned : null);
   G.head.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
@@ -270,6 +305,7 @@ export function win(){
   sfx.win();
   updateHud();
   G.state = {mode:'done', result:'win'};
+  endReplay();   // if this was a replay, hand input back
 }
 
 // the end-screen Publish button — only shown when you beat your own draft

@@ -4,12 +4,12 @@
 // two-finger / right-drag camera peek, tap-to-puff, keyboard flying, and the
 // reset / play-again buttons.
 // -------------------------------------------------------------------
-import RAPIER from 'https://cdn.jsdelivr.net/npm/@dimforge/rapier2d-compat@0.14.0/+esm';
 import { G } from '../state.js';
 import { P } from '../config/params.js';
 import { cv, W, H, S, mx, my } from '../core.js';
-import { puff, surfaceAnchor, nearSurface, cancelAim, release } from '../game/mechanics.js';
+import { puff, beginAim, cancelAim, release } from '../game/mechanics.js';
 import { manualReset } from '../game/generate.js';
+import { record } from '../game/replay.js';
 
 function pointer(e){
   const r = cv.getBoundingClientRect();
@@ -42,7 +42,7 @@ function clampCamY(y){
   return G.gameMode==='endless' ? Math.min(y, maxY) : Math.min(Math.max(y, 0), maxY);
 }
 function startPeek(sx, sy){
-  if(G.state.mode==='aiming' && !G.autoPlan) cancelAim();
+  if(G.state.mode==='aiming' && !G.autoPlan){ record('cancel'); cancelAim(); }
   peek = {sx, sy, x0:G.camX, y0:G.camY};
   // panning while at rest parks the view — it won't snap back to the axolotl
   // until it moves (launches / leaves its perch)
@@ -55,7 +55,7 @@ function movePeek(sx, sy){
   G.camY = clampCamY(peek.y0 - (sy-peek.sy)*PEEK_GAIN*(H/r.height)/S);
 }
 function down(e){
-  if(G.designing) return;
+  if(G.designing || G.replaying) return;   // a replay owns the input stream
   if(e.pointerType==='touch'){
     touchPts.set(e.pointerId, {x:e.clientX, y:e.clientY});
     if(touchPts.size === 2){
@@ -77,38 +77,19 @@ function down(e){
     // (later this will cost air apples; free while we tune the feel)
     if(dist > P.puffDead &&
        (G.state.mode==='flying' || G.state.mode==='grounded' || G.state.mode==='resting')){
+      record('puff', p);
       puff(t, p, dist);
       e.preventDefault();
     }
     return;
   }
-  if(G.state.mode === 'resting'){
-    G.head.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
-    G.state = {mode:'aiming', peg: G.state.peg, restLen:P.hang};
-  } else if(G.state.mode === 'grounded' || (G.state.mode === 'flying' && nearSurface())){
-    // grab it whenever it's touching a surface — no need to wait for it to
-    // stop; the anchor is the nearest point ON the surface (a wall counts,
-    // not just the ground), so the tongue never sticks to thin air
-    G.head.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
-    const a = surfaceAnchor(t);
-    const peg = {x:a.x, y:a.y};
-    if(a.pb && a.pb.def.body !== 'static'){
-      // moving surface: remember the spot in body-local coords so the
-      // anchor rides along with it
-      const tt = a.pb.body.translation(), rot = a.pb.body.rotation();
-      const cr = Math.cos(rot), sr = Math.sin(rot);
-      const dx = a.x-tt.x, dy = a.y-tt.y;
-      peg.follow = {pb:a.pb, lx: cr*dx + sr*dy, ly: -sr*dx + cr*dy};
-    }
-    G.state = {mode:'aiming', peg, restLen: Math.min(Math.max(a.dist, P.headRadius), P.hang)};
-  } else return;
-  G.aim = p;
-  G.aimPrev = {x:t.x, y:t.y};   // sweep origin: where the drag started
+  if(!beginAim(p)) return;
+  record('grab', p);
   cv.setPointerCapture?.(e.pointerId);
   e.preventDefault();
 }
 function move(e){
-  if(G.designing) return;
+  if(G.designing || G.replaying) return;
   if(e.pointerType==='touch' && touchPts.has(e.pointerId)){
     touchPts.set(e.pointerId, {x:e.clientX, y:e.clientY});
     if(peek && touchPts.size >= 2){
@@ -122,16 +103,17 @@ function move(e){
     e.preventDefault();
     return;
   }
-  if(G.state.mode==='aiming'){ G.aim = pointer(e); e.preventDefault(); }
+  if(G.state.mode==='aiming'){ G.aim = pointer(e); record('aim', G.aim); e.preventDefault(); }
 }
 function up(e){
-  if(G.designing) return;
+  if(G.designing || G.replaying) return;
   if(e.pointerType==='touch'){
     touchPts.delete(e.pointerId);
     if(peek && touchPts.size < 2) peek = null;   // camera eases home from here
   }
   if(e.button === 2 && peek){ peek = null; e.preventDefault(); return; }
   if(G.state.mode!=='aiming' || G.autoPlan) return;   // the AI owns its own shot
+  record('release', G.aim);
   release();
   e.preventDefault();
 }
@@ -158,11 +140,13 @@ window.addEventListener('keydown', e=>{
   const dir = PUFF_KEYS[e.key.toLowerCase()];
   if(dir){
     e.preventDefault();                      // no page scroll while flying
-    if(e.repeat) return;                     // one tap = one puff (ignore key auto-repeat)
+    if(e.repeat || G.replaying) return;      // one tap = one puff (ignore key auto-repeat)
     if(G.puffs > 0 && (G.state.mode==='flying' || G.state.mode==='grounded' || G.state.mode==='resting')){
       const t = G.head.translation();
       const mul = dir[1]===0 ? 1/3 : 1;        // left/right puffs are gentler than up/down
-      puff(t, {x:t.x+dir[0], y:t.y+dir[1]}, Math.hypot(dir[0], dir[1]), mul);
+      const p = {x:t.x+dir[0], y:t.y+dir[1]};
+      record('puff', p, mul);
+      puff(t, p, Math.hypot(dir[0], dir[1]), mul);
     }
   }
 });

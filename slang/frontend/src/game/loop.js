@@ -13,11 +13,12 @@ import {
 } from './mechanics.js';
 import { genFlyUpTo, genPegsUpTo } from './generate.js';
 import { startAutoShot } from './autoclimb.js';
+import { replayInject, finishRecording, hasReplay, endReplay } from './replay.js';
 import { draw } from '../render/draw.js';
 import { sfx } from '../audio/sfx.js';
 import { trackEvent } from '../net/tracking.js';
 import { updateHud } from '../ui/hud.js';
-import { showDeath } from '../ui/winScreen.js';
+import { showDeath, showReplayButton } from '../ui/winScreen.js';
 import { axolotlAtRest, peek } from '../input/pointer.js';
 
 // coins are picked up just by flying/rolling through them — no aiming, no
@@ -39,6 +40,7 @@ export function collectCoins(t){
 // Main loop — fixed 60 Hz physics, draw once per animation frame
 // -------------------------------------------------------------------
 export function tick(){
+  replayInject();   // replaying: re-apply the events recorded just before this tick
   G.ticks++;
   G.cooldown = Math.max(0, G.cooldown-1);
   G.world.gravity = {x:0, y:P.gravity};   // live gravity tuning
@@ -323,6 +325,7 @@ export function frame(now){
 }
 
 export function gameOver(){
+  finishRecording();              // freeze the attempt's input stream for replay
   trackEvent('death');
   showPublishOnWin(null);         // no publishing from the death screen
   if(G.gameMode==='endless'){
@@ -334,6 +337,7 @@ export function gameOver(){
   } else {
     showDeath({text: '💥 Thorned!', againLabel: 'Try again'});
   }
+  showReplayButton(hasReplay());
   updateHud();
   // stay ragdoll behind the end screen: a little death-hop, then physics
   // keeps it tumbling and flopping until the reset
@@ -343,4 +347,5 @@ export function gameOver(){
   G.head.applyTorqueImpulse((Math.random()-0.5)*0.4*G.head.mass(), true);
   sfx.ground();
   G.state = {mode:'done', result:'ko'};
+  endReplay();                    // if this was a replay, hand input back
 }
