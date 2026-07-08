@@ -13,6 +13,7 @@ const API_TARGET = process.env.API_TARGET || 'http://localhost:8000';
 
 export default defineConfig({
   server: {
+    host: true,   
     proxy: {
       // /api/users → <API_TARGET>/users (strip the prefix, matching prod).
       '^/api/': {

@@ -38,6 +38,7 @@ await page.evaluate(async () => {
   G.communityLevel = null; G.testing = false;
   G.level = G.LEVELS.length;          // first custom level
   reset();
+  document.body.dataset.screen = 'play';   // app shell: the loop pauses on Home
 });
 
 // instrument: capture head position after every physics step, keyed by tick

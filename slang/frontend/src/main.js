@@ -51,19 +51,28 @@ await RAPIER.init();
 // in net/tracking.js.
 
 
+// -------------------------------------------------------------------
+// App-shell navigation: two full-screen states, Home and Play, swapped by
+// body[data-screen]. The game loop pauses itself while Home is showing
+// (see frame() in game/loop.js), so the world stays warm without simulating.
+// -------------------------------------------------------------------
+function goPlay(){ document.body.dataset.screen = 'play'; }
+function goHome(){
+  document.body.dataset.screen = 'home';
+  document.getElementById('homeBest').textContent = G.bestH;   // refresh the menu stat
+}
+
 // the toggle's three keys map onto (gameMode, endlessKind)
 function modeKey(){ return G.gameMode==='levels' ? 'levels' : G.endlessKind; }
 function syncModeUI(){
   const lv = G.gameMode==='levels';
   const key = modeKey();                       // 'fling' | 'fly' | 'levels'
-  // segmented toggle reflects the CURRENT mode
-  for(const b of document.querySelectorAll('#modeToggle button')){
+  // home mode cards reflect the CURRENT mode (harmless while Play is showing)
+  for(const b of document.querySelectorAll('#modeCards [data-mode]')){
     const on = b.dataset.mode === key;
     b.classList.toggle('on', on);
-    b.setAttribute('aria-selected', on ? 'true' : 'false');
   }
   document.getElementById('pegBox').style.display = lv ? '' : 'none';
-  document.getElementById('browseBtn').style.display = (lv && !G.testing) ? '' : 'none';
   document.getElementById('endlessBox').style.display = lv ? 'none' : '';
   // the auto-climber only understands apple-fling; hide it in fly & levels
   autoBtn.style.display = (!lv && G.endlessKind==='fling') ? '' : 'none';
@@ -83,8 +92,21 @@ function setMode(mode){
   syncModeUI();
   reset();
 }
-for(const b of document.querySelectorAll('#modeToggle button'))
-  b.onclick = ()=> setMode(b.dataset.mode);
+// Home mode cards: pick a mode and enter the Play screen. Picking the mode you
+// were already in restarts it fresh (setMode no-ops when the mode is unchanged),
+// so leaving and re-entering always begins a new attempt rather than resuming.
+function pickMode(mode){
+  const fresh = mode !== modeKey();
+  setMode(mode);              // rebuilds the world when the mode actually changes
+  if(!fresh) manualReset();   // same mode → force a clean restart
+  goPlay();
+}
+for(const b of document.querySelectorAll('#modeCards [data-mode]'))
+  b.onclick = ()=> pickMode(b.dataset.mode);
+// the Levels card opens the browser; choosing a level enters Play (see playIndex)
+document.getElementById('levelsCard').onclick = ()=> cmOpen();
+// the only in-run control the player needs: leave back to the menu
+document.getElementById('leaveBtn').onclick = goHome;
 
 // Sound (sfx table + mute state) lives in audio/sfx.js.
 document.getElementById('mute').onclick = (e)=>{
@@ -110,20 +132,16 @@ document.addEventListener('fullscreenchange', ()=>{
   fsBtn.title = on ? 'Exit fullscreen' : 'Fullscreen';
 });
 
-// ⋯ overflow menu — on phones the peripheral utilities collapse behind this.
-// (On desktop #utilGroup is always inline and #moreBtn is hidden by CSS.)
-const moreBtn = document.getElementById('moreBtn');
-const utilGroup = document.getElementById('utilGroup');
-function closeUtilMenu(){ utilGroup.classList.remove('open'); moreBtn.setAttribute('aria-expanded','false'); }
-moreBtn.onclick = (e)=>{
-  e.stopPropagation();
-  const open = utilGroup.classList.toggle('open');
-  moreBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
-};
-// picking any utility, or tapping outside, dismisses the menu
-utilGroup.addEventListener('click', ()=> closeUtilMenu());
-document.addEventListener('click', e=>{
-  if(utilGroup.classList.contains('open') && !e.target.closest('#utilWrap')) closeUtilMenu();
+// Settings sheet — the peripheral utilities (sound, fullscreen, profile) live
+// here, reached from the Home screen's ⚙ button rather than cluttering the HUD.
+const settingsModal = document.getElementById('settingsModal');
+function openSettings(){ settingsModal.style.display = 'flex'; }
+function closeSettings(){ settingsModal.style.display = 'none'; }
+document.getElementById('settingsBtn').onclick = openSettings;
+document.getElementById('setClose').onclick = closeSettings;
+settingsModal.addEventListener('click', e=>{ if(e.target===settingsModal) closeSettings(); });
+document.addEventListener('keydown', e=>{
+  if(e.key==='Escape' && settingsModal.style.display==='flex') closeSettings();
 });
 
 // player identity: the clickable name (shown on levels they share). Falls back
@@ -285,6 +303,7 @@ function playCommunityLevel(rec){        // rec: {apiId, data, title, creator}
   setAuto(false);
   syncModeUI();
   reset();
+  goPlay();
 }
 // play a level that lives in ALL() (a campaign level or one of your customs)
 function playIndex(idx){
@@ -296,6 +315,7 @@ function playIndex(idx){
   G.level = Math.max(0, Math.min(idx, ALL().length - 1));
   syncModeUI();
   reset();
+  goPlay();
 }
 
 const communityModal = document.getElementById('communityModal');
@@ -476,8 +496,6 @@ function cmClose(){
   cmReqToken++;                                   // drop any in-flight request
   if(cmLastFocus && cmLastFocus.focus) cmLastFocus.focus();  // restore focus
 }
-document.getElementById('browseBtn').onclick = cmOpen;
-
 // Win-screen actions. "Next level" depends on which list you're playing: a
 // community level walks the browsed community list; campaign / your-own levels
 // advance by index through ALL(). win() only shows the button when a next exists.
@@ -496,6 +514,8 @@ for(const b of cmSorts.querySelectorAll('button')){
 }
 document.getElementById('cmClose').onclick = cmClose;
 communityModal.addEventListener('click', e=>{ if(e.target===communityModal) cmClose(); });
+// note: the Levels browser is opened from the Home card and the win screen
+// (registerWinButtons.browse); there is no standalone HUD browse button anymore.
 document.addEventListener('keydown', e=>{
   if(e.key==='Escape' && communityModal.style.display==='flex') cmClose();
 });
@@ -599,13 +619,20 @@ editBtn.onclick = ()=>{
       setAuto(false);
       syncModeUI();
       reset();
+      goPlay();               // testing a level drops you straight into Play
     },
-    onExit(){ G.designing = false; },
+    onExit(){ G.designing = false; goHome(); },
   });
 };
 
+// the tuning-slider panel is a developer tool, not part of the casual UX —
+// it only appears when the URL carries ?dev (or #dev)
+if(/\bdev\b/.test(location.search) || location.hash==='#dev')
+  document.body.classList.add('dev');
+
 buildLevelSelect();
 buildSliders();
-syncModeUI();          // reflect the starting mode on the segmented toggle
-reset();
+syncModeUI();          // reflect the starting mode on the home cards
+reset();               // build the default (fling) world so Play is ready to enter
+goHome();              // ...but the app opens on the Home menu
 requestAnimationFrame(frame);
