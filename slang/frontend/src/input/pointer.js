@@ -7,7 +7,7 @@
 import { G } from '../state.js';
 import { P } from '../config/params.js';
 import { cv, W, H, S, mx, my } from '../core.js';
-import { puff, beginAim, cancelAim, release } from '../game/mechanics.js';
+import { puff, beginAim, cancelAim, release, nearSurface } from '../game/mechanics.js';
 import { manualReset } from '../game/generate.js';
 import { record } from '../game/replay.js';
 
@@ -20,6 +20,17 @@ function pointer(e){
 // view to scout the level; on release the camera eases back to the player ----
 export let peek = null;          // {sx, sy, x0, y0} — drag origin + camera at grab
 const touchPts = new Map();      // live touch pointers (two = peek gesture)
+// relative aiming: a drag can start ANYWHERE on screen, not just on the axolotl.
+// aimOrigin is where the finger went down; aimRest is the pouch's rest spot at
+// that moment. The pull = aimRest + (finger - aimOrigin), so the axolotl rides
+// the drag delta from its rest point and the finger never has to cover it.
+let aimOrigin = null, aimRest = null;
+// what a touch means depends on the axolotl's situation, not where you tapped:
+// on/near a surface (or hanging from a peg) → grab & aim; loose in the air → puff
+function canGrab(){
+  if(G.state.mode==='resting' || G.state.mode==='grounded') return true;
+  return G.state.mode==='flying' && nearSurface();
+}
 // peeking is a planning move: only while attached to a peg (apple) — that way
 // mid-flight taps stay unambiguous, so puffs always fire instantly with no
 // two-finger gesture watching to steal the first finger
@@ -71,22 +82,25 @@ function down(e){
   if(e.button === 2){ if(canPeek()) startPeek(e.clientX, e.clientY); e.preventDefault(); return; }
   if(peek) return;                       // panning — no aiming or puffing
   const p = pointer(e), t = G.head.translation();
-  const dist = Math.hypot(p.x-t.x, p.y-t.y);
-  if(dist >= P.grabRadius){
-    // tap clearly away from the player: a puff of wind blows it toward the tap
-    // (later this will cost air apples; free while we tune the feel)
-    if(dist > P.puffDead &&
-       (G.state.mode==='flying' || G.state.mode==='grounded' || G.state.mode==='resting')){
+  if(canGrab()){
+    // grab & aim from anywhere: seed the pull at zero (aim == rest) so there's
+    // no jump, then move() rides the drag delta from here
+    aimOrigin = p;
+    aimRest = {x:t.x, y:t.y};
+    if(!beginAim(aimRest)) return;
+    record('grab', aimRest);
+    cv.setPointerCapture?.(e.pointerId);
+    e.preventDefault();
+  } else if(G.state.mode==='flying'){
+    // loose in the air: a puff of wind toward the tap. A tap right on the
+    // axolotl has no clear direction, so it's a dead zone.
+    const dist = Math.hypot(p.x-t.x, p.y-t.y);
+    if(dist > P.puffDead){
       record('puff', p);
       puff(t, p, dist);
       e.preventDefault();
     }
-    return;
   }
-  if(!beginAim(p)) return;
-  record('grab', p);
-  cv.setPointerCapture?.(e.pointerId);
-  e.preventDefault();
 }
 function move(e){
   if(G.designing || G.replaying) return;
@@ -103,7 +117,12 @@ function move(e){
     e.preventDefault();
     return;
   }
-  if(G.state.mode==='aiming'){ G.aim = pointer(e); record('aim', G.aim); e.preventDefault(); }
+  if(G.state.mode==='aiming'){
+    const f = pointer(e);        // relative pull: the drag delta rides from the rest point
+    G.aim = {x: aimRest.x + (f.x - aimOrigin.x), y: aimRest.y + (f.y - aimOrigin.y)};
+    record('aim', G.aim);
+    e.preventDefault();
+  }
 }
 function up(e){
   if(G.designing || G.replaying) return;

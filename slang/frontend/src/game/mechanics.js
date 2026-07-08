@@ -31,8 +31,10 @@ export function cancelAim(){
 export function surfaceAnchor(t){
   let best = null;
   const consider = (x, y, d, pb)=>{ if(!best || d < best.dist) best = {x, y, dist:d, pb: pb||null}; };
-  consider(0, t.y, Math.abs(t.x));                       // left wall
-  consider(G.lvlW, t.y, Math.abs(G.lvlW-t.x));               // right wall
+  // the left/right side walls are deliberately NOT grabbable — that lets the
+  // player puff straight up a wall instead of sticking to it. They're still
+  // solid (the axolotl bounces off), just not tongue anchors. Only horizontal
+  // surfaces (floor/ceiling) and placed blocks/polygons anchor.
   consider(t.x, G.lvlH, Math.abs(G.lvlH-t.y));               // floor
   if(G.gameMode!=='endless') consider(t.x, 0, Math.abs(t.y));  // ceiling only in levels
   for(const b of G.blocks){
