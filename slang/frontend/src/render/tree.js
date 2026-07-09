@@ -615,19 +615,19 @@ function frontAbyss(ctx, o){
 // registry + entry points
 // ====================================================================
 const BIOMES = {
-  orchard: {label:'🍎 Orchard',
+  orchard: {label:'Orchard',
     sky: skyOrchard, structure: drawTrunkOrchard, branch: branchOrchard,
     ground: ['#1d2a20', 'rgba(63,143,79,.8)']},
-  tundra: {label:'❄️ Frostpeak',
+  tundra: {label:'Frostpeak',
     sky: skyTundra, structure: drawSpire, branch: branchTundra,
     front: frontTundra, ground: ['#dfeefc', 'rgba(255,255,255,.9)']},
-  cavern: {label:'💎 Crystal cavern',
+  cavern: {label:'Crystal cavern',
     sky: skyCavern, structure: drawPillar, branch: branchCavern,
     front: frontCavern, ground: ['#1c1530', 'rgba(101,230,255,.35)']},
-  cloudtop: {label:'☁️ Cloudtop',
+  cloudtop: {label:'Cloudtop',
     sky: skyCloudtop, structure: drawBeanstalk, branch: branchCloudtop,
     ground: ['rgba(255,255,255,.85)', 'rgba(255,255,255,.9)']},
-  abyss: {label:'🌊 Kelp abyss',
+  abyss: {label:'Kelp abyss',
     sky: skyAbyss, structure: drawKelp, branch: branchAbyss,
     front: frontAbyss, ground: ['#8a7a55', 'rgba(196,178,128,.9)']},
 };

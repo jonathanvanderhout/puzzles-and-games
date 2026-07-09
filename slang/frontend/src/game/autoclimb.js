@@ -6,6 +6,7 @@ import { G } from '../state.js';
 import { P } from '../config/params.js';
 import { mx, my, DT, SPIKE_H } from '../core.js';
 import { attach } from './mechanics.js';
+import { icon } from '../ui/icons.js';
 
 // -------------------------------------------------------------------
 // Auto climb — sweeps launch angle × tension, simulates each shot with
@@ -65,7 +66,7 @@ export const autoBtn = document.getElementById('autoBtn');
 
 export function setAuto(on){
   G.auto = on;
-  autoBtn.textContent = on ? '🤖 Auto: on' : '🤖 Auto';
+  autoBtn.innerHTML = icon('bot') + (on ? ' Auto: on' : ' Auto');
   autoBtn.classList.toggle('on', on);
   G.autoWait = -1;
   if(!on && G.autoPlan){

@@ -16,6 +16,8 @@ import {
   drawAppleSprite, drawCoin, drawWindApple, drawWindCoin, drawWoodPeg,
 } from './render/art.js';
 import { Tree, BIOMES } from './render/tree.js';
+import { icon } from './ui/icons.js';
+import { spriteImg } from './ui/sprites.js';
 
 export const Designer = (function(){
 'use strict';
@@ -211,13 +213,13 @@ function buildDOM(){
       Double-click edge: add vertex · Double-click vertex: remove · H/V: flip · R: rotate 45° ·
       Ctrl+Z: undo · Right-click: options</div>
     <div id="sdMenu">
-      <h3>✏️ Level Designer <button id="sdExit" style="width:auto;padding:4px 10px">✕</button></h3>
-      <button id="sdTest" class="primary">▶ Test level</button>
+      <h3>${icon('pencil')} Level Designer <button id="sdExit" style="width:auto;padding:4px 10px">${icon('x')}</button></h3>
+      <button id="sdTest" class="primary">${icon('chevron-right')} Test level</button>
       <label>Level name</label>
       <input id="sdName" maxlength="30">
       <div class="duo">
-        <button id="sdSave" class="half">💾 Save</button>
-        <button id="sdPublish" class="half">📤 Publish</button>
+        <button id="sdSave" class="half">${icon('save')} Save</button>
+        <button id="sdPublish" class="half">${icon('upload')} Publish</button>
       </div>
       <div id="sdPublishMsg" style="display:none;font-size:11px;margin-top:4px"></div>
       <div class="duo">
@@ -231,19 +233,19 @@ function buildDOM(){
         <label style="margin-top:0">Create</label>
         <div class="duo">
           <button id="sdAddPoly" class="half">▰ Polygon</button>
-          <button id="sdAddApple" class="half">🍎 Apple</button>
+          <button id="sdAddApple" class="half">${spriteImg('apple')} Apple</button>
         </div>
         <div class="duo">
-          <button id="sdAddWood" class="half">🪵 Wood peg</button>
-          <button id="sdAddWind" class="half">💨 Wind apple</button>
+          <button id="sdAddWood" class="half">${spriteImg('wood')} Wood peg</button>
+          <button id="sdAddWind" class="half">${spriteImg('wind')} Wind apple</button>
         </div>
         <div class="duo">
-          <button id="sdAddCircle" class="half">😠 Enemy ball</button>
-          <button id="sdAddPortal" class="half">🔥 Portal pair</button>
+          <button id="sdAddCircle" class="half">${spriteImg('enemy')} Enemy ball</button>
+          <button id="sdAddPortal" class="half">${spriteImg('portal')} Portal pair</button>
         </div>
         <div class="duo">
-          <button id="sdAddCoin" class="half">🔴 Red coin</button>
-          <button id="sdAddWindCoin" class="half">🔵 Wind coin</button>
+          <button id="sdAddCoin" class="half">${spriteImg('redcoin')} Red coin</button>
+          <button id="sdAddWindCoin" class="half">${spriteImg('windcoin')} Wind coin</button>
         </div>
       </div>
       <div class="sec">
@@ -268,9 +270,9 @@ function buildDOM(){
         <div id="sdPegWrap" style="display:none">
           <label>Peg type</label>
           <div id="sdPegType">
-            <button data-ptype="apple">🍎 Apple</button>
-            <button data-ptype="wood">🪵 Wood</button>
-            <button data-ptype="wind">💨 Wind</button>
+            <button data-ptype="apple">${spriteImg('apple')} Apple</button>
+            <button data-ptype="wood">${spriteImg('wood')} Wood</button>
+            <button data-ptype="wind">${spriteImg('wind')} Wind</button>
           </div>
           <label>Motion</label>
           <div id="sdPegBody">
@@ -281,8 +283,8 @@ function buildDOM(){
         <div id="sdCoinWrap" style="display:none">
           <label>Coin type</label>
           <div id="sdCoinType">
-            <button data-ctype="red">🔴 Red</button>
-            <button data-ctype="wind">🔵 Wind</button>
+            <button data-ctype="red">${spriteImg('redcoin')} Red</button>
+            <button data-ctype="wind">${spriteImg('windcoin')} Wind</button>
           </div>
           <label>Motion</label>
           <div id="sdCoinBody">
@@ -294,7 +296,7 @@ function buildDOM(){
           <label>Patrol speed (m/s) — drag the ◆ handles to shape the path</label>
           <input id="sdPatrolSpeed" type="number" min="0.2" max="12" step="0.1">
           <div class="chk"><input type="checkbox" id="sdPatrolLoop"><span>Loop (circuit, needs 2+ points)</span></div>
-          <button id="sdAddWp">✚ Add patrol waypoint</button>
+          <button id="sdAddWp">${icon('plus')} Add patrol waypoint</button>
         </div>
       </div>
       <div class="sec">
@@ -302,10 +304,10 @@ function buildDOM(){
         <select id="sdSaved"><option value="">— choose —</option></select>
         <div class="duo" style="margin-top:4px">
           <button id="sdLoad" class="half">Load</button>
-          <button id="sdDelete" class="half">🗑 Delete</button>
+          <button id="sdDelete" class="half">${icon('trash-2')} Delete</button>
         </div>
-        <button id="sdImport">⤓ Load playing level</button>
-        <button id="sdNew">✚ New level</button>
+        <button id="sdImport">${icon('download')} Load playing level</button>
+        <button id="sdNew">${icon('plus')} New level</button>
       </div>
     </div>
     <div id="sdCtx"></div>`;
@@ -528,13 +530,13 @@ function updatePublishBtn(){
   if(msg) msg.style.display = 'none';
   if(!status){                              // no API / store — hide the affordance
     btn.classList.add('off'); btn.title = 'Publishing needs the server';
-    btn.textContent = '📤 Publish'; btn.dataset.reason = 'Publishing needs the server'; return;
+    btn.innerHTML = icon('upload') + ' Publish'; btn.dataset.reason = 'Publishing needs the server'; return;
   }
   if(status.published){
-    btn.classList.add('done'); btn.textContent = '✓ Published';
+    btn.classList.add('done'); btn.innerHTML = icon('check') + ' Published';
     btn.title = 'This level is public'; btn.dataset.reason = ''; return;
   }
-  btn.textContent = '📤 Publish';
+  btn.innerHTML = icon('upload') + ' Publish';
   if(status.saved && status.beaten){
     btn.classList.add('ready'); btn.title = 'Publish this level'; btn.dataset.reason = '';
   } else {

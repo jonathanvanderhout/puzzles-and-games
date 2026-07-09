@@ -1,4 +1,5 @@
 import { G, ALL } from '../state.js';
+import { icon } from './icons.js';
 
 // The on-screen HUD tally. Endless shows apples + best height; levels show the
 // lit-peg/red-coin score, the total, and the level indicator. Called from the
@@ -16,7 +17,7 @@ export function updateHud(){
     document.getElementById('score').textContent =
       applePegs.filter(p=>p.lit).length + (G.redCoinTotal - redLeft);
     document.getElementById('total').textContent = applePegs.length + G.redCoinTotal;
-    document.getElementById('lvl').textContent =
-      G.communityLevel ? '🌐' : (G.testing ? 'TEST' : `${G.level+1}/${ALL().length}`);
+    document.getElementById('lvl').innerHTML =
+      G.communityLevel ? icon('globe') : (G.testing ? 'TEST' : `${G.level+1}/${ALL().length}`);
   }
 }

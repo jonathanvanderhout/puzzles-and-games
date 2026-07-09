@@ -7,6 +7,9 @@
 // registerWinButtons() so the entry module wires them (Next level, in
 // particular, needs to know which level list you're playing through).
 
+import { icon } from './icons.js';
+import { spriteImg } from './sprites.js';
+
 const msg       = document.getElementById('msg');
 const msgtext   = document.getElementById('msgtext');
 const winSub    = document.getElementById('winSub');
@@ -42,11 +45,11 @@ function tile(value, label){
 
 // stats: {apples:{lit,total}, redCoins:{got,total}|null, shots, winds, timeMs}
 function renderStats(stats){
-  const tiles = [ tile(`${stats.apples.lit}/${stats.apples.total}`, '🍎 apples') ];
-  if(stats.redCoins) tiles.push(tile(`${stats.redCoins.got}/${stats.redCoins.total}`, '🔴 red coins'));
-  tiles.push(tile(stats.shots, '🎯 shots'));
-  if(stats.winds) tiles.push(tile(stats.winds, '💨 winds'));
-  tiles.push(tile(fmtTime(stats.timeMs), '⏱ time'));
+  const tiles = [ tile(`${stats.apples.lit}/${stats.apples.total}`, spriteImg('apple') + ' apples') ];
+  if(stats.redCoins) tiles.push(tile(`${stats.redCoins.got}/${stats.redCoins.total}`, spriteImg('redcoin') + ' red coins'));
+  tiles.push(tile(stats.shots, icon('target') + ' shots'));
+  if(stats.winds) tiles.push(tile(stats.winds, icon('wind') + ' winds'));
+  tiles.push(tile(fmtTime(stats.timeMs), icon('timer') + ' time'));
   return tiles.join('');
 }
 

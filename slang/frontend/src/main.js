@@ -24,6 +24,8 @@ import { startAutoShot, setAuto, autoBtn } from './game/autoclimb.js';
 import { frame } from './game/loop.js';
 import { buildLevelSelect, registerBrowserRefresh } from './ui/levelBrowser.js';
 import { registerWinButtons } from './ui/winScreen.js';
+import { hydrateIcons, icon } from './ui/icons.js';
+import { hydrateSprites } from './ui/sprites.js';
 import './input/pointer.js';   // side-effect: pointer/keyboard/reset/again wiring
 await RAPIER.init();
 
@@ -111,7 +113,7 @@ document.getElementById('leaveBtn').onclick = goHome;
 // Sound (sfx table + mute state) lives in audio/sfx.js.
 document.getElementById('mute').onclick = (e)=>{
   const m = toggleMute();
-  e.currentTarget.textContent = m ? '🔇 Muted' : '🔊 Sound';
+  e.currentTarget.innerHTML = (m ? icon('volume-x') : icon('volume-2')) + (m ? ' Muted' : ' Sound');
 };
 
 // Fullscreen — the game plays best without the mobile browser chrome eating
@@ -128,7 +130,7 @@ fsBtn.onclick = ()=>{
 };
 document.addEventListener('fullscreenchange', ()=>{
   const on = !!(document.fullscreenElement || document.webkitFullscreenElement);
-  fsBtn.textContent = on ? '🡼 Exit' : '⛶ Fullscreen';
+  fsBtn.innerHTML = on ? icon('minimize') + ' Exit' : icon('maximize') + ' Fullscreen';
   fsBtn.title = on ? 'Exit fullscreen' : 'Fullscreen';
 });
 
@@ -149,7 +151,9 @@ document.addEventListener('keydown', e=>{
 const nameBtn = document.getElementById('nameBtn');
 function refreshNameBtn(){
   const name = SlangAPI && SlangAPI.getPublicName();
-  nameBtn.textContent = '👤 ' + (name || 'Guest');
+  // icon is trusted markup; the name is user-set, so keep it a text node
+  nameBtn.innerHTML = icon('user') + ' ';
+  nameBtn.append(name || 'Guest');
 }
 nameBtn.onclick = ()=>{
   if(!SlangAPI) return;
@@ -348,7 +352,7 @@ function cmSimpleCard({title, badge, current, onPlay, ariaLabel}){
   const badgeHtml = badge ? ` <span class="cmBadge ${badge.cls}">${escapeHtml(badge.text)}</span>` : '';
   card.innerHTML =
     `<div class="meta"><div class="title">${escapeHtml(title)}${badgeHtml}</div></div>` +
-    `<div class="cmGo" aria-hidden="true">▶</div>`;
+    `<div class="cmGo" aria-hidden="true">${icon('chevron-right')}</div>`;
   card.onclick = ()=> { cmClose(); onPlay(); };
   return card;
 }
@@ -376,7 +380,7 @@ function cmRenderMine(){
   cmMsg.style.display = 'none';
   cmList.innerHTML = '';
   if(!G.customLevels.length){
-    cmShowMsg('You haven’t made any levels yet — tap ✏️ Editor to build one.');
+    cmShowMsg('You haven’t made any levels yet — tap “Make a level” to build one.');
     return;
   }
   G.customLevels.forEach((L,i)=>{
@@ -629,6 +633,8 @@ editBtn.onclick = ()=>{
 if(/\bdev\b/.test(location.search) || location.hash==='#dev')
   document.body.classList.add('dev');
 
+hydrateIcons();        // fill <span data-icon> chrome placeholders with Lucide SVG
+hydrateSprites();      // fill <span data-sprite> placeholders with game-art canvases
 buildLevelSelect();
 buildSliders();
 syncModeUI();          // reflect the starting mode on the home cards
