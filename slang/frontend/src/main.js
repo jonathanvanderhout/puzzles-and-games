@@ -11,12 +11,12 @@ import { polyCentroid, pointInPoly, triangulate, polyWorldVerts, distToSeg } fro
 import { PARAMS, P, DEFAULTS } from './config/params.js';
 import { sfx, toggleMute } from './audio/sfx.js';
 import { G, persistCustom, ALL } from './state.js';
-import { cv, ctx, W, H, S, mx, my, DT, START, CAM_LINE, SPIKE_H, FLY, GROUPS, PORTAL_R, BREAK_DV, trunksFor } from './core.js';
+import { cv, ctx, W, H, S, mx, my, DT, START, CAM_LINE, SPIKE_H, FLY, GROUPS, PORTAL_R, trunksFor } from './core.js';
 import { trackEvent, ownedRecordForWin, coreSig, cleanLevel, apiPublishRecord, syncLevelToApi } from './net/tracking.js';
 import {
   cancelAim, surfaceAnchor, nearSurface, followAnchor, release, clampAim,
   puff, burst, attach, reachedExit, win, showPublishOnWin,
-  patrolOffset, portalHop, breakPoly,
+  patrolOffset, portalHop,
 } from './game/mechanics.js';
 import { genPegsUpTo, genFlyUpTo, reset, manualReset } from './game/generate.js';
 import { startReplay } from './game/replay.js';
@@ -539,7 +539,6 @@ function finalizeLevel(lvl){
     polys: (lvl.polys||[]).map(pl=>({
       verts: pl.verts.map(v=>({x:v.x, y:v.y})),
       mat: pl.mat, body: pl.body||'static',
-      breakable: pl.breakable ? true : undefined,
       patrol: keepPatrol(pl.patrol),
     })),
     circles: (lvl.circles||[]).map(c=>({x:c.x, y:c.y, r:c.r||0.45})),

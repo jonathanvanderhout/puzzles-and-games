@@ -4,12 +4,12 @@
 import RAPIER from 'https://cdn.jsdelivr.net/npm/@dimforge/rapier2d-compat@0.14.0/+esm';
 import { G } from '../state.js';
 import { P } from '../config/params.js';
-import { DT, mx, my, SPIKE_H, CAM_LINE, BREAK_DV } from '../core.js';
+import { DT, mx, my, SPIKE_H, CAM_LINE } from '../core.js';
 import { MATERIALS } from '../render/art.js';
 import { distToSeg, polyWorldVerts } from './geometry.js';
 import {
-  attach, burst, clampAim, followAnchor, patrolOffset, portalHop, breakPoly,
-  reachedExit, release, win, showPublishOnWin,
+  attach, burst, clampAim, followAnchor, patrolOffset, portalHop,
+  reachedExit, release, win, showPublishOnWin, solidHead,
 } from './mechanics.js';
 import { genFlyUpTo, genPegsUpTo } from './generate.js';
 import { startAutoShot } from './autoclimb.js';
@@ -130,19 +130,6 @@ export function tick(){
   if(G.portals.length){
     if(G.state.mode==='flying' || G.state.mode==='grounded') portalHop(G.head, G.headLock, 'p');
     for(const cb of G.circleBodies) portalHop(cb.body, cb, 'portLock');
-  }
-
-  // breakable bodies: a sudden velocity jump = a hard impact → shatter
-  for(let i=G.polyBodies.length-1;i>=0;i--){
-    const pb = G.polyBodies[i];
-    if(pb.def.body!=='dynamic' || !pb.def.breakable) continue;
-    const v = pb.body.linvel();
-    if(Math.hypot(v.x-pb.prevV.x, v.y-pb.prevV.y) > BREAK_DV){
-      breakPoly(pb);
-      G.polyBodies.splice(i,1);
-      continue;
-    }
-    pb.prevV = {x:v.x, y:v.y};
   }
 
   // enemy balls are deadly on touch, same rule as thorns — they're rolling
@@ -342,8 +329,10 @@ export function gameOver(){
   showReplayButton(hasReplay());
   updateHud();
   // stay ragdoll behind the end screen: a little death-hop, then physics
-  // keeps it tumbling and flopping until the reset
+  // keeps it tumbling and flopping until the reset. Restore solid collisions in
+  // case death interrupted an aim (the head is ghosted while drawing back).
   G.head.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
+  solidHead();
   G.head.setLinearDamping(P.airDrag);
   G.head.applyImpulse({x:(Math.random()-0.5)*3*G.head.mass(), y:-2.8*G.head.mass()}, true);
   G.head.applyTorqueImpulse((Math.random()-0.5)*0.4*G.head.mass(), true);

@@ -131,7 +131,6 @@ function normalize(def){
     polys: (def.polys||[]).map(pl=>({
       verts: pl.verts.map(v=>({x:v.x, y:v.y})),
       mat: pl.mat||'stone', body: pl.body||'static',
-      breakable: !!pl.breakable,
       patrol: normPatrol(pl.patrol),
     })),
     circles: (def.circles||[]).map(c=>({x:c.x, y:c.y, r:c.r||0.45})),
@@ -260,9 +259,6 @@ function buildDOM(){
             <button data-body="static">Static</button>
             <button data-body="dynamic">Dynamic</button>
             <button data-body="kinematic">Kinematic</button>
-          </div>
-          <div class="chk" id="sdBreakWrap" style="display:none">
-            <input type="checkbox" id="sdBreakable"><span>Breakable 💥 (shatters on hard hits)</span>
           </div>
         </div>
         <div id="sdCircleWrap" style="display:none">
@@ -434,12 +430,6 @@ function buildDOM(){
     selPatrols().forEach(o=>{
       const l = o.patrol.pts[o.patrol.pts.length-1] || {dx:0, dy:0};
       o.patrol.pts.push({dx:l.dx+1.5, dy:l.dy});
-    });
-  };
-  root.querySelector('#sdBreakable').onchange = (e)=>{
-    history.beginChange();
-    st.sel.filter(s=>s.type==='poly').forEach(s=>{
-      st.lvl.polys[s.i].breakable = e.target.checked;
     });
   };
   root.querySelector('#sdCircleR').onchange = (e)=>{
@@ -859,11 +849,6 @@ function updateProps(){
     // reflect the first selected poly's material in the palette
     if(first) root.querySelectorAll('#sdMats button').forEach(b=>
       b.classList.toggle('on', b.dataset.mat === first.mat));
-    // breakable only makes sense on dynamic bodies
-    const dyn = polySel.filter(s=> st.lvl.polys[s.i].body==='dynamic');
-    root.querySelector('#sdBreakWrap').style.display = dyn.length ? '' : 'none';
-    if(dyn.length) root.querySelector('#sdBreakable').checked =
-      dyn.every(s=> st.lvl.polys[s.i].breakable);
   }
   root.querySelector('#sdCircleWrap').style.display = circSel.length ? '' : 'none';
   if(circSel.length)
@@ -963,14 +948,6 @@ function contextAt(cx, cy, world){
           updateProps();
         }});
       const hp = st.lvl.polys[hit.i];
-      if(hp.body==='dynamic')
-        items.push({label: hp.breakable ? 'Make unbreakable' : 'Make breakable 💥', action:()=>{
-          history.beginChange();
-          const on = !hp.breakable;
-          st.sel.filter(s=>s.type==='poly' && st.lvl.polys[s.i].body==='dynamic')
-            .forEach(s=>{ st.lvl.polys[s.i].breakable = on; });
-          updateProps();
-        }});
       if(hp.body==='kinematic' && hp.patrol)
         items.push({label:'Add patrol waypoint', action:()=>{
           history.beginChange();
@@ -1326,7 +1303,7 @@ function draw(now){
       ctx.fillStyle = pl.body==='dynamic' ? 'rgba(255,170,80,.9)' : 'rgba(255,215,120,.9)';
       ctx.font = `${Math.max(9, sc*0.22)}px ui-monospace,monospace`;
       ctx.textAlign = 'center';
-      ctx.fillText(pl.body==='dynamic' ? (pl.breakable ? 'DYN 💥' : 'DYN') : 'KIN',
+      ctx.fillText(pl.body==='dynamic' ? 'DYN' : 'KIN',
                    c.x*sc, c.y*sc + sc*0.08);
     }
   });

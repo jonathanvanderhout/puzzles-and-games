@@ -112,7 +112,6 @@ export const sfx = {
     }catch(e){/* audio unavailable */}
   },
   dud(){ tone(140, 80, 0.08, 'square', 0.03); },
-  crack(){ tone(190, 55, 0.16, 'square', 0.1); },
   warp(){ tone(300, 900, 0.14, 'sine', 0.1); },
   win(){ [523,659,784,1047].forEach((f,i)=>setTimeout(()=>tone(f, f, 0.28, 'sine', 0.15), i*110)); },
   coin(){ tone(880, 1320, 0.12, 'triangle', 0.12); },       // bright pick-up ping

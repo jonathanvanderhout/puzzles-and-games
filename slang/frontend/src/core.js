@@ -1,7 +1,7 @@
 // Shared environment + constants: the canvas/context, world dimensions and the
 // metre↔pixel scale, the fixed timestep, and the tuning constants that aren't
 // slider-driven (start point, camera line, thorn height, fly-mode knobs,
-// collision groups, portal/break thresholds). Everything here is immutable and
+// collision groups, portal threshold). Everything here is immutable and
 // imported wherever it's needed; live tuning lives in config/params.js (P), and
 // mutable game state in state.js (G).
 
@@ -47,10 +47,16 @@ export const GROUPS = {
   world: (0x0001<<16) | 0xFFFF,   // walls, polys, player: hit everything
   enemy: (0x0004<<16) | 0xFFFF,   // enemy balls: hit everything incl. pegs
   peg:   (0x0002<<16) | 0x0004,   // wood pegs: hit enemy balls only
+  // the head while drawing back a sling: a kinematic body wins every contact,
+  // so it would shove any dynamic body it overlaps with infinite force. Filter
+  // 0 = touch nothing, so the pull-back can't push crates/dynamic polys around.
+  // clampAim still keeps the head geometrically out of every solid, and
+  // anchoring is a pure geometry query, so attaching to dynamic polys is
+  // unaffected. Restored to `world` the instant the head goes dynamic again.
+  aim:   (0x0001<<16) | 0x0000,   // player while aiming: hit nothing
 };
 
 export const PORTAL_R = 0.55;      // teleport trigger radius
-export const BREAK_DV = 3.2;       // m/s of velocity change in one 60 Hz step → shatter
 
 // tree trunk x positions for a world of width w — one tree per ~screen
 export function trunksFor(w){

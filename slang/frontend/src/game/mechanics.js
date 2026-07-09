@@ -1,23 +1,31 @@
 // Core game mechanics shared across the loop, input and generation: the tongue
 // sling (aim/launch/attach), surface anchoring, wind puffs, particle bursts,
-// patrol motion, teleport portals, breakable polygons, and the win screen.
+// patrol motion, teleport portals, and the win screen.
 import RAPIER from 'https://cdn.jsdelivr.net/npm/@dimforge/rapier2d-compat@0.14.0/+esm';
 import { G, persistCustom } from '../state.js';
 import { P } from '../config/params.js';
-import { PORTAL_R } from '../core.js';
+import { PORTAL_R, GROUPS } from '../core.js';
 import { sfx } from '../audio/sfx.js';
 import { MATERIALS } from '../render/art.js';
-import { pointInPoly, polyWorldVerts } from './geometry.js';
+import { pointInPoly, polyWorldVerts, distToSeg } from './geometry.js';
 import { trackEvent, ownedRecordForWin, apiPublishRecord } from '../net/tracking.js';
 import { updateHud } from '../ui/hud.js';
 import { showWin, showReplayButton } from '../ui/winScreen.js';
 import { finishRecording, hasReplay, endReplay } from './replay.js';
+
+// The head goes kinematic while aiming (it's dragged to the finger). A kinematic
+// body shoves any dynamic body it overlaps with infinite force, so ghost its
+// collider during the draw and restore the normal `world` group the instant it
+// goes dynamic again. Paired around every aim enter/exit.
+function ghostHead(){ G.headCollider.setCollisionGroups(GROUPS.aim); }
+export function solidHead(){ G.headCollider.setCollisionGroups(GROUPS.world); }
 
 export function cancelAim(){
   // let go of the pull without launching — settle back onto the anchor
   const peg = G.state.peg;
   G.aim = null; G.aimPrev = null;
   G.head.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
+  solidHead();
   if(G.pegs.includes(peg)){ attach(peg, true); }
   else {
     G.head.setLinearDamping(P.airDrag);
@@ -47,6 +55,9 @@ export function surfaceAnchor(t){
     consider(cx, cy, Math.hypot(t.x-cx, t.y-cy));
   }
   for(const pb of G.polyBodies){
+    // never anchor to thorns (or any deadly material) — latching onto the thing
+    // that kills you was ruining otherwise-good runs; it still kills on contact
+    if((MATERIALS[pb.def.mat] || {}).deadly) continue;
     const wv = polyWorldVerts(pb);
     for(let i=0;i<wv.length;i++){
       const a = wv[i], b = wv[(i+1)%wv.length];
@@ -93,6 +104,9 @@ export function beginAim(p){
     G.head.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
     const a = surfaceAnchor(t);
     const peg = {x:a.x, y:a.y};
+    // a.pb is set only when the anchor lands on a placed polygon (never floor,
+    // ceiling or a block) — reuse the peg-catch chime for connecting to one
+    if(a.pb) sfx.attach();
     if(a.pb && a.pb.def.body !== 'static'){
       // moving surface: remember the spot in body-local coords so the
       // anchor rides along with it
@@ -103,6 +117,7 @@ export function beginAim(p){
     }
     G.state = {mode:'aiming', peg, restLen: Math.min(Math.max(a.dist, P.headRadius), P.hang)};
   } else return false;
+  ghostHead();                  // can't shove dynamic bodies while drawing back
   G.aim = p;
   G.aimPrev = {x:t.x, y:t.y};   // sweep origin: where the drag started
   return true;
@@ -115,6 +130,7 @@ export function release(){
   // only the pull beyond the tongue's natural rest length creates tension
   const tension = Math.min(d - G.state.restLen, P.maxStretch);
   G.head.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
+  solidHead();
   G.aim = null; G.aimPrev = null;
   if(tension < 0.05){
     // no tension in the tongue — nothing to launch, just let go
@@ -152,38 +168,74 @@ export function clampAim(){
   let x = Math.min(Math.max(peg.x+dx, r), G.lvlW-r);
   let y = Math.min(peg.y+dy, G.lvlH-r);
   if(G.gameMode!=='endless') y = Math.max(y, r);   // no ceiling in endless mode
-  // sweep from the previous drag position so the pull can't tunnel through a
-  // block: each substep pushes back out on the side the drag came from
+  // Collide-and-slide: the drag can never pull the head THROUGH (or into) a
+  // solid, but it CAN slide along a surface. We march from the body's last
+  // resolved position (aimPrev — always clear) toward the clamped target in tiny
+  // increments, and after each one push the point back out of any solid it
+  // entered. Only the into-the-surface part of the motion is cancelled; the
+  // along-the-surface part carries, which is the slide. Because each increment is
+  // smaller than the head and the push-out zone is a full radius wide, the point
+  // can never skip to the far side of a wall. Body-position based, so it holds no
+  // matter how far the finger (hence the raw aim) has jumped.
   if((G.blocks.length || G.polyBodies.length) && G.aimPrev){
-    let px = G.aimPrev.x, py = G.aimPrev.y;
-    const steps = 6;
-    for(let i=1;i<=steps;i++){
-      let nx = G.aimPrev.x + (x-G.aimPrev.x)*i/steps;
-      let ny = G.aimPrev.y + (y-G.aimPrev.y)*i/steps;
-      for(const b of G.blocks){
-        if(Math.abs(nx-b.x) < b.hw+r && Math.abs(ny-b.y) < b.hh+r){
-          const outX = Math.abs(px-b.x) - (b.hw+r);   // ≥0 → came from outside on x
-          const outY = Math.abs(py-b.y) - (b.hh+r);
-          if(outX >= outY) nx = b.x + Math.sign(px-b.x || 1)*(b.hw+r);
-          else             ny = b.y + Math.sign(py-b.y || 1)*(b.hh+r);
-          // corner case: still overlapping → clamp the other axis too
-          if(Math.abs(nx-b.x) < b.hw+r && Math.abs(ny-b.y) < b.hh+r){
-            if(outX >= outY) ny = b.y + Math.sign(py-b.y || 1)*(b.hh+r);
-            else             nx = b.x + Math.sign(px-b.x || 1)*(b.hw+r);
-          }
-        }
-      }
-      // solid polygons just stop the drag at the surface (no slide)
-      for(const pb of G.polyBodies){
-        if(pb.def.body === 'dynamic') continue;
-        const t = pb.body.translation(), rot = pb.body.rotation();
-        const cr = Math.cos(rot), sr = Math.sin(rot);
-        const dxp = nx-t.x, dyp = ny-t.y;
-        if(pointInPoly(cr*dxp + sr*dyp, -sr*dxp + cr*dyp, pb.local)){ nx = px; ny = py; break; }
-      }
-      px = nx; py = ny;
+    const dxTot = x-G.aimPrev.x, dyTot = y-G.aimPrev.y;
+    const dist = Math.hypot(dxTot, dyTot);
+    const steps = Math.max(1, Math.ceil(dist/(r*0.5)));   // ≤ half a radius per increment
+    const sx = dxTot/steps, sy = dyTot/steps;
+    let cx = G.aimPrev.x, cy = G.aimPrev.y;
+    for(let i=0;i<steps;i++){
+      cx += sx; cy += sy;
+      const out = pushOutOfSolids(cx, cy, r);
+      cx = out.x; cy = out.y;
     }
-    x = px; y = py;
+    x = cx; y = cy;
+  }
+  return {x, y};
+}
+
+// Radius-aware push-out: nudge a head-sized circle at (x,y) to the nearest spot
+// that clears every solid — a block (AABB) or ANY placed polygon (static,
+// kinematic, or dynamic) — moving it only along each surface's normal so motion
+// parallel to the surface is preserved (the slide). A small skin keeps a head
+// legitimately resting on a surface from being shoved. A couple of relaxation
+// passes settle corners where two solids meet.
+function pushOutOfSolids(x, y, r){
+  const rr = r - 0.02;
+  for(let pass=0; pass<2; pass++){
+    for(const b of G.blocks){
+      const dx = x-b.x, dy = y-b.y;
+      const penX = (b.hw+rr) - Math.abs(dx);
+      const penY = (b.hh+rr) - Math.abs(dy);
+      if(penX > 0 && penY > 0){                       // overlapping the inflated box
+        if(penX < penY) x = b.x + Math.sign(dx || 1)*(b.hw+rr);   // eject on the shallower axis
+        else            y = b.y + Math.sign(dy || 1)*(b.hh+rr);
+      }
+    }
+    for(const pb of G.polyBodies){
+      const t = pb.body.translation(), rot = pb.body.rotation();
+      const cr = Math.cos(rot), sr = Math.sin(rot);
+      const lx = cr*(x-t.x) + sr*(y-t.y);             // the point in the polygon's local frame
+      const ly = -sr*(x-t.x) + cr*(y-t.y);
+      // nearest point on the polygon boundary
+      let best = null;
+      for(let i=0;i<pb.local.length;i++){
+        const a = pb.local[i], c = pb.local[(i+1)%pb.local.length];
+        const ex = c.x-a.x, ey = c.y-a.y, l2 = ex*ex+ey*ey;
+        const u = l2 ? Math.min(Math.max(((lx-a.x)*ex+(ly-a.y)*ey)/l2, 0), 1) : 0;
+        const qx = a.x+u*ex, qy = a.y+u*ey, dd = Math.hypot(lx-qx, ly-qy);
+        if(!best || dd < best.d) best = {d:dd, qx, qy};
+      }
+      const inside = pointInPoly(lx, ly, pb.local);
+      if(inside || best.d < rr){
+        let ox = lx-best.qx, oy = ly-best.qy;         // outward = boundary → point
+        const ol = Math.hypot(ox, oy) || 1e-6;
+        ox /= ol; oy /= ol;
+        if(inside){ ox = -ox; oy = -oy; }             // inside → flip to push out
+        const nlx = best.qx + ox*rr, nly = best.qy + oy*rr;   // rr clear of the edge
+        x = t.x + cr*nlx - sr*nly;                    // back to world
+        y = t.y + sr*nlx + cr*nly;
+      }
+    }
   }
   return {x, y};
 }
@@ -380,27 +432,6 @@ export function portalHop(body, holder, key){
       }
     }
   }
-}
-
-// breakable dynamic polygons shatter when jolted hard (a per-step velocity
-// jump means a big collision impulse — the sling, a fall, a dropped slab)
-export function breakPoly(pb){
-  const t = pb.body.translation(), rot = pb.body.rotation();
-  const cr = Math.cos(rot), sr = Math.sin(rot);
-  const M = MATERIALS[pb.def.mat] || MATERIALS.stone;
-  for(const p of pb.local){
-    const wx = t.x + cr*p.x - sr*p.y, wy = t.y + sr*p.x + cr*p.y;
-    for(let k=0;k<2;k++){
-      G.particles.push({x:wx, y:wy,
-        vx:(wx-t.x)*2.5 + (Math.random()-0.5)*2,
-        vy:(wy-t.y)*2.5 - 1 - Math.random()*2,
-        life:1, color: k ? M.stroke : M.fill});
-    }
-  }
-  // tongue stuck to the wreckage? let go cleanly
-  if(G.state.peg && G.state.peg.follow && G.state.peg.follow.pb === pb) G.state.peg.follow = null;
-  G.world.removeRigidBody(pb.body);
-  sfx.crack();
 }
 
 publishBtn.onclick = async ()=>{

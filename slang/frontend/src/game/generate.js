@@ -68,7 +68,7 @@ export function makeWorld(){
       if(M.rRule==='max') desc.setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Max);
       G.world.createCollider(desc, body);
     }
-    G.polyBodies.push({body, def:pl, local, base:c, prevV:{x:0, y:0}});
+    G.polyBodies.push({body, def:pl, local, base:c});
   }
 
   // enemy balls: free-rolling dynamic circles
