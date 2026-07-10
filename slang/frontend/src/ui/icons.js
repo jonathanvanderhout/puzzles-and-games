@@ -14,6 +14,7 @@ import {
   ArrowLeft, RotateCcw, Bot, Settings, Volume2, VolumeX, Maximize, Minimize,
   User, Menu, ChevronRight, Clapperboard, Upload, Download, Target, Globe, Star,
   Clock, Flame, Trophy, Skull, Save, Pencil, X, Plus, Trash2, Wind, Timer, Check,
+  Video, Share2,
 } from 'lucide';
 
 // kebab-name → Lucide IconNode. Extend as new chrome icons are needed; keeping
@@ -25,7 +26,7 @@ const NODES = {
   upload: Upload, download: Download, target: Target, globe: Globe, star: Star,
   clock: Clock, flame: Flame, trophy: Trophy, skull: Skull, save: Save,
   pencil: Pencil, x: X, plus: Plus, 'trash-2': Trash2, wind: Wind, timer: Timer,
-  check: Check,
+  check: Check, video: Video, 'share-2': Share2,
 };
 
 const XMLNS = 'http://www.w3.org/2000/svg';

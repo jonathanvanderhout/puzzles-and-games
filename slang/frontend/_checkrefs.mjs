@@ -21,6 +21,8 @@ const GLOBALS = new Set([
   'requestAnimationFrame','cancelAnimationFrame','setTimeout','clearTimeout','setInterval',
   'clearInterval','performance','fetch','AudioContext','webkitAudioContext','Image',
   'HTMLElement','CustomEvent','Event','FormData','URL','URLSearchParams','getComputedStyle',
+  'Blob','File','MediaRecorder','VideoEncoder','AudioEncoder','VideoFrame','AudioData',
+  'OfflineAudioContext',
 ]);
 
 const FILE = process.argv[2];

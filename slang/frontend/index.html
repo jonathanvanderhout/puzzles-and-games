@@ -221,6 +221,18 @@
     background:var(--scrim);border:var(--border-w) solid var(--blue-line);color:var(--blue);
     padding:4px 12px;border-radius:var(--r-pill);font-size:12px;letter-spacing:.08em;
     pointer-events:none}
+  /* recording watermark: top-right sibling of the replay badge while the video
+     tape rolls (DOM, so neither badge appears in the captured video itself) */
+  #recBadge{position:absolute;top:10px;right:10px;z-index:15;display:flex;align-items:center;gap:6px;
+    background:var(--scrim);border:var(--border-w) solid var(--danger);color:var(--danger);
+    padding:4px 12px;border-radius:var(--r-pill);font-size:12px;letter-spacing:.08em;
+    pointer-events:none}
+  #recBadge .recDot{width:8px;height:8px;border-radius:50%;background:currentColor;
+    animation:recBlink 1.2s steps(2,start) infinite}
+  @keyframes recBlink{to{opacity:0}}
+  /* "video ready" row — appears under the actions once a recording lands */
+  #videoReady{display:flex;gap:9px;align-items:center;flex-wrap:wrap;justify-content:center;width:100%}
+  #videoReady .vrLabel{font-size:13px;color:var(--ink-dim);display:inline-flex;align-items:center;gap:5px}
   /* action row — one clear primary, the rest secondary */
   #msgbtns{display:flex;gap:9px;align-items:center;flex-wrap:wrap;justify-content:center;
     width:100%;margin-top:2px}
@@ -396,10 +408,12 @@
       <div id="canvasWrap">
         <canvas id="c" width="480" height="800"></canvas>
         <div id="replayBadge" style="display:none"><span data-icon="clapperboard"></span> REPLAY</div>
+        <div id="recBadge" style="display:none"><span class="recDot"></span><span id="recLabel">RENDERING</span></div>
         <div id="msg"><div class="msgCard"><div id="msgtext"></div>
           <div id="winSub" style="display:none"></div>
           <div id="winStats" style="display:none"></div>
-          <div id="msgbtns"><button id="publishBtn" style="display:none"><span data-icon="upload"></span> Publish level</button><button id="nextBtn" style="display:none">Next level <span data-icon="chevron-right"></span></button><button id="again">Climb again</button><button id="replayBtn" style="display:none"><span data-icon="clapperboard"></span> Watch replay</button><button id="winBrowse" style="display:none"><span data-icon="menu"></span> Levels</button></div>
+          <div id="msgbtns"><button id="publishBtn" style="display:none"><span data-icon="upload"></span> Publish level</button><button id="nextBtn" style="display:none">Next level <span data-icon="chevron-right"></span></button><button id="again">Climb again</button><button id="replayBtn" style="display:none"><span data-icon="clapperboard"></span> Watch replay</button><button id="shareBtn" style="display:none"><span data-icon="video"></span> Share video</button><button id="winBrowse" style="display:none"><span data-icon="menu"></span> Levels</button></div>
+          <div id="videoReady" style="display:none"><span class="vrLabel"><span data-icon="check"></span> Video ready</span><button id="videoShareBtn"><span data-icon="share-2"></span> Share</button><button id="videoSaveBtn"><span data-icon="download"></span> Save</button></div>
         </div></div>
       </div>
       <span class="hint">Drag the axolotl and release to sling it <b>through</b> its tongue anchor.

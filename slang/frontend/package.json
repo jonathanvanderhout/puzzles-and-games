@@ -12,6 +12,7 @@
     "vite": "^6.0.0"
   },
   "dependencies": {
-    "lucide": "^1.23.0"
+    "lucide": "^1.23.0",
+    "mp4-muxer": "^5.2.2"
   }
 }

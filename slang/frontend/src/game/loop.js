@@ -306,8 +306,9 @@ export let last = performance.now(), acc = 0;
 export function frame(now){
   // the designer overlay and any non-Play view (home / levels / settings) pause
   // the sim — the world stays built and warm, but nothing steps or draws until
-  // the Play view is showing again
-  if(G.designing || document.body.dataset.view!=='play'){
+  // the Play view is showing again. A video export drives tick+draw itself
+  // (videoExport.js), so this loop stands down for it too.
+  if(G.designing || G.exporting || document.body.dataset.view!=='play'){
     last = now; acc = 0;
     requestAnimationFrame(frame);
     return;

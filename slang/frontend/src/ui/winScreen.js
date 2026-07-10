@@ -18,17 +18,32 @@ const againBtn  = document.getElementById('again');
 const nextBtn   = document.getElementById('nextBtn');
 const browseBtn = document.getElementById('winBrowse');
 const replayBtn = document.getElementById('replayBtn');
+const shareBtn  = document.getElementById('shareBtn');
+// owned by game/videoExport.js; hidden here so fresh end screens never show a
+// stale "video ready" row (touching the element directly avoids an import cycle
+// through replay.js)
+const videoReady = document.getElementById('videoReady');
 
-let actions = { tryAgain(){}, next(){}, browse(){}, watchReplay(){} };
+let actions = { tryAgain(){}, next(){}, browse(){}, watchReplay(){}, shareVideo(){} };
 export function registerWinButtons(a){ Object.assign(actions, a); }
 
 againBtn.onclick  = ()=> actions.tryAgain();
 nextBtn.onclick   = ()=> actions.next();
 browseBtn.onclick = ()=> actions.browse();
 replayBtn.onclick = ()=> actions.watchReplay();
+shareBtn.onclick  = ()=> actions.shareVideo();
 
-// the end-of-run callers decide whether a replay of the attempt exists
-export function showReplayButton(on){ replayBtn.style.display = on ? '' : 'none'; }
+// main.js reports at boot whether this browser can record+share replay videos;
+// the Share video button only ever shows where the feature can deliver
+let videoOK = false;
+export function setVideoSupported(v){ videoOK = v; }
+
+// the end-of-run callers decide whether a replay of the attempt exists;
+// Share video rides along with Watch replay (it records that same replay)
+export function showReplayButton(on){
+  replayBtn.style.display = on ? '' : 'none';
+  shareBtn.style.display  = (on && videoOK) ? '' : 'none';
+}
 
 // pretty-print a completion time: "12.4s" under a minute, "1:23" beyond
 function fmtTime(ms){
@@ -63,6 +78,8 @@ export function showWin(info){
   nextBtn.style.display   = info.hasNext   ? '' : 'none';
   browseBtn.style.display = info.canBrowse ? '' : 'none';
   replayBtn.style.display = 'none';          // callers re-show it via showReplayButton
+  shareBtn.style.display = 'none';
+  videoReady.style.display = 'none';
   againBtn.textContent = 'Try again';
   msg.classList.add('win');
   msg.style.display = 'flex';
@@ -75,6 +92,8 @@ export function showDeath(info){
   nextBtn.style.display = 'none';
   browseBtn.style.display = 'none';
   replayBtn.style.display = 'none';          // callers re-show it via showReplayButton
+  shareBtn.style.display = 'none';
+  videoReady.style.display = 'none';
   msgtext.textContent = info.text;
   againBtn.textContent = info.againLabel;
   msg.classList.remove('win');

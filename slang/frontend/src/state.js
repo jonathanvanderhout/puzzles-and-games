@@ -71,6 +71,7 @@ export const G = {
   // --- app mode ---
   designing: false,           // the fullscreen level designer is open
   replaying: false,           // a recorded run is being re-simulated (input locked)
+  exporting: false,           // videoExport.js is driving tick+draw (frame() stands down)
 };
 
 // user-made levels persist in localStorage and join the selector after LEVELS.

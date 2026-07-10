@@ -21,10 +21,11 @@ import {
 } from './game/mechanics.js';
 import { genPegsUpTo, genFlyUpTo, reset, manualReset } from './game/generate.js';
 import { startReplay } from './game/replay.js';
+import { exportReplayVideo, abortExport, videoSupported } from './game/videoExport.js';
 import { startAutoShot, setAuto, autoBtn } from './game/autoclimb.js';
 import { frame } from './game/loop.js';
 import { buildLevelSelect, registerBrowserRefresh } from './ui/levelBrowser.js';
-import { registerWinButtons } from './ui/winScreen.js';
+import { registerWinButtons, setVideoSupported } from './ui/winScreen.js';
 import { hydrateIcons, icon } from './ui/icons.js';
 import { hydrateSprites } from './ui/sprites.js';
 import './input/pointer.js';   // side-effect: pointer/keyboard/reset/again wiring
@@ -69,7 +70,7 @@ function setView(v){
   if(v === 'home') document.getElementById('homeBest').textContent = G.bestH;  // refresh the menu stat
 }
 function goPlay(){ setView('play'); }
-function goHome(){ setView('home'); }
+function goHome(){ abortExport(); setView('home'); }   // leaving Play discards an in-flight video
 // Back always returns to the front door — every non-home view sits one level in.
 document.getElementById('barBack').onclick = goHome;
 document.addEventListener('keydown', e=>{
@@ -589,7 +590,9 @@ registerWinButtons({
   next: () => { G.communityLevel ? playNextCommunity() : playIndex(G.level + 1); },
   browse: cmOpen,
   watchReplay: startReplay,                   // re-simulate the recorded attempt
+  shareVideo: exportReplayVideo,              // …and render that re-simulation to an mp4
 });
+setVideoSupported(videoSupported());          // gates the Share video button
 
 for(const b of document.querySelectorAll('#cmTabs button'))
   b.onclick = ()=> cmSelectSource(b.dataset.src);

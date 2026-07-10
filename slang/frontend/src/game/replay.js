@@ -47,6 +47,12 @@ export function finishRecording(){
 }
 
 export function hasReplay(){ return !!saved; }
+export function replayTicks(){ return saved ? saved.endTick : 0; }
+
+// one-shot: the video recorder asks to hear about the replay finishing — win,
+// death, manual bail, or divergence all funnel through endReplay()
+let endListener = null;
+export function onReplayEnd(fn){ endListener = fn; }
 
 export function startReplay(){
   if(!saved) return;
@@ -70,6 +76,7 @@ export function endReplay(){
   G.replaying = false;
   play = null;
   badge.style.display = 'none';
+  if(endListener){ const fn = endListener; endListener = null; fn(); }
 }
 
 // called at the very top of tick(), before G.ticks++ — apply every event
