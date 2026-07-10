@@ -9,7 +9,7 @@ import {
 import { Designer } from './designer.js';
 import { polyCentroid, pointInPoly, triangulate, polyWorldVerts, distToSeg } from './game/geometry.js';
 import { PARAMS, P, DEFAULTS } from './config/params.js';
-import { STYLE } from './config/theme.js';
+import { STYLE, PRESETS } from './config/theme.js';
 import { sfx, toggleMute } from './audio/sfx.js';
 import { G, persistCustom, ALL } from './state.js';
 import { cv, ctx, W, H, S, mx, my, DT, START, CAM_LINE, SPIKE_H, FLY, GROUPS, PORTAL_R, trunksFor } from './core.js';
@@ -315,6 +315,23 @@ function buildStyleControls(){
       else { s._inp.value = parseFloat(defaults[s.k]); s._val.textContent = s._inp.value + s._unit; }
     }
   };
+  // Presets: apply a whole look at once, keeping the controls above in sync
+  // so any preset can be used as a starting point for further tweaking.
+  const presetHost = document.getElementById('stylePresets');
+  for(const p of PRESETS){
+    const b = document.createElement('button');
+    b.textContent = p.name;
+    b.onclick = ()=>{
+      for(const list of Object.values(STYLE)) for(const s of list){
+        const v = p.values[s.k];
+        if(v === undefined) continue;
+        root.style.setProperty(s.k, v);
+        if(s.type === 'color') s._inp.value = v;
+        else { s._inp.value = parseFloat(v); s._val.textContent = s._inp.value + s._unit; }
+      }
+    };
+    presetHost.appendChild(b);
+  }
   document.getElementById('copyStyleBtn').onclick = ()=>{
     const cs = getComputedStyle(root);
     const lines = Object.values(STYLE).flat()

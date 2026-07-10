@@ -159,36 +159,38 @@ export const SlangAPI = (function () {
     }
 
     _buildModal() {
-      const inputCss = `flex:1;min-width:0;padding:9px;background:#1a2438;border:1px solid #38496b;
-        border-radius:8px;color:#cdd6e4;font-size:12.5px;font-family:inherit`;
-      const smallBtn = `padding:9px 12px;background:#24314a;border:1px solid #38496b;border-radius:8px;
-        color:#cdd6e4;font-size:12.5px;cursor:pointer;white-space:nowrap`;
+      // Chrome derives from the app design tokens (see :root in index.html) so the
+      // dev "Style" tab retunes this modal alongside everything else.
+      const inputCss = `flex:1;min-width:0;padding:9px;background:var(--bg2);border:var(--btn-bw) solid var(--btn-border);
+        border-radius:var(--r-sm);color:var(--ink);font-size:12.5px;font-family:inherit`;
+      const smallBtn = `padding:9px 12px;background:var(--btn-bg);border:var(--btn-bw) solid var(--btn-border);border-radius:var(--r-sm);
+        color:var(--ink);font-size:12.5px;cursor:pointer;white-space:nowrap`;
       const m = document.createElement('div');
       m.id = 'nameModal';
       m.style.cssText = `position:fixed;inset:0;z-index:10000;display:none;
-        align-items:center;justify-content:center;background:rgba(9,17,28,.85);
+        align-items:center;justify-content:center;background:var(--scrim-modal);
         font-family:system-ui,Segoe UI,Roboto,sans-serif`;
       m.innerHTML = `
-        <div style="background:#0b111b;border:1px solid #2a3a5c;border-radius:14px;
-          padding:24px 26px;max-width:400px;width:92%;box-shadow:0 12px 48px rgba(0,0,0,.6);
-          text-align:center;color:#cdd6e4;max-height:90vh;overflow-y:auto">
-          <h2 style="margin:0 0 4px;font-size:20px;color:#8ef0a0">Your profile</h2>
+        <div style="background:var(--card-bg);border:var(--card-bw) solid var(--card-border);border-radius:var(--card-radius);
+          padding:24px 26px;max-width:400px;width:92%;box-shadow:var(--shadow-card);
+          text-align:center;color:var(--ink);max-height:90vh;overflow-y:auto">
+          <h2 style="margin:0 0 4px;font-size:20px;color:var(--accent)">Your profile</h2>
           <div id="nmCurrent" style="font-size:12.5px;opacity:.75;margin-bottom:16px"></div>
 
           <div style="text-align:left;font-size:11px;opacity:.6;margin-bottom:4px">
             Display name — shown on levels you share</div>
-          <div id="nmName" style="font-size:22px;font-weight:700;color:#5cdbff;
-            background:rgba(92,219,255,.08);border:1px solid #2a3a5c;border-radius:10px;
+          <div id="nmName" style="font-size:22px;font-weight:700;color:var(--blue);
+            background:var(--blue-bg);border:var(--card-bw) solid var(--card-border);border-radius:var(--r-md);
             padding:14px;margin-bottom:8px;letter-spacing:.5px;word-break:break-word"></div>
           <div style="display:flex;gap:8px">
-            <button id="nmRoll" style="flex:1;padding:9px;background:#24314a;border:1px solid #38496b;
-              border-radius:8px;color:#cdd6e4;font-size:12.5px;cursor:pointer">🎲 Roll</button>
-            <button id="nmSave" style="flex:1;padding:9px;background:#1d4230;border:1px solid #4fbf7f;
-              border-radius:8px;color:#8ef0a0;font-size:12.5px;font-weight:700;cursor:pointer">✓ Use this name</button>
+            <button id="nmRoll" style="flex:1;padding:9px;background:var(--btn-bg);border:var(--btn-bw) solid var(--btn-border);
+              border-radius:var(--r-sm);color:var(--ink);font-size:12.5px;cursor:pointer">🎲 Roll</button>
+            <button id="nmSave" style="flex:1;padding:9px;background:var(--accent-bg);border:var(--btn-bw) solid var(--accent-line);
+              border-radius:var(--r-sm);color:var(--accent);font-size:12.5px;font-weight:700;cursor:pointer">✓ Use this name</button>
           </div>
           <div id="nmMsg" style="display:none;font-size:12px;margin-top:10px;padding:8px;border-radius:6px"></div>
 
-          <div style="border-top:1px solid #223052;margin:18px 0 14px"></div>
+          <div style="border-top:1px solid var(--line);margin:18px 0 14px"></div>
 
           <div style="text-align:left;font-size:11px;opacity:.6;margin-bottom:5px">
             Your ID — this is your account. Save it to sign in on another device,
@@ -203,8 +205,8 @@ export const SlangAPI = (function () {
           </div>
           <div id="nmIdMsg" style="display:none;font-size:12px;margin-top:10px;padding:8px;border-radius:6px"></div>
 
-          <button id="nmClose" style="width:100%;margin-top:18px;padding:10px;background:#1a2438;
-            border:1px solid #38496b;border-radius:8px;color:#aab6d4;font-size:13px;cursor:pointer">Close</button>
+          <button id="nmClose" style="width:100%;margin-top:18px;padding:10px;background:var(--bg2);
+            border:var(--btn-bw) solid var(--btn-border);border-radius:var(--r-sm);color:var(--muted);font-size:13px;cursor:pointer">Close</button>
         </div>`;
       document.body.appendChild(m);
       this._modal = m;
@@ -222,7 +224,7 @@ export const SlangAPI = (function () {
     _refreshCurrent() {
       const name = this.getPublicName();
       this._modal.querySelector('#nmCurrent').innerHTML =
-        'Currently <b style="color:#5cdbff">' + (name || 'Guest') + '</b>';
+        'Currently <b style="color:var(--blue)">' + (name || 'Guest') + '</b>';
       this._modal.querySelector('#nmId').value = this.secretId;
     }
 
@@ -235,9 +237,9 @@ export const SlangAPI = (function () {
       if (!text) { el.style.display = 'none'; return; }
       el.textContent = text;
       el.style.display = 'block';
-      el.style.background = ok ? 'rgba(79,191,127,.15)' : 'rgba(244,67,54,.15)';
-      el.style.border = `1px solid ${ok ? '#4fbf7f' : '#f44336'}`;
-      el.style.color = ok ? '#8ef0a0' : '#ff9a9a';
+      el.style.background = ok ? 'var(--accent-bg)' : 'color-mix(in srgb, var(--c-danger) 15%, var(--c-bg))';
+      el.style.border = `1px solid ${ok ? 'var(--accent-line)' : 'var(--danger-line)'}`;
+      el.style.color = ok ? 'var(--accent)' : 'color-mix(in srgb, var(--c-danger) 55%, #fff)';
     }
 
     async _saveName() {

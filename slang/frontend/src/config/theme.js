@@ -44,3 +44,89 @@ export const STYLE = {
     {k:'--panel-blur',  label:'Blur',         type:'range', min:0, max:12, step:0.5,  unit:'px'},
   ],
 };
+
+// One-click looks. Each preset sets every tunable token above (values carry
+// their units so they can be written straight to :root). "Midnight Slate" is
+// the shipped default, kept first as a way back after exploring.
+export const PRESETS = [
+  {name:'Midnight Slate', values:{
+    '--c-bg':'#0e1420','--c-surface':'#1a2740','--c-ink':'#cdd6e4',
+    '--c-accent':'#8ef0a0','--c-info':'#5cdbff','--c-danger':'#d0687f',
+    '--r-sm':'8px','--r-md':'11px','--r-lg':'14px','--r-pill':'20px','--border-w':'1px',
+    '--btn-radius':'8px','--btn-pad-y':'6px','--btn-pad-x':'12px','--btn-font':'13px','--btn-weight':'400','--btn-bw':'1px',
+    '--card-radius':'14px','--card-bw':'1px',
+    '--panel-alpha':'0.66','--panel-blur':'2.5px',
+  }},
+  {name:'Ember Forge', values:{
+    '--c-bg':'#16100c','--c-surface':'#2c1e13','--c-ink':'#eadfd2',
+    '--c-accent':'#ffb454','--c-info':'#f2784b','--c-danger':'#e2495b',
+    '--r-sm':'4px','--r-md':'6px','--r-lg':'8px','--r-pill':'12px','--border-w':'1.5px',
+    '--btn-radius':'4px','--btn-pad-y':'8px','--btn-pad-x':'16px','--btn-font':'14px','--btn-weight':'700','--btn-bw':'1.5px',
+    '--card-radius':'8px','--card-bw':'1.5px',
+    '--panel-alpha':'0.8','--panel-blur':'1px',
+  }},
+  {name:'Arctic Mist', values:{
+    '--c-bg':'#e8eef6','--c-surface':'#ffffff','--c-ink':'#24303f',
+    '--c-accent':'#2f9e63','--c-info':'#2b6fd6','--c-danger':'#c9405a',
+    '--r-sm':'10px','--r-md':'14px','--r-lg':'18px','--r-pill':'24px','--border-w':'1px',
+    '--btn-radius':'10px','--btn-pad-y':'8px','--btn-pad-x':'18px','--btn-font':'13px','--btn-weight':'600','--btn-bw':'1px',
+    '--card-radius':'18px','--card-bw':'1px',
+    '--panel-alpha':'0.86','--panel-blur':'6px',
+  }},
+  {name:'Neon Arcade', values:{
+    '--c-bg':'#05060f','--c-surface':'#141433','--c-ink':'#e6e6ff',
+    '--c-accent':'#00ffa3','--c-info':'#00e5ff','--c-danger':'#ff2e63',
+    '--r-sm':'2px','--r-md':'3px','--r-lg':'4px','--r-pill':'6px','--border-w':'2px',
+    '--btn-radius':'2px','--btn-pad-y':'6px','--btn-pad-x':'14px','--btn-font':'12px','--btn-weight':'700','--btn-bw':'2px',
+    '--card-radius':'4px','--card-bw':'2px',
+    '--panel-alpha':'0.5','--panel-blur':'0px',
+  }},
+  {name:'Deep Forest', values:{
+    '--c-bg':'#0c1510','--c-surface':'#17291d','--c-ink':'#d6e5d8',
+    '--c-accent':'#9ee87f','--c-info':'#6fd6b0','--c-danger':'#d97862',
+    '--r-sm':'12px','--r-md':'16px','--r-lg':'20px','--r-pill':'28px','--border-w':'1px',
+    '--btn-radius':'16px','--btn-pad-y':'8px','--btn-pad-x':'18px','--btn-font':'13px','--btn-weight':'500','--btn-bw':'1px',
+    '--card-radius':'20px','--card-bw':'1px',
+    '--panel-alpha':'0.7','--panel-blur':'4px',
+  }},
+  {name:'Sunset Sherbet', values:{
+    '--c-bg':'#241b2e','--c-surface':'#3a2a4a','--c-ink':'#f4e6f0',
+    '--c-accent':'#ffd166','--c-info':'#ff7eb6','--c-danger':'#ff5c7a',
+    '--r-sm':'14px','--r-md':'18px','--r-lg':'24px','--r-pill':'36px','--border-w':'0px',
+    '--btn-radius':'24px','--btn-pad-y':'10px','--btn-pad-x':'22px','--btn-font':'14px','--btn-weight':'700','--btn-bw':'0px',
+    '--card-radius':'24px','--card-bw':'0px',
+    '--panel-alpha':'0.76','--panel-blur':'8px',
+  }},
+  {name:'Paper Press', values:{
+    '--c-bg':'#f4f1ea','--c-surface':'#fffdf7','--c-ink':'#2a2722',
+    '--c-accent':'#4a8f4f','--c-info':'#3a6ea5','--c-danger':'#b3423a',
+    '--r-sm':'3px','--r-md':'4px','--r-lg':'6px','--r-pill':'10px','--border-w':'1px',
+    '--btn-radius':'3px','--btn-pad-y':'7px','--btn-pad-x':'14px','--btn-font':'13px','--btn-weight':'500','--btn-bw':'1px',
+    '--card-radius':'6px','--card-bw':'1px',
+    '--panel-alpha':'0.9','--panel-blur':'0px',
+  }},
+  {name:'Royal Ultraviolet', values:{
+    '--c-bg':'#120a24','--c-surface':'#241448','--c-ink':'#ded1f7',
+    '--c-accent':'#c48bff','--c-info':'#7f6bff','--c-danger':'#ff5e8a',
+    '--r-sm':'10px','--r-md':'14px','--r-lg':'18px','--r-pill':'28px','--border-w':'1px',
+    '--btn-radius':'12px','--btn-pad-y':'8px','--btn-pad-x':'18px','--btn-font':'13px','--btn-weight':'600','--btn-bw':'1px',
+    '--card-radius':'18px','--card-bw':'1px',
+    '--panel-alpha':'0.6','--panel-blur':'6px',
+  }},
+  {name:'Terminal Green', values:{
+    '--c-bg':'#050b06','--c-surface':'#0d1b0f','--c-ink':'#9dffa8',
+    '--c-accent':'#38ff70','--c-info':'#4dffdd','--c-danger':'#ff5f45',
+    '--r-sm':'0px','--r-md':'0px','--r-lg':'0px','--r-pill':'0px','--border-w':'1px',
+    '--btn-radius':'0px','--btn-pad-y':'6px','--btn-pad-x':'14px','--btn-font':'13px','--btn-weight':'400','--btn-bw':'1px',
+    '--card-radius':'0px','--card-bw':'1px',
+    '--panel-alpha':'0.8','--panel-blur':'0px',
+  }},
+  {name:'Ocean Glass', values:{
+    '--c-bg':'#0a1a2a','--c-surface':'#14324d','--c-ink':'#d8ecf7',
+    '--c-accent':'#6fe3c1','--c-info':'#6fc2ff','--c-danger':'#e07a8b',
+    '--r-sm':'12px','--r-md':'16px','--r-lg':'22px','--r-pill':'32px','--border-w':'0.5px',
+    '--btn-radius':'20px','--btn-pad-y':'9px','--btn-pad-x':'20px','--btn-font':'13px','--btn-weight':'500','--btn-bw':'0.5px',
+    '--card-radius':'22px','--card-bw':'0.5px',
+    '--panel-alpha':'0.4','--panel-blur':'10px',
+  }},
+];

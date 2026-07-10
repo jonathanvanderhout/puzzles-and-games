@@ -157,32 +157,38 @@ function loadDraft(){
 }
 
 // ---------------- DOM ----------------
+// The editor chrome derives entirely from the app design tokens (see the
+// :root block in index.html) so the dev "Style" tab retunes it alongside
+// everything else. The "on/primary" states use the accent (green) ramp, the
+// same as the global button.on rule.
 const CSS = `
-#slingDesigner{position:fixed;inset:0;z-index:100;background:#101827;
-  font-family:system-ui,Segoe UI,Roboto,sans-serif;color:#cdd6e4}
+#slingDesigner{position:fixed;inset:0;z-index:100;background:var(--bg);
+  font-family:system-ui,Segoe UI,Roboto,sans-serif;color:var(--ink)}
 #slingDesigner canvas{display:block;cursor:crosshair}
 #slingDesigner canvas.pan{cursor:move}
 #slingDesigner canvas.grab{cursor:grabbing}
 #sdInfo{position:absolute;top:10px;left:12px;font-size:12px;opacity:.45;pointer-events:none;
   max-width:calc(100% - 340px)}
 #sdMenu{position:absolute;top:10px;right:10px;width:250px;max-height:calc(100vh - 20px);
-  overflow-y:auto;background:rgba(16,22,36,.96);border:1px solid #2a3a5c;border-radius:10px;
-  padding:12px 14px;font-size:12.5px}
+  overflow-y:auto;background:var(--card-bg);border:var(--card-bw) solid var(--card-border);
+  border-radius:var(--card-radius);padding:12px 14px;font-size:12.5px}
 #sdMenu h3{margin:0 0 8px;font-size:14px;display:flex;justify-content:space-between;align-items:center}
-#sdMenu .sec{border-top:1px solid #223052;margin-top:10px;padding-top:10px}
-#sdMenu button{width:100%;margin:3px 0;padding:7px 8px;background:#24314a;color:#cdd6e4;
-  border:1px solid #38496b;border-radius:7px;cursor:pointer;font-size:12.5px;font-family:inherit}
-#sdMenu button:hover{background:#2f3f5e}
-#sdMenu button.primary{background:#1d4230;border-color:#4fbf7f;color:#8ef0a0}
-#sdMenu button.primary:hover{background:#255a3f}
-#sdPublish.ready{background:#1d4230;border-color:#4fbf7f;color:#8ef0a0}
-#sdPublish.ready:hover{background:#255a3f}
+#sdMenu .sec{border-top:1px solid var(--line);margin-top:10px;padding-top:10px}
+#sdMenu button{width:100%;margin:3px 0;padding:7px 8px;background:var(--btn-bg);color:var(--btn-fg);
+  border:var(--btn-bw) solid var(--btn-border);border-radius:var(--btn-radius);
+  cursor:pointer;font-size:12.5px;font-family:inherit}
+#sdMenu button:hover{background:var(--btn-bg-hi)}
+#sdMenu button.primary{background:var(--accent-bg);border-color:var(--accent-line);color:var(--accent)}
+#sdMenu button.primary:hover{background:color-mix(in srgb, var(--accent-bg) 82%, var(--c-accent))}
+#sdPublish.ready{background:var(--accent-bg);border-color:var(--accent-line);color:var(--accent)}
+#sdPublish.ready:hover{background:color-mix(in srgb, var(--accent-bg) 82%, var(--c-accent))}
 #sdPublish.off{opacity:.5;cursor:not-allowed}
-#sdPublish.done{background:#24314a;border-color:#4fbf7f;color:#8ef0a0;cursor:default}
+#sdPublish.done{background:var(--btn-bg);border-color:var(--accent-line);color:var(--accent);cursor:default}
 #sdMenu button.half{width:calc(50% - 3px)}
 #sdMenu .duo{display:flex;gap:6px}
-#sdMenu input,#sdMenu select{width:100%;box-sizing:border-box;padding:6px;background:#1a2438;
-  border:1px solid #38496b;color:#cdd6e4;border-radius:6px;font-size:12.5px;font-family:inherit}
+#sdMenu input,#sdMenu select{width:100%;box-sizing:border-box;padding:6px;background:var(--bg2);
+  border:var(--btn-bw) solid var(--btn-border);color:var(--ink);border-radius:var(--r-sm);
+  font-size:12.5px;font-family:inherit}
 #sdMenu label{display:block;font-size:11px;opacity:.6;margin:7px 0 3px}
 #sdMenu .chk{display:flex;gap:7px;align-items:center;font-size:12.5px;opacity:.9;margin-top:8px}
 #sdMenu .chk input{width:auto}
@@ -191,12 +197,12 @@ const CSS = `
 #sdMats button.on{outline:2px solid #fff}
 #sdBody,#sdPegType,#sdPegBody,#sdCoinType,#sdCoinBody{display:flex;gap:5px;margin-top:4px}
 #sdBody button,#sdPegType button,#sdPegBody button,#sdCoinType button,#sdCoinBody button{margin:0;padding:6px 4px;font-size:11.5px}
-#sdBody button.on,#sdPegType button.on,#sdPegBody button.on,#sdCoinType button.on,#sdCoinBody button.on{background:#1d4230;border-color:#4fbf7f;color:#8ef0a0}
-#sdCtx{position:fixed;display:none;z-index:120;min-width:170px;background:rgba(16,22,36,.98);
-  border:1px solid #2a3a5c;border-radius:8px;padding:4px 0;font-size:12.5px}
+#sdBody button.on,#sdPegType button.on,#sdPegBody button.on,#sdCoinType button.on,#sdCoinBody button.on{background:var(--accent-bg);border-color:var(--accent-line);color:var(--accent)}
+#sdCtx{position:fixed;display:none;z-index:120;min-width:170px;background:var(--card-bg);
+  border:var(--card-bw) solid var(--card-border);border-radius:var(--r-sm);padding:4px 0;font-size:12.5px}
 #sdCtx .it{padding:7px 14px;cursor:pointer}
-#sdCtx .it:hover{background:rgba(120,180,255,.12)}
-#sdCtx .div{height:1px;background:#223052;margin:4px 0}
+#sdCtx .it:hover{background:var(--blue-bg)}
+#sdCtx .div{height:1px;background:var(--line);margin:4px 0}
 `;
 
 function buildDOM(){
@@ -1462,6 +1468,7 @@ function hide(){
   active = false;
   cancelAnimationFrame(rafId);
   if(root) root.style.display = 'none';
+  document.body.classList.remove('designing');
   saveDraft();
 }
 function open(o){
@@ -1479,6 +1486,7 @@ function open(o){
   updateProps();
   updatePublishBtn();
   root.style.display = 'block';
+  document.body.classList.add('designing');
   active = true;
   resize();
   rafId = requestAnimationFrame(loop);
