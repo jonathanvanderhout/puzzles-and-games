@@ -55,15 +55,27 @@ await RAPIER.init();
 
 
 // -------------------------------------------------------------------
-// App-shell navigation: two full-screen states, Home and Play, swapped by
-// body[data-screen]. The game loop pauses itself while Home is showing
-// (see frame() in game/loop.js), so the world stays warm without simulating.
+// App-shell navigation: four full-screen views (home / play / levels /
+// settings) live under one persistent app bar and are swapped by
+// body[data-view]. The bar shows a Back arrow on every view except Home,
+// a context title/tally in the middle, and the fullscreen toggle always.
+// The game loop pauses itself unless Play is showing (see frame() in
+// game/loop.js), so the world stays warm without simulating.
 // -------------------------------------------------------------------
-function goPlay(){ document.body.dataset.screen = 'play'; }
-function goHome(){
-  document.body.dataset.screen = 'home';
-  document.getElementById('homeBest').textContent = G.bestH;   // refresh the menu stat
+const VIEW_LABELS = { levels: 'Levels', settings: 'Settings' };
+function setView(v){
+  document.body.dataset.view = v;
+  document.getElementById('barLabel').textContent = VIEW_LABELS[v] || '';
+  if(v === 'home') document.getElementById('homeBest').textContent = G.bestH;  // refresh the menu stat
 }
+function goPlay(){ setView('play'); }
+function goHome(){ setView('home'); }
+// Back always returns to the front door — every non-home view sits one level in.
+document.getElementById('barBack').onclick = goHome;
+document.addEventListener('keydown', e=>{
+  const v = document.body.dataset.view;
+  if(e.key==='Escape' && (v==='levels' || v==='settings')) goHome();
+});
 
 // the toggle's three keys map onto (gameMode, endlessKind)
 function modeKey(){ return G.gameMode==='levels' ? 'levels' : G.endlessKind; }
@@ -108,8 +120,6 @@ for(const b of document.querySelectorAll('#modeCards [data-mode]'))
   b.onclick = ()=> pickMode(b.dataset.mode);
 // the Levels card opens the browser; choosing a level enters Play (see playIndex)
 document.getElementById('levelsCard').onclick = ()=> cmOpen();
-// the only in-run control the player needs: leave back to the menu
-document.getElementById('leaveBtn').onclick = goHome;
 
 // Sound (sfx table + mute state) lives in audio/sfx.js.
 document.getElementById('mute').onclick = (e)=>{
@@ -131,21 +141,13 @@ fsBtn.onclick = ()=>{
 };
 document.addEventListener('fullscreenchange', ()=>{
   const on = !!(document.fullscreenElement || document.webkitFullscreenElement);
-  fsBtn.innerHTML = on ? icon('minimize') + ' Exit' : icon('maximize') + ' Fullscreen';
+  fsBtn.innerHTML = icon(on ? 'minimize' : 'maximize');   // icon-only button in the bar
   fsBtn.title = on ? 'Exit fullscreen' : 'Fullscreen';
 });
 
-// Settings sheet — the peripheral utilities (sound, fullscreen, profile) live
-// here, reached from the Home screen's ⚙ button rather than cluttering the HUD.
-const settingsModal = document.getElementById('settingsModal');
-function openSettings(){ settingsModal.style.display = 'flex'; }
-function closeSettings(){ settingsModal.style.display = 'none'; }
-document.getElementById('settingsBtn').onclick = openSettings;
-document.getElementById('setClose').onclick = closeSettings;
-settingsModal.addEventListener('click', e=>{ if(e.target===settingsModal) closeSettings(); });
-document.addEventListener('keydown', e=>{
-  if(e.key==='Escape' && settingsModal.style.display==='flex') closeSettings();
-});
+// Settings view — the peripheral utilities (sound, profile) live here, reached
+// from the Home screen's Settings button. Fullscreen moved to the app bar.
+document.getElementById('settingsBtn').onclick = ()=> setView('settings');
 
 // player identity: the clickable name (shown on levels they share). Falls back
 // to a local "Guest" label if the API is unreachable — the game never blocks.
@@ -361,8 +363,7 @@ function wirePanelTabs(){
 // refreshes that browser if it happens to be open (e.g. after saving/removing a
 // custom level). We own the render (cmRenderSource), so we register it there.
 registerBrowserRefresh(() => {
-  const modal = document.getElementById('communityModal');
-  if(modal && modal.style.display === 'flex') cmRenderSource();
+  if(document.body.dataset.view === 'levels') cmRenderSource();
 });
 
 // Pull the shipped campaign from the API (one JSON file per level, server-side).
@@ -411,12 +412,11 @@ function playIndex(idx){
   goPlay();
 }
 
-const communityModal = document.getElementById('communityModal');
 const cmList  = document.getElementById('cmList');
 const cmMsg   = document.getElementById('cmMsg');
 const cmSorts = document.getElementById('cmSorts');
 let cmSource = 'campaign';               // 'campaign' | 'community' | 'mine'
-let cmSort = 'new', cmReqToken = 0, cmLastFocus = null;
+let cmSort = 'new', cmReqToken = 0;
 let cmLevels = [];                        // the community list currently rendered (for "Next level")
 
 function escapeHtml(s){
@@ -442,7 +442,7 @@ function cmSimpleCard({title, badge, current, onPlay, ariaLabel}){
   card.innerHTML =
     `<div class="meta"><div class="title">${escapeHtml(title)}${badgeHtml}</div></div>` +
     `<div class="cmGo" aria-hidden="true">${icon('chevron-right')}</div>`;
-  card.onclick = ()=> { cmClose(); onPlay(); };
+  card.onclick = ()=> onPlay();   // onPlay (playIndex) switches to the Play view
   return card;
 }
 
@@ -537,7 +537,6 @@ async function cmPlayCommunity(idx){
   try{
     const full = await SlangAPI.getLevel(lv.level_id);
     if(token!==cmReqToken) return;
-    cmClose();
     // snapshot the list you launched from so the win screen can walk it
     G.communityList = cmLevels.map(l=>({level_id:l.level_id, title:l.title}));
     G.communityIdx = idx;
@@ -579,15 +578,8 @@ function cmSelectSource(src){
   cmRenderSource();
 }
 function cmOpen(){
-  cmLastFocus = document.activeElement;
-  communityModal.style.display = 'flex';
+  setView('levels');
   cmSelectSource(cmSource);                       // re-render the last-used source
-  document.getElementById('cmClose').focus();     // land focus inside the dialog
-}
-function cmClose(){
-  communityModal.style.display = 'none';
-  cmReqToken++;                                   // drop any in-flight request
-  if(cmLastFocus && cmLastFocus.focus) cmLastFocus.focus();  // restore focus
 }
 // Win-screen actions. "Next level" depends on which list you're playing: a
 // community level walks the browsed community list; campaign / your-own levels
@@ -605,13 +597,8 @@ for(const b of cmSorts.querySelectorAll('button')){
   b.setAttribute('role', 'tab');
   b.onclick = ()=> cmLoadCommunity(b.dataset.sort);
 }
-document.getElementById('cmClose').onclick = cmClose;
-communityModal.addEventListener('click', e=>{ if(e.target===communityModal) cmClose(); });
-// note: the Levels browser is opened from the Home card and the win screen
-// (registerWinButtons.browse); there is no standalone HUD browse button anymore.
-document.addEventListener('keydown', e=>{
-  if(e.key==='Escape' && communityModal.style.display==='flex') cmClose();
-});
+// note: the Levels view is opened from the Home card and the win screen
+// (registerWinButtons.browse); Back/Escape leave it (see setView wiring above).
 
 // ===================================================================
 // Designer wiring — the rich editor itself lives in designer.js

@@ -304,9 +304,10 @@ export function tick(){
 export let last = performance.now(), acc = 0;
 
 export function frame(now){
-  // the designer overlay and the Home menu both pause the sim — the world stays
-  // built and warm, but nothing steps or draws until Play is showing again
-  if(G.designing || document.body.dataset.screen==='home'){
+  // the designer overlay and any non-Play view (home / levels / settings) pause
+  // the sim — the world stays built and warm, but nothing steps or draws until
+  // the Play view is showing again
+  if(G.designing || document.body.dataset.view!=='play'){
     last = now; acc = 0;
     requestAnimationFrame(frame);
     return;
