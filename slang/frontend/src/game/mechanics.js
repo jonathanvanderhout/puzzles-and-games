@@ -68,6 +68,14 @@ export function surfaceAnchor(t){
       consider(px, py, Math.hypot(t.x-px, t.y-py), pb);
     }
   }
+  for(const bb of G.ballBodies){
+    // material balls anchor like polygons — same deadly-material exclusion
+    if((MATERIALS[bb.def.mat] || {}).deadly) continue;
+    const bt = bb.body.translation();
+    const dx = t.x-bt.x, dy = t.y-bt.y, d = Math.hypot(dx,dy) || 1e-6;
+    const r = bb.def.r || 0.6;
+    consider(bt.x + dx/d*r, bt.y + dy/d*r, Math.abs(d-r), bb);
+  }
   return best;
 }
 
@@ -178,7 +186,7 @@ export function clampAim(){
   // smaller than the head and the push-out zone is a full radius wide, the point
   // can never skip to the far side of a wall. Body-position based, so it holds no
   // matter how far the finger (hence the raw aim) has jumped.
-  if((G.blocks.length || G.polyBodies.length) && G.aimPrev){
+  if((G.blocks.length || G.polyBodies.length || G.ballBodies.length) && G.aimPrev){
     const dxTot = x-G.aimPrev.x, dyTot = y-G.aimPrev.y;
     const dist = Math.hypot(dxTot, dyTot);
     const steps = Math.max(1, Math.ceil(dist/(r*0.5)));   // ≤ half a radius per increment
@@ -236,6 +244,12 @@ function pushOutOfSolids(x, y, r){
         x = t.x + cr*nlx - sr*nly;                    // back to world
         y = t.y + sr*nlx + cr*nly;
       }
+    }
+    for(const bb of G.ballBodies){
+      const bt = bb.body.translation();
+      const dx = x-bt.x, dy = y-bt.y, d = Math.hypot(dx,dy) || 1e-6;
+      const min = (bb.def.r || 0.6) + rr;
+      if(d < min){ x = bt.x + dx/d*min; y = bt.y + dy/d*min; }
     }
   }
   return {x, y};

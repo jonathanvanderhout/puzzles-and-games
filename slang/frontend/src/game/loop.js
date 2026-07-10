@@ -121,8 +121,8 @@ export function tick(){
       G.head.applyImpulse({x:-nx*f, y:-ny*f}, true);
     }
   }
-  // kinematic polygons patrol between their waypoints
-  for(const pb of G.polyBodies){
+  // kinematic polygons and material balls patrol between their waypoints
+  for(const pb of [...G.polyBodies, ...G.ballBodies]){
     if(pb.def.body==='kinematic' && pb.def.patrol){
       const off = patrolOffset(pb.def.patrol, G.ticks*DT);
       if(off) pb.body.setNextKinematicTranslation({x:pb.base.x+off.x, y:pb.base.y+off.y});
@@ -171,6 +171,13 @@ export function tick(){
         if(distToSeg(t.x, t.y, wv[i], wv[(i+1)%wv.length]) < P.headRadius + 0.12){
           gameOver(); break outer;
         }
+      }
+    }
+    if(G.state.mode!=='done') for(const bb of G.ballBodies){
+      if(!(MATERIALS[bb.def.mat] || {}).deadly) continue;
+      const bt = bb.body.translation();
+      if(Math.hypot(t.x-bt.x, t.y-bt.y) < P.headRadius + (bb.def.r||0.6) + 0.12){
+        gameOver(); break;
       }
     }
   }

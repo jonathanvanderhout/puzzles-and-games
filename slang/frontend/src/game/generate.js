@@ -71,6 +71,43 @@ export function makeWorld(){
     G.polyBodies.push({body, def:pl, local, base:c});
   }
 
+  // material balls: circles that follow the polygon conventions — any
+  // material, static/dynamic/kinematic, patrols, spinner pins
+  G.ballBodies = [];
+  for(const bl of G.balls){
+    const M = MATERIALS[bl.mat] || MATERIALS.stone;
+    const bd = bl.body==='dynamic'   ? RAPIER.RigidBodyDesc.dynamic().setLinearDamping(0.05).setAngularDamping(bl.pin ? 0.05 : 0.2)
+             : bl.body==='kinematic' ? RAPIER.RigidBodyDesc.kinematicPositionBased()
+             : RAPIER.RigidBodyDesc.fixed();
+    bd.setTranslation(bl.x, bl.y);
+    const body = G.world.createRigidBody(bd);
+    const desc = RAPIER.ColliderDesc.ball(bl.r || 0.6)
+      .setCollisionGroups(GROUPS.world)
+      .setRestitution(M.restitution)
+      .setFriction(M.friction)
+      .setDensity(M.density || 1)
+      .setFrictionCombineRule(M.fRule==='min'
+        ? RAPIER.CoefficientCombineRule.Min : RAPIER.CoefficientCombineRule.Max);
+    if(M.rRule==='max') desc.setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Max);
+    G.world.createCollider(desc, body);
+    G.ballBodies.push({body, def:bl, base:{x:bl.x, y:bl.y}});
+  }
+
+  // spinner pins: a dynamic shape with a `pin` is bolted to that fixed world
+  // point by a revolute joint — it swings/spins freely about the pin, or is
+  // driven at a constant rate when a motor is set (speed in turns/s)
+  const pinJoint = (body, base, pin, motor)=>{
+    const anchor = G.world.createRigidBody(
+      RAPIER.RigidBodyDesc.fixed().setTranslation(pin.x, pin.y));
+    const jd = RAPIER.JointData.revolute({x:0, y:0}, {x:pin.x-base.x, y:pin.y-base.y});
+    const j = G.world.createImpulseJoint(jd, anchor, body, true);
+    if(motor && motor.speed) j.configureMotorVelocity(motor.speed*Math.PI*2, 30);
+  };
+  for(const pb of G.polyBodies)
+    if(pb.def.body==='dynamic' && pb.def.pin) pinJoint(pb.body, pb.base, pb.def.pin, pb.def.motor);
+  for(const bb of G.ballBodies)
+    if(bb.def.body==='dynamic' && bb.def.pin) pinJoint(bb.body, bb.base, bb.def.pin, bb.def.motor);
+
   // enemy balls: free-rolling dynamic circles
   G.circleBodies = [];
   for(const cd of G.circles){
@@ -191,7 +228,7 @@ export function reset(){
     // fling starts on an apple; fly starts on a neutral wood ledge (no scoring),
     // centred in the wider shaft
     G.pegs = [{...START, x: fly ? G.lvlW/2 : START.x, lit:false, type: fly ? 'wood' : undefined}];
-    G.exit = null; G.blocks = []; G.polys = []; G.circles = []; G.portals = []; G.coins = []; G.redCoinTotal = 0;
+    G.exit = null; G.blocks = []; G.polys = []; G.balls = []; G.circles = []; G.portals = []; G.coins = []; G.redCoinTotal = 0;
     G.branches = [Tree.makeBranch(G.pegs[0], G.TRUNKS)];
     G.genY = START.y - 2.5;
     G.baseY = START.y + P.hang; G.minY = G.baseY; G.lastShownH = -1;
@@ -206,7 +243,7 @@ export function reset(){
     // campaign is fetched async — nothing to play yet (offline or still loading)
     if(!L){
       G.pegs = [{...START, lit:false}]; G.exit = null;
-      G.blocks = []; G.polys = []; G.circles = []; G.portals = []; G.coins = []; G.redCoinTotal = 0;
+      G.blocks = []; G.polys = []; G.balls = []; G.circles = []; G.portals = []; G.coins = []; G.redCoinTotal = 0;
       G.lvlW = mx(); G.lvlH = my(); G.TRUNKS = [mx()/2]; G.biome = 'orchard';
       G.branches = [Tree.makeBranch(G.pegs[0], G.TRUNKS)];
       G.camX = G.camTargetX = 0; G.camY = G.camTarget = 0;
@@ -225,6 +262,7 @@ export function reset(){
     G.exit = L.exit;
     G.blocks = L.blocks || [];
     G.polys = L.polys || [];
+    G.balls = (L.balls || []).map(b=>({...b}));
     G.circles = (L.circles || []).map(c=>({...c}));
     G.portals = (L.portals || []).map(q=>({a:{...q.a}, b:{...q.b}}));
     G.coins = (L.coins || []).map(c=>({x:c.x, y:c.y, type: c.type==='wind' ? 'wind' : 'red',

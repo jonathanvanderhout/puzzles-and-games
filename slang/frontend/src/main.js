@@ -623,6 +623,13 @@ function finalizeLevel(lvl){
       verts: pl.verts.map(v=>({x:v.x, y:v.y})),
       mat: pl.mat, body: pl.body||'static',
       patrol: keepPatrol(pl.patrol),
+      pin: keepPin(pl), motor: keepMotor(pl),
+    })),
+    balls: (lvl.balls||[]).map(b=>({
+      x:b.x, y:b.y, r:b.r||0.6,
+      mat: b.mat, body: b.body||'static',
+      patrol: keepPatrol(b.patrol),
+      pin: keepPin(b), motor: keepMotor(b),
     })),
     circles: (lvl.circles||[]).map(c=>({x:c.x, y:c.y, r:c.r||0.45})),
     portals: (lvl.portals||[]).map(q=>({a:{x:q.a.x, y:q.a.y}, b:{x:q.b.x, y:q.b.y}})),
@@ -638,6 +645,14 @@ function keepPatrol(p){
   if(!p) return undefined;
   if(p.pts && p.pts.length) return {pts:p.pts.map(q=>({...q})), speed:p.speed, loop:!!p.loop};
   return (p.dx || p.dy) ? {...p} : undefined;
+}
+// a spinner pin (and its motor) only mean anything on a dynamic body
+function keepPin(o){
+  return (o.body==='dynamic' && o.pin) ? {x:o.pin.x, y:o.pin.y} : undefined;
+}
+function keepMotor(o){
+  return (o.body==='dynamic' && o.pin && o.motor && o.motor.speed)
+    ? {speed:o.motor.speed} : undefined;
 }
 const editBtn = document.getElementById('editBtn');
 // the level currently on screen, ready to load into the editor. A community

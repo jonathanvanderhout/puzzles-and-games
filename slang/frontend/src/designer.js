@@ -14,6 +14,7 @@ import {
   MATERIALS, PORTAL_COLS,
   drawSpikeFringe, drawEnemyBall, drawPortalRing,
   drawAppleSprite, drawCoin, drawWindApple, drawWindCoin, drawWoodPeg,
+  drawMaterialBall, drawPinJoint,
 } from './render/art.js';
 import { Tree, BIOMES } from './render/tree.js';
 import { icon } from './ui/icons.js';
@@ -48,6 +49,17 @@ function segDist(p, a, b){
   const dx=b.x-a.x, dy=b.y-a.y, l2=dx*dx+dy*dy;
   const t = l2 ? clampf(((p.x-a.x)*dx+(p.y-a.y)*dy)/l2, 0, 1) : 0;
   return Math.hypot(p.x-(a.x+t*dx), p.y-(a.y+t*dy));
+}
+// polys and material balls share most behaviour (material, body, patrol, pin)
+function shapeOf(s){
+  return s.type==='poly' ? st.lvl.polys[s.i]
+       : s.type==='ball' ? st.lvl.balls[s.i] : null;
+}
+function shapeCentre(o){ return o.verts ? centroidOf(o.verts) : {x:o.x, y:o.y}; }
+// every selected dynamic poly/ball — the only things that can carry a pin
+function selDynamics(){
+  return st.sel.filter(s=>s.type==='poly' || s.type==='ball')
+    .map(shapeOf).filter(o=> o && o.body==='dynamic');
 }
 
 // ---------------- undo/redo (from marble-run, trimmed) ----------------
@@ -106,9 +118,11 @@ function rectPoly(cx, cy, hw, hh, mat){
 function defaultLevel(){
   return {name:'My level', w:19.2, h:24, biome:'orchard',
     pegs:[{x:3,y:20}], exit:{x:16,y:5},
-    polys:[rectPoly(9.6, 15, 3, 0.4, 'wood')], circles:[], portals:[], coins:[]};
+    polys:[rectPoly(9.6, 15, 3, 0.4, 'wood')], balls:[], circles:[], portals:[], coins:[]};
 }
 function newPatrol(){ return {pts:[{dx:3, dy:0}], speed:2, loop:false}; }
+function normPin(p){ return p ? {x:p.x, y:p.y} : null; }
+function normMotor(m){ return (m && m.speed) ? {speed:m.speed} : null; }
 // patrols are waypoint lists; upgrade legacy single-offset {dx,dy} patrols
 function normPatrol(p){
   if(!p) return null;
@@ -134,6 +148,13 @@ function normalize(def){
       verts: pl.verts.map(v=>({x:v.x, y:v.y})),
       mat: pl.mat||'stone', body: pl.body||'static',
       patrol: normPatrol(pl.patrol),
+      pin: normPin(pl.pin), motor: normMotor(pl.motor),
+    })),
+    balls: (def.balls||[]).map(b=>({
+      x:b.x, y:b.y, r: b.r||0.6,
+      mat: b.mat||'stone', body: b.body||'static',
+      patrol: normPatrol(b.patrol),
+      pin: normPin(b.pin), motor: normMotor(b.motor),
     })),
     circles: (def.circles||[]).map(c=>({x:c.x, y:c.y, r:c.r||0.45})),
     portals: (def.portals||[]).map(q=>({a:{x:q.a.x, y:q.a.y}, b:{x:q.b.x, y:q.b.y}})),
@@ -239,20 +260,21 @@ function buildDOM(){
         <label style="margin-top:0">Create</label>
         <div class="duo">
           <button id="sdAddPoly" class="half">▰ Polygon</button>
+          <button id="sdAddBall" class="half">⬤ Ball</button>
+        </div>
+        <div class="duo">
           <button id="sdAddApple" class="half">${spriteImg('apple')} Apple</button>
-        </div>
-        <div class="duo">
           <button id="sdAddWood" class="half">${spriteImg('wood')} Wood peg</button>
-          <button id="sdAddWind" class="half">${spriteImg('wind')} Wind apple</button>
         </div>
         <div class="duo">
+          <button id="sdAddWind" class="half">${spriteImg('wind')} Wind apple</button>
           <button id="sdAddCircle" class="half">${spriteImg('enemy')} Enemy ball</button>
-          <button id="sdAddPortal" class="half">${spriteImg('portal')} Portal pair</button>
         </div>
         <div class="duo">
           <button id="sdAddCoin" class="half">${spriteImg('redcoin')} Red coin</button>
           <button id="sdAddWindCoin" class="half">${spriteImg('windcoin')} Wind coin</button>
         </div>
+        <button id="sdAddPortal">${spriteImg('portal')} Portal pair</button>
       </div>
       <div class="sec">
         <label style="margin-top:0">Material (new + selected)</label>
@@ -272,6 +294,19 @@ function buildDOM(){
         <div id="sdCircleWrap" style="display:none">
           <label>Enemy ball radius (m)</label>
           <input id="sdCircleR" type="number" min="0.2" max="2" step="0.05">
+        </div>
+        <div id="sdBallWrap" style="display:none">
+          <label>Ball radius (m)</label>
+          <input id="sdBallR" type="number" min="0.2" max="3" step="0.05">
+        </div>
+        <div id="sdPinWrap" style="display:none">
+          <label>Spinner (dynamic only) — drag the ⊙ axle anywhere, even outside the shape</label>
+          <button id="sdPinBtn"></button>
+          <div id="sdMotorWrap" style="display:none">
+            <div class="chk"><input type="checkbox" id="sdMotorOn"><span>Motor driven</span></div>
+            <label>Motor speed (turns/s, − reverses)</label>
+            <input id="sdMotorSpeed" type="number" min="-5" max="5" step="0.05">
+          </div>
         </div>
         <div id="sdPegWrap" style="display:none">
           <label>Peg type</label>
@@ -347,24 +382,24 @@ function buildDOM(){
     b.onclick = ()=>{
       st.mat = k;
       mats.querySelectorAll('button').forEach(x=>x.classList.toggle('on', x===b));
-      const polySel = st.sel.filter(s=>s.type==='poly');
-      if(polySel.length){
+      const shapeSel = st.sel.filter(s=>s.type==='poly' || s.type==='ball');
+      if(shapeSel.length){
         history.beginChange();
-        polySel.forEach(s=> st.lvl.polys[s.i].mat = k);
+        shapeSel.forEach(s=> shapeOf(s).mat = k);
       }
     };
     mats.appendChild(b);
   }
 
-  // body type buttons
+  // body type buttons — shared by polygons and material balls
   root.querySelectorAll('#sdBody button').forEach(b=>{
     b.onclick = ()=>{
       const body = b.dataset.body;
-      const polySel = st.sel.filter(s=>s.type==='poly');
-      if(!polySel.length) return;
+      const shapeSel = st.sel.filter(s=>s.type==='poly' || s.type==='ball');
+      if(!shapeSel.length) return;
       history.beginChange();
-      polySel.forEach(s=>{
-        const pl = st.lvl.polys[s.i];
+      shapeSel.forEach(s=>{
+        const pl = shapeOf(s);
         pl.body = body;
         if(body==='kinematic' && !pl.patrol) pl.patrol = newPatrol();
       });
@@ -417,9 +452,10 @@ function buildDOM(){
       updateProps();
     };
   });
-  // every selected object that has a patrol (kinematic polys + pegs + coins)
+  // every selected object that has a patrol (kinematic polys/balls + pegs + coins)
   const selPatrols = ()=> st.sel
     .map(s=> s.type==='poly' ? st.lvl.polys[s.i]
+           : s.type==='ball' ? st.lvl.balls[s.i]
            : s.type==='peg'  ? st.lvl.pegs[s.i]
            : s.type==='coin' ? st.lvl.coins[s.i] : null)
     .filter(o=> o && o.patrol);
@@ -446,6 +482,37 @@ function buildDOM(){
     history.beginChange();
     st.sel.filter(s=>s.type==='circle').forEach(s=>{ st.lvl.circles[s.i].r = v; });
   };
+  root.querySelector('#sdBallR').onchange = (e)=>{
+    const v = clampf(parseFloat(e.target.value)||0.6, 0.2, 3);
+    e.target.value = v;
+    history.beginChange();
+    st.sel.filter(s=>s.type==='ball').forEach(s=>{ st.lvl.balls[s.i].r = v; });
+  };
+  // spinner pin + motor — applies to every selected dynamic poly/ball
+  root.querySelector('#sdPinBtn').onclick = ()=>{
+    const dyn = selDynamics();
+    if(!dyn.length) return;
+    history.beginChange();
+    const adding = dyn.some(o=>!o.pin);
+    dyn.forEach(o=>{
+      if(adding){ if(!o.pin) o.pin = {...shapeCentre(o)}; }
+      else { o.pin = null; o.motor = null; }
+    });
+    updateProps();
+  };
+  root.querySelector('#sdMotorOn').onchange = (e)=>{
+    history.beginChange();
+    selDynamics().filter(o=>o.pin).forEach(o=>{
+      o.motor = e.target.checked ? {speed: (o.motor && o.motor.speed) || 0.5} : null;
+    });
+    updateProps();
+  };
+  root.querySelector('#sdMotorSpeed').onchange = (e)=>{
+    const v = clampf(parseFloat(e.target.value)||0.5, -5, 5);
+    e.target.value = v;
+    history.beginChange();
+    selDynamics().filter(o=>o.pin && o.motor).forEach(o=>{ o.motor.speed = v; });
+  };
 
   // level props
   nameInp.oninput = ()=>{ st.lvl.name = nameInp.value; };
@@ -455,6 +522,7 @@ function buildDOM(){
 
   // actions
   root.querySelector('#sdAddPoly').onclick = ()=> addPolyAt(null);
+  root.querySelector('#sdAddBall').onclick = ()=> addBallAt(null);
   root.querySelector('#sdAddApple').onclick = ()=> addPegAt(null, 'apple');
   root.querySelector('#sdAddWood').onclick = ()=> addPegAt(null, 'wood');
   root.querySelector('#sdAddWind').onclick = ()=> addPegAt(null, 'wind');
@@ -636,6 +704,10 @@ function objAt(p){
       const q = st.lvl.portals[i][end];
       if(Math.hypot(p.x-q.x, p.y-q.y) < 0.55) return {type:'portal', i, end};
     }
+  for(let i=(st.lvl.balls||[]).length-1;i>=0;i--){
+    const b = st.lvl.balls[i];
+    if(Math.hypot(p.x-b.x, p.y-b.y) < Math.max(b.r, 0.35)) return {type:'ball', i};
+  }
   for(let i=st.lvl.polys.length-1;i>=0;i--)
     if(inPoly(p, st.lvl.polys[i].verts)) return {type:'poly', i};
   return null;
@@ -651,6 +723,10 @@ function selectedPeg(){
 function selectedCoin(){
   if(st.sel.length!==1 || st.sel[0].type!=='coin') return null;
   return st.lvl.coins[st.sel[0].i] || null;
+}
+function selectedBall(){
+  if(st.sel.length!==1 || st.sel[0].type!=='ball') return null;
+  return st.lvl.balls[st.sel[0].i] || null;
 }
 function handleAt(p){
   const r = hitRadius();
@@ -668,6 +744,18 @@ function handleAt(p){
     }
     for(let i=0;i<pl.verts.length;i++)
       if(Math.hypot(p.x-pl.verts[i].x, p.y-pl.verts[i].y) < r) return {type:'vertex', i};
+    if(pl.body==='dynamic' && pl.pin &&
+       Math.hypot(p.x-pl.pin.x, p.y-pl.pin.y) < r*1.3) return {type:'pin'};
+    return null;
+  }
+  const bl = selectedBall();
+  if(bl){
+    if(bl.body==='kinematic' && bl.patrol){
+      const wp = wpAt(bl.x, bl.y, bl.patrol.pts);
+      if(wp >= 0) return {type:'ballPatrol', wp};
+    }
+    if(bl.body==='dynamic' && bl.pin &&
+       Math.hypot(p.x-bl.pin.x, p.y-bl.pin.y) < r*1.3) return {type:'pin'};
     return null;
   }
   const pg = selectedPeg();
@@ -720,6 +808,15 @@ function addCircleAt(pos){
   st.sel = [{type:'circle', i:st.lvl.circles.length-1}];
   updateProps();
 }
+function addBallAt(pos){
+  history.beginChange();
+  const c = pos || {x:st.cam.x, y:st.cam.y};
+  if(!st.lvl.balls) st.lvl.balls = [];
+  st.lvl.balls.push({x:snap(c.x), y:snap(c.y), r:0.6, mat:st.mat, body:'static',
+                     patrol:null, pin:null, motor:null});
+  st.sel = [{type:'ball', i:st.lvl.balls.length-1}];
+  updateProps();
+}
 function addCoinAt(pos, type){
   history.beginChange();
   const c = pos || {x:st.cam.x, y:st.cam.y};
@@ -743,12 +840,14 @@ function deleteSelected(){
   const pegIdx  = st.sel.filter(s=>s.type==='peg' && s.i>0).map(s=>s.i).sort((a,b)=>b-a);
   const coinIdx = st.sel.filter(s=>s.type==='coin').map(s=>s.i).sort((a,b)=>b-a);
   const circIdx = st.sel.filter(s=>s.type==='circle').map(s=>s.i).sort((a,b)=>b-a);
+  const ballIdx = st.sel.filter(s=>s.type==='ball').map(s=>s.i).sort((a,b)=>b-a);
   // selecting either end deletes the whole pair
   const portIdx = [...new Set(st.sel.filter(s=>s.type==='portal').map(s=>s.i))].sort((a,b)=>b-a);
   polyIdx.forEach(i=> st.lvl.polys.splice(i,1));
   pegIdx.forEach(i=> st.lvl.pegs.splice(i,1));
   coinIdx.forEach(i=> st.lvl.coins.splice(i,1));
   circIdx.forEach(i=> st.lvl.circles.splice(i,1));
+  ballIdx.forEach(i=> st.lvl.balls.splice(i,1));
   portIdx.forEach(i=> st.lvl.portals.splice(i,1));
   st.sel = [];
   updateProps();
@@ -758,14 +857,23 @@ function duplicateSelected(){
   const pegSel = st.sel.filter(s=>s.type==='peg');
   const coinSel = st.sel.filter(s=>s.type==='coin');
   const circSel = st.sel.filter(s=>s.type==='circle');
-  if(!polySel.length && !pegSel.length && !coinSel.length && !circSel.length) return;
+  const ballSel = st.sel.filter(s=>s.type==='ball');
+  if(!polySel.length && !pegSel.length && !coinSel.length && !circSel.length && !ballSel.length) return;
   history.beginChange();
   const newSel = [];
   polySel.forEach(s=>{
     const pl = deep(st.lvl.polys[s.i]);
     pl.verts.forEach(v=>{ v.x+=1; v.y+=1; });
+    if(pl.pin){ pl.pin.x+=1; pl.pin.y+=1; }
     st.lvl.polys.push(pl);
     newSel.push({type:'poly', i:st.lvl.polys.length-1});
+  });
+  ballSel.forEach(s=>{
+    const b = deep(st.lvl.balls[s.i]);
+    b.x+=1; b.y+=1;
+    if(b.pin){ b.pin.x+=1; b.pin.y+=1; }
+    st.lvl.balls.push(b);
+    newSel.push({type:'ball', i:st.lvl.balls.length-1});
   });
   pegSel.forEach(s=>{
     const p = st.lvl.pegs[s.i];
@@ -800,6 +908,7 @@ function transformSelectedPolys(fn){
   polySel.forEach(s=>{
     const pl = st.lvl.polys[s.i];
     pl.verts.forEach(v=> fn(v, c));
+    if(pl.pin) fn(pl.pin, c);
     if(pl.patrol) for(const q of pl.patrol.pts){
       const o = {x:c.x+q.dx, y:c.y+q.dy};
       fn(o, c);
@@ -831,6 +940,8 @@ function makeStart(i){
 // ---------------- properties panel ----------------
 function updateProps(){
   const polySel = st.sel.filter(s=>s.type==='poly');
+  const ballSel = st.sel.filter(s=>s.type==='ball');
+  const shapeSel = st.sel.filter(s=>s.type==='poly' || s.type==='ball');
   const pegSel = st.sel.filter(s=>s.type==='peg');
   const coinSel = st.sel.filter(s=>s.type==='coin');
   const circSel = st.sel.filter(s=>s.type==='circle');
@@ -838,6 +949,7 @@ function updateProps(){
   propBox.style.display = '';
   const bits = [];
   if(polySel.length) bits.push(`${polySel.length} polygon${polySel.length>1?'s':''}`);
+  if(ballSel.length) bits.push(`${ballSel.length} ball${ballSel.length>1?'s':''}`);
   if(pegSel.length) bits.push(`${pegSel.length} apple${pegSel.length>1?'s':''}`);
   if(coinSel.length) bits.push(`${coinSel.length} coin${coinSel.length>1?'s':''}`);
   if(circSel.length) bits.push(`${circSel.length} enemy ball${circSel.length>1?'s':''}`);
@@ -847,20 +959,42 @@ function updateProps(){
   root.querySelector('#sdSelInfo').textContent = bits.join(' · ');
 
   const bodyWrap = root.querySelector('#sdBodyWrap');
-  bodyWrap.style.display = polySel.length ? '' : 'none';
+  bodyWrap.style.display = shapeSel.length ? '' : 'none';
   let patrolFirst = null;
-  if(polySel.length){
-    const first = st.lvl.polys[polySel[0].i];
+  if(shapeSel.length){
+    const first = shapeOf(shapeSel[0]);
     root.querySelectorAll('#sdBody button').forEach(b=>
-      b.classList.toggle('on', polySel.every(s=> st.lvl.polys[s.i].body===b.dataset.body)));
+      b.classList.toggle('on', shapeSel.every(s=> shapeOf(s).body===b.dataset.body)));
     if(first && first.body==='kinematic' && first.patrol) patrolFirst = first.patrol;
-    // reflect the first selected poly's material in the palette
+    // reflect the first selected shape's material in the palette
     if(first) root.querySelectorAll('#sdMats button').forEach(b=>
       b.classList.toggle('on', b.dataset.mat === first.mat));
+  }
+  // spinner pin + motor (any selected dynamic poly/ball)
+  {
+    const dyn = selDynamics();
+    const pinWrap = root.querySelector('#sdPinWrap');
+    pinWrap.style.display = dyn.length ? '' : 'none';
+    if(dyn.length){
+      const adding = dyn.some(o=>!o.pin);
+      root.querySelector('#sdPinBtn').textContent =
+        adding ? '⊙ Add spinner pin' : 'Remove spinner pin';
+      const pinned = dyn.filter(o=>o.pin);
+      root.querySelector('#sdMotorWrap').style.display = pinned.length ? '' : 'none';
+      if(pinned.length){
+        const m = pinned[0].motor;
+        root.querySelector('#sdMotorOn').checked = !!m;
+        root.querySelector('#sdMotorSpeed').value = m ? m.speed : 0.5;
+        root.querySelector('#sdMotorSpeed').disabled = !m;
+      }
+    }
   }
   root.querySelector('#sdCircleWrap').style.display = circSel.length ? '' : 'none';
   if(circSel.length)
     root.querySelector('#sdCircleR').value = st.lvl.circles[circSel[0].i].r;
+  root.querySelector('#sdBallWrap').style.display = ballSel.length ? '' : 'none';
+  if(ballSel.length)
+    root.querySelector('#sdBallR').value = st.lvl.balls[ballSel[0].i].r;
   const pegWrap = root.querySelector('#sdPegWrap');
   pegWrap.style.display = pegSel.length ? '' : 'none';
   if(pegSel.length){
@@ -919,14 +1053,24 @@ function contextAt(cx, cy, world){
     const pl = selectedPoly();
     items.push({label:'Remove vertex', action:()=> { removeVertex(pl, handle.i); }});
   }
-  if(handle && (handle.type==='patrol' || handle.type==='pegPatrol' || handle.type==='coinPatrol')){
+  if(handle && (handle.type==='patrol' || handle.type==='pegPatrol' ||
+                handle.type==='coinPatrol' || handle.type==='ballPatrol')){
     const o = handle.type==='patrol' ? selectedPoly()
+            : handle.type==='ballPatrol' ? selectedBall()
             : handle.type==='pegPatrol' ? selectedPeg() : selectedCoin();
     if(o && o.patrol && o.patrol.pts.length > 1)
       items.push({label:'Remove waypoint', action:()=>{
         history.beginChange();
         o.patrol.pts.splice(handle.wp, 1);
       }});
+  }
+  if(handle && handle.type==='pin'){
+    const o = selectedPoly() || selectedBall();
+    if(o) items.push({label:'Remove spinner pin', action:()=>{
+      history.beginChange();
+      o.pin = null; o.motor = null;
+      updateProps();
+    }});
   }
   if(edge){
     items.push({label:'Add vertex here', action:()=>{
@@ -962,6 +1106,29 @@ function contextAt(cx, cy, world){
           const l = hp.patrol.pts[hp.patrol.pts.length-1] || {dx:0, dy:0};
           hp.patrol.pts.push({dx:l.dx+1.5, dy:l.dy});
         }});
+      if(hp.body==='dynamic') pushPinItems(items, hp);
+    } else if(hit.type==='ball'){
+      items.push({label:'Duplicate', action:duplicateSelected});
+      items.push({label:'Delete', action:deleteSelected});
+      items.push('---');
+      for(const b of ['static','dynamic','kinematic'])
+        items.push({label:`Make ${b}`, action:()=>{
+          history.beginChange();
+          st.sel.filter(s=>s.type==='ball').forEach(s=>{
+            const bl = st.lvl.balls[s.i];
+            bl.body = b;
+            if(b==='kinematic' && !bl.patrol) bl.patrol = newPatrol();
+          });
+          updateProps();
+        }});
+      const hb = st.lvl.balls[hit.i];
+      if(hb.body==='kinematic' && hb.patrol)
+        items.push({label:'Add patrol waypoint', action:()=>{
+          history.beginChange();
+          const l = hb.patrol.pts[hb.patrol.pts.length-1] || {dx:0, dy:0};
+          hb.patrol.pts.push({dx:l.dx+1.5, dy:l.dy});
+        }});
+      if(hb.body==='dynamic') pushPinItems(items, hb);
     } else if(hit.type==='circle'){
       items.push({label:'Duplicate', action:duplicateSelected});
       items.push({label:'Delete', action:deleteSelected});
@@ -1016,6 +1183,7 @@ function contextAt(cx, cy, world){
   if(!hit && !handle && !edge){
     items = [
       {label:'Add polygon here', action:()=>addPolyAt(world)},
+      {label:'Add ball here', action:()=>addBallAt(world)},
       {label:'Add apple here', action:()=>addPegAt(world, 'apple')},
       {label:'Add wood peg here', action:()=>addPegAt(world, 'wood')},
       {label:'Add red coin here', action:()=>addCoinAt(world, 'red')},
@@ -1035,12 +1203,30 @@ function contextAt(cx, cy, world){
   }
   if(items.length) showCtx(cx, cy, items);
 }
+// spinner items for a dynamic poly/ball: pin toggle, then motor toggle when pinned
+function pushPinItems(items, o){
+  items.push(o.pin
+    ? {label:'Remove spinner pin', action:()=>{
+        history.beginChange(); o.pin = null; o.motor = null; updateProps();
+      }}
+    : {label:'Add spinner pin ⊙', action:()=>{
+        history.beginChange(); o.pin = {...shapeCentre(o)}; updateProps();
+      }});
+  if(o.pin) items.push(o.motor
+    ? {label:'Motor off (free spin)', action:()=>{
+        history.beginChange(); o.motor = null; updateProps();
+      }}
+    : {label:'Motor on (driven)', action:()=>{
+        history.beginChange(); o.motor = {speed:0.5}; updateProps();
+      }});
+}
 
 // ---------------- input ----------------
 function objPos(s){
   if(s.type==='peg') return st.lvl.pegs[s.i];
   if(s.type==='coin') return st.lvl.coins[s.i];
   if(s.type==='circle') return st.lvl.circles[s.i];
+  if(s.type==='ball') return st.lvl.balls[s.i];
   if(s.type==='portal') return st.lvl.portals[s.i][s.end];
   if(s.type==='exit') return st.lvl.exit;
   return centroidOf(st.lvl.polys[s.i].verts);
@@ -1078,7 +1264,10 @@ function onDown(e){
     st.mode = 'dragShape';
     st.drag = {
       startWorld: world,
-      starts: st.sel.map(s=>({s, pos:{...objPos(s)}})),
+      starts: st.sel.map(s=>{
+        const o = shapeOf(s);   // poly/ball: snapshot the pin so it rides along
+        return {s, pos:{...objPos(s)}, pin: o && o.pin ? {...o.pin} : null};
+      }),
     };
     canvas.classList.add('pan');
     return;
@@ -1092,12 +1281,22 @@ function onMove(e){
   if(!active) return;
   const world = screenToWorld(e.clientX, e.clientY);
   if(st.mode === 'dragHandle'){
-    if(st.drag.handle.type==='pegPatrol' || st.drag.handle.type==='coinPatrol'){
-      const o = st.drag.handle.type==='pegPatrol' ? selectedPeg() : selectedCoin();
+    if(st.drag.handle.type==='pegPatrol' || st.drag.handle.type==='coinPatrol' ||
+       st.drag.handle.type==='ballPatrol'){
+      const o = st.drag.handle.type==='pegPatrol' ? selectedPeg()
+              : st.drag.handle.type==='ballPatrol' ? selectedBall() : selectedCoin();
       const q = o && o.patrol && o.patrol.pts[st.drag.handle.wp];
       if(!q){ st.mode='idle'; return; }
       q.dx = snap(world.x - o.x);
       q.dy = snap(world.y - o.y);
+      return;
+    }
+    if(st.drag.handle.type==='pin'){
+      // the pin can go anywhere — including outside the shape (that's the point)
+      const o = selectedPoly() || selectedBall();
+      if(!o || !o.pin){ st.mode='idle'; return; }
+      o.pin.x = snap(world.x);
+      o.pin.y = snap(world.y);
       return;
     }
     const pl = selectedPoly();
@@ -1115,7 +1314,7 @@ function onMove(e){
   } else if(st.mode === 'dragShape'){
     const dx = snap(world.x - st.drag.startWorld.x);
     const dy = snap(world.y - st.drag.startWorld.y);
-    for(const {s, pos} of st.drag.starts){
+    for(const {s, pos, pin} of st.drag.starts){
       if(s.type==='peg'){
         const p = st.lvl.pegs[s.i]; if(!p) continue;
         p.x = pos.x+dx; p.y = pos.y+dy;
@@ -1125,6 +1324,10 @@ function onMove(e){
       } else if(s.type==='circle'){
         const c = st.lvl.circles[s.i]; if(!c) continue;
         c.x = pos.x+dx; c.y = pos.y+dy;
+      } else if(s.type==='ball'){
+        const b = st.lvl.balls[s.i]; if(!b) continue;
+        b.x = pos.x+dx; b.y = pos.y+dy;
+        if(pin && b.pin){ b.pin.x = pin.x+dx; b.pin.y = pin.y+dy; }
       } else if(s.type==='portal'){
         const q = st.lvl.portals[s.i] && st.lvl.portals[s.i][s.end]; if(!q) continue;
         q.x = pos.x+dx; q.y = pos.y+dy;
@@ -1135,6 +1338,7 @@ function onMove(e){
         const cur = centroidOf(pl.verts);
         const mx = pos.x+dx-cur.x, my = pos.y+dy-cur.y;
         pl.verts.forEach(v=>{ v.x+=mx; v.y+=my; });
+        if(pin && pl.pin){ pl.pin.x = pin.x+dx; pl.pin.y = pin.y+dy; }
       }
     }
   } else if(st.mode === 'box'){
@@ -1170,6 +1374,9 @@ function onUp(e){
     });
     (st.lvl.circles||[]).forEach((c,i)=>{
       if(!has('circle',i) && c.x>=x0&&c.x<=x1&&c.y>=y0&&c.y<=y1) sel.push({type:'circle', i});
+    });
+    (st.lvl.balls||[]).forEach((b,i)=>{
+      if(!has('ball',i) && b.x>=x0&&b.x<=x1&&b.y>=y0&&b.y<=y1) sel.push({type:'ball', i});
     });
     st.sel = sel;
     updateProps();
@@ -1316,6 +1523,36 @@ function draw(now){
     }
   });
 
+  // material balls — the polygons' round siblings
+  (L.balls||[]).forEach((b)=>{
+    drawMaterialBall(ctx, b.x*sc, b.y*sc, b.r*sc, b.mat, {S:sc});
+    if(b.body==='kinematic' && b.patrol){
+      drawPatrolPath(b.x, b.y, b.patrol);
+      const lq = b.patrol.pts[b.patrol.pts.length-1];
+      if(lq){
+        ctx.globalAlpha = 0.18;
+        drawMaterialBall(ctx, (b.x+lq.dx)*sc, (b.y+lq.dy)*sc, b.r*sc, b.mat, {S:sc});
+        ctx.globalAlpha = 1;
+      }
+    }
+    if(b.body!=='static'){
+      ctx.fillStyle = b.body==='dynamic' ? 'rgba(255,170,80,.9)' : 'rgba(255,215,120,.9)';
+      ctx.font = `${Math.max(9, sc*0.22)}px ui-monospace,monospace`;
+      ctx.textAlign = 'center';
+      ctx.fillText(b.body==='dynamic' ? 'DYN' : 'KIN', b.x*sc, b.y*sc + sc*0.08);
+    }
+  });
+
+  // spinner pins on dynamic shapes: strut + axle (+ motor gear), same art as
+  // in-game so what you place is what you get
+  const allShapes = [...L.polys.map(pl=>({o:pl, c:centroidOf(pl.verts)})),
+                     ...(L.balls||[]).map(b=>({o:b, c:{x:b.x, y:b.y}}))];
+  for(const {o, c} of allShapes){
+    if(o.body==='dynamic' && o.pin)
+      drawPinJoint(ctx, o.pin.x*sc, o.pin.y*sc, c.x*sc, c.y*sc, sc,
+                   {motor: !!(o.motor && o.motor.speed), spin: now*0.002});
+  }
+
   // enemy balls
   (L.circles||[]).forEach((c)=>{
     drawEnemyBall(ctx, c.x*sc, c.y*sc, c.r*sc);
@@ -1411,6 +1648,9 @@ function draw(now){
     } else if(s.type==='circle' && st.lvl.circles[s.i]){
       const c = st.lvl.circles[s.i];
       ctx.beginPath(); ctx.arc(c.x*sc, c.y*sc, (c.r+0.15)*sc, 0, TAU); ctx.stroke();
+    } else if(s.type==='ball' && st.lvl.balls[s.i]){
+      const b = st.lvl.balls[s.i];
+      ctx.beginPath(); ctx.arc(b.x*sc, b.y*sc, (b.r+0.15)*sc, 0, TAU); ctx.stroke();
     } else if(s.type==='portal' && st.lvl.portals[s.i]){
       const q = st.lvl.portals[s.i][s.end];
       ctx.beginPath(); ctx.arc(q.x*sc, q.y*sc, 0.7*sc, 0, TAU); ctx.stroke();
@@ -1431,6 +1671,17 @@ function draw(now){
     }
   }
 
+  // pin handle ring on the selected shape, so the axle reads as draggable
+  {
+    const o = selPl || selectedBall();
+    if(o && o.body==='dynamic' && o.pin){
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5;
+      ctx.setLineDash([3,3]);
+      ctx.beginPath(); ctx.arc(o.pin.x*sc, o.pin.y*sc, Math.max(7, sc*0.24), 0, TAU); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+  }
+
   // box select
   if(st.mode==='box' && st.drag){
     const {start, end} = st.drag;
@@ -1447,7 +1698,7 @@ function draw(now){
   ctx.fillStyle = 'rgba(170,182,212,.6)';
   ctx.font = '12px system-ui,sans-serif'; ctx.textAlign = 'left';
   ctx.fillText(
-    `${L.name} — ${L.w}×${L.h} m · 🍎 ${L.pegs.length}${(L.coins||[]).length?` · 🪙 ${L.coins.length}`:''} · ${L.polys.length} shapes · zoom ${st.cam.scale.toFixed(0)} px/m`,
+    `${L.name} — ${L.w}×${L.h} m · 🍎 ${L.pegs.length}${(L.coins||[]).length?` · 🪙 ${L.coins.length}`:''} · ${L.polys.length + (L.balls||[]).length} shapes · zoom ${st.cam.scale.toFixed(0)} px/m`,
     12, vh-12);
 }
 

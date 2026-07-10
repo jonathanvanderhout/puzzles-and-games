@@ -11,6 +11,7 @@ import {
   MATERIALS, PORTAL_COLS,
   drawSpikeFringe, drawAxolotl, drawWoodPeg, drawWindApple,
   drawCoin, drawWindCoin, drawPortalRing, drawEnemyBall, drawAppleSprite,
+  drawMaterialBall, drawPinJoint,
 } from './art.js';
 import { clampAim } from '../game/mechanics.js';
 
@@ -159,6 +160,22 @@ export function draw(now){
 
   // designer polygons — drawn at their live physics pose
   for(const pb of G.polyBodies) drawPolyBody(pb);
+
+  // material balls, at their live pose (rotation shows via the material marks)
+  for(const bb of G.ballBodies){
+    const bt = bb.body.translation();
+    drawMaterialBall(ctx, bt.x*S, bt.y*S, (bb.def.r||0.6)*S, bb.def.mat,
+                     {angle: bb.body.rotation(), S});
+  }
+
+  // spinner pins over their shapes so the strut + axle read as the connection
+  for(const pb of [...G.polyBodies, ...G.ballBodies]){
+    if(pb.def.body==='dynamic' && pb.def.pin){
+      const bt = pb.body.translation();
+      drawPinJoint(ctx, pb.def.pin.x*S, pb.def.pin.y*S, bt.x*S, bt.y*S, S,
+                   {motor: !!(pb.def.motor && pb.def.motor.speed), spin: pb.body.rotation()});
+    }
+  }
 
   // enemy balls, tumbling at their live physics pose
   for(const cb of G.circleBodies){

@@ -28,6 +28,7 @@ export const G = {
 
   // --- designer-made world contents ---
   polys: [], polyBodies: [],  // polygon obstacles + their live physics bodies
+  balls: [], ballBodies: [],  // material circles (polygon conventions) + bodies
   circles: [], circleBodies: [], // enemy balls + bodies
   portals: [],                // teleport portal pairs
   coins: [],                  // fly-through pickups

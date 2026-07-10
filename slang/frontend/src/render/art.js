@@ -500,6 +500,93 @@ function drawPortalRing(ctx, x, y, r, col, spin){
   ctx.restore();
 }
 
+// drawMaterialBall — a designer circle made of a MATERIAL (the round sibling of
+// the polygons; NOT the enemy ball). r and (x,y) in px; o.S = px per metre so
+// the thorn fringe scales like the polygon one; o.angle = live body rotation.
+function drawMaterialBall(ctx, x, y, r, mat, o={}){
+  const M = MATERIALS[mat] || MATERIALS.stone;
+  const S = o.S || r*2;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(o.angle || 0);
+  if(mat === 'thorns'){
+    // spikes around the rim, rotating with the body
+    const pts = [];
+    for(let i=0;i<16;i++){ const a = i/16*TAU; pts.push({x:Math.cos(a)*r, y:Math.sin(a)*r}); }
+    drawSpikeFringe(ctx, pts, 0, 0, S);
+  }
+  ctx.beginPath(); ctx.arc(0,0,r,0,TAU);
+  ctx.fillStyle = M.fill; ctx.fill();
+  ctx.strokeStyle = M.stroke; ctx.lineWidth = 1.5; ctx.stroke();
+  if(mat === 'wood'){
+    // growth rings + an off-centre knot so the roll/spin is readable
+    ctx.strokeStyle = 'rgba(20,12,8,.4)'; ctx.lineWidth = 1;
+    for(const f of [0.62, 0.35]){ ctx.beginPath(); ctx.arc(0,0,r*f,0,TAU); ctx.stroke(); }
+    ctx.fillStyle = 'rgba(20,12,8,.5)';
+    ctx.beginPath(); ctx.arc(r*0.3,-r*0.12, r*0.1, 0, TAU); ctx.fill();
+  } else if(mat === 'ice'){
+    ctx.save();
+    ctx.beginPath(); ctx.arc(0,0,r,0,TAU); ctx.clip();
+    ctx.strokeStyle = 'rgba(200,240,255,.25)'; ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-r*0.6, r); ctx.lineTo(r*0.1, -r);
+    ctx.moveTo(-r*0.1, r); ctx.lineTo(r*0.6, -r);
+    ctx.stroke(); ctx.restore();
+  } else if(mat === 'bouncy'){
+    ctx.beginPath(); ctx.arc(0,0,r,0,TAU);
+    ctx.strokeStyle = 'rgba(255,127,168,.5)'; ctx.lineWidth = 3.5; ctx.stroke();
+  }
+  if(mat !== 'wood' && mat !== 'thorns'){
+    // a faint spoke so a spinning ball actually looks like it's spinning
+    ctx.globalAlpha = 0.5;
+    ctx.strokeStyle = M.stroke; ctx.lineWidth = Math.max(1, r*0.08); ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(r*0.2, 0); ctx.lineTo(r*0.85, 0); ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+  ctx.restore();
+}
+
+// drawPinJoint — the art for a spinner's fixed anchor: a metal strut from the
+// pin out to the body's centre (visible when the pin sits outside the shape)
+// and an axle plate over the pin. A motor-driven axle gets an amber gear ring
+// that turns with the body so "driven" reads at a glance.
+// All coords in px; S = px per metre; o.spin = body rotation (rad).
+function drawPinJoint(ctx, px, py, bx, by, S, o={}){
+  const d = Math.hypot(bx-px, by-py);
+  if(d > 0.06*S){
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = '#39415a'; ctx.lineWidth = Math.max(3, S*0.12);
+    ctx.beginPath(); ctx.moveTo(px,py); ctx.lineTo(bx,by); ctx.stroke();
+    ctx.strokeStyle = '#5a6584'; ctx.lineWidth = Math.max(1.4, S*0.05);
+    ctx.beginPath(); ctx.moveTo(px,py); ctx.lineTo(bx,by); ctx.stroke();
+    // a smaller cap where the strut bolts onto the body
+    ctx.fillStyle = '#39415a';
+    ctx.beginPath(); ctx.arc(bx, by, Math.max(2.5, S*0.09), 0, TAU); ctx.fill();
+  }
+  const r = Math.max(4, S*0.16);
+  if(o.motor){
+    // gear teeth around the axle, rotating with the drive
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.rotate(o.spin || 0);
+    ctx.strokeStyle = '#ffd75c'; ctx.lineWidth = Math.max(2, S*0.07); ctx.lineCap = 'butt';
+    for(let i=0;i<6;i++){
+      const a = i/6*TAU;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a)*r, Math.sin(a)*r);
+      ctx.lineTo(Math.cos(a)*(r + S*0.09), Math.sin(a)*(r + S*0.09));
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+  ctx.fillStyle = '#242b3d';
+  ctx.beginPath(); ctx.arc(px, py, r, 0, TAU); ctx.fill();
+  ctx.strokeStyle = o.motor ? '#ffd75c' : '#8a94ad'; ctx.lineWidth = Math.max(1.5, S*0.05);
+  ctx.stroke();
+  ctx.fillStyle = o.motor ? '#ffd75c' : '#8a94ad';
+  ctx.beginPath(); ctx.arc(px, py, Math.max(1.5, r*0.3), 0, TAU); ctx.fill();
+}
+
 // drawEnemyBall — a grumpy rolling boulder-critter. Kept muted so it reads
 // as a hazard without out-shouting the apples and the player.
 function drawEnemyBall(ctx, x, y, r, o={}){
@@ -570,4 +657,5 @@ export {
   MATERIALS, PORTAL_COLS,
   drawSpikeFringe, drawAxolotl, drawWoodPeg, drawWindApple,
   drawCoin, drawWindCoin, drawPortalRing, drawEnemyBall, drawAppleSprite,
+  drawMaterialBall, drawPinJoint,
 };
