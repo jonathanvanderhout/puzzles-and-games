@@ -100,19 +100,36 @@
   /* the canvas and its end-of-run overlay share one box, so the overlay covers
      exactly the play area (not the tuning panel beside it) */
   #canvasWrap{position:relative;display:inline-flex;min-height:0}
-  #msg{position:absolute;inset:0;border-radius:12px;display:none;
-    align-items:center;justify-content:center;overflow:auto;
-    background:rgba(8,12,20,.78);color:var(--accent);flex-direction:column;gap:14px;z-index:20;
-    text-align:center;padding:18px 14px}
-  #msgtext{font-size:clamp(19px,5vw,26px);line-height:1.2}
-  #winSub{font-size:clamp(12px,3.4vw,15px);color:var(--ink);opacity:.8;
-    max-width:90%;margin-top:-6px}
+  /* the end-of-run overlay: a dim, blurred backdrop with a raised card centred
+     over the play area. #msg.win vs no-.win keys the celebratory/stark divergence */
+  #msg{position:absolute;inset:0;border-radius:12px;display:none;z-index:20;
+    align-items:center;justify-content:center;overflow:auto}
+  /* a full-bleed frosted panel over the play area — translucent (rgba, never
+     opacity) so the frozen scene and its settled confetti still read through,
+     while the title, stats and buttons layered on top stay fully opaque */
+  .msgCard{position:relative;overflow:hidden;display:flex;flex-direction:column;
+    align-items:center;justify-content:center;gap:15px;box-sizing:border-box;
+    width:100%;min-height:100%;padding:28px 22px;text-align:center;border-radius:12px;
+    background:rgba(10,15,24,.66);backdrop-filter:blur(2.5px);-webkit-backdrop-filter:blur(2.5px);
+    animation:msgFade .3s ease both}
+  /* a slim accent bar across the top sets the mood: thorn red on death… */
+  .msgCard::before{content:"";position:absolute;top:0;left:0;right:0;height:3px;background:#7a3448}
+  /* …and a green→blue sweep plus a soft celebratory wash from the top on a win */
+  #msg.win .msgCard::before{background:linear-gradient(90deg,var(--accent),var(--blue))}
+  #msg.win .msgCard{background:
+    radial-gradient(120% 70% at 50% 0%, rgba(142,240,160,.10), transparent 60%),
+    rgba(10,15,24,.66)}
+  #msgtext{font-size:clamp(20px,5vw,27px);line-height:1.15;font-weight:700;
+    letter-spacing:.01em;color:var(--ink)}
+  #msg.win #msgtext{color:var(--accent)}
+  #winSub{font-size:clamp(12px,3.4vw,15px);color:var(--ink-dim);opacity:.9;
+    max-width:100%;margin-top:-4px}
   /* win stats card: a compact row of value/label tiles */
   #winStats{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;max-width:100%}
-  .winTile{display:flex;flex-direction:column;align-items:center;gap:2px;
-    min-width:64px;padding:10px 12px;background:rgba(19,28,46,.7);
+  .winTile{display:flex;flex-direction:column;align-items:center;gap:3px;
+    min-width:62px;padding:11px 13px;background:rgba(11,17,27,.55);
     border:1px solid var(--line);border-radius:12px}
-  .winTile .v{font-size:clamp(18px,4vw,24px);font-weight:700;color:var(--ink);
+  .winTile .v{font-size:clamp(18px,4vw,23px);font-weight:700;color:var(--ink);
     font-variant-numeric:tabular-nums;line-height:1.1}
   .winTile .k{font-size:11px;opacity:.7;color:var(--ink-dim);white-space:nowrap}
   /* replay watermark: floats over the canvas while a recorded run plays back */
@@ -120,13 +137,24 @@
     background:rgba(8,12,20,.6);border:1px solid var(--blue-line);color:#8ed8f0;
     padding:4px 12px;border-radius:20px;font-size:12px;letter-spacing:.08em;
     pointer-events:none}
-  #msgbtns{display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:center}
-  #msgbtns button{font-size:16px;padding:10px 18px}
-  #publishBtn{background:var(--accent-bg);border-color:var(--accent-line);color:var(--accent)}
-  #publishBtn:hover{background:#255a3f}
-  /* Next level is the primary action when the run is won */
-  #nextBtn{background:var(--blue-bg);border-color:var(--blue-line);color:#8ed8f0;font-weight:600}
-  #nextBtn:hover{background:#255a70}
+  /* action row — one clear primary, the rest secondary */
+  #msgbtns{display:flex;gap:9px;align-items:center;flex-wrap:wrap;justify-content:center;
+    width:100%;margin-top:2px}
+  #msgbtns button{font-size:15px;font-weight:600;padding:11px 17px;border-radius:11px;
+    background:var(--surface);border:1px solid var(--line2);color:var(--ink-dim);
+    transition:background .12s,border-color .12s,color .12s,transform .06s}
+  #msgbtns button:hover{background:var(--surface-hi);color:var(--ink)}
+  #msgbtns button:active{transform:translateY(1px)}
+  /* primary action: Next level when won, Try again when dead — both read as blue.
+     Scoped under #msgbtns so they out-specify the secondary base rule above */
+  #msgbtns #nextBtn, #msg:not(.win) #msgbtns #again{
+    background:var(--blue-bg);border-color:var(--blue-line);color:#bfe6ff;
+    box-shadow:0 0 0 1px rgba(92,219,255,.15), 0 6px 18px -8px rgba(92,219,255,.5)}
+  #msgbtns #nextBtn:hover, #msg:not(.win) #msgbtns #again:hover{background:#255a70;color:#eaf9ff}
+  #msgbtns #publishBtn{background:var(--accent-bg);border-color:var(--accent-line);color:var(--accent)}
+  #msgbtns #publishBtn:hover{background:#255a3f;color:#bff5cc}
+  @keyframes msgFade{from{opacity:0}to{opacity:1}}
+  @media (prefers-reduced-motion:reduce){ #msg,.msgCard{animation:none} }
   .hint{opacity:.6;font-size:12px;max-width:480px;text-align:center}
   @media (max-height:760px), (max-width:600px){ .hint{display:none} }
 
@@ -269,11 +297,11 @@
       <div id="canvasWrap">
         <canvas id="c" width="480" height="800"></canvas>
         <div id="replayBadge" style="display:none"><span data-icon="clapperboard"></span> REPLAY</div>
-        <div id="msg"><div id="msgtext"></div>
+        <div id="msg"><div class="msgCard"><div id="msgtext"></div>
           <div id="winSub" style="display:none"></div>
           <div id="winStats" style="display:none"></div>
           <div id="msgbtns"><button id="publishBtn" style="display:none"><span data-icon="upload"></span> Publish level</button><button id="nextBtn" style="display:none">Next level <span data-icon="chevron-right"></span></button><button id="again">Climb again</button><button id="replayBtn" style="display:none"><span data-icon="clapperboard"></span> Watch replay</button><button id="winBrowse" style="display:none"><span data-icon="menu"></span> Levels</button></div>
-        </div>
+        </div></div>
       </div>
       <span class="hint">Drag the axolotl and release to sling it <b>through</b> its tongue anchor.
         Whenever it touches something you can grab it right there. <b>R</b> restarts.</span>

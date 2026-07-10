@@ -12,6 +12,7 @@ import { trackEvent, ownedRecordForWin, apiPublishRecord } from '../net/tracking
 import { updateHud } from '../ui/hud.js';
 import { showWin, showReplayButton } from '../ui/winScreen.js';
 import { finishRecording, hasReplay, endReplay } from './replay.js';
+import { scheduleOutro } from './loop.js';
 
 // The head goes kinematic while aiming (it's dragged to the finger). A kinematic
 // body shoves any dynamic body it overlaps with infinite force, so ghost its
@@ -327,39 +328,42 @@ export function win(){
   // editor test has no next. The level name goes in the subtitle.
   let title, subtitle = '', hasNext, canBrowse;
   if(G.testing){
-    title = `${perfect}Test passed ✅`;
+    title = `${perfect}Test passed`;
     hasNext = false; canBrowse = false;
   } else if(G.communityLevel){
-    title = `${perfect}Level complete ✨`;
+    title = `${perfect}Level complete`;
     subtitle = (G.communityLevel.title || 'Community level')
       + (G.communityLevel.creator ? ` · by ${G.communityLevel.creator}` : '');
     hasNext = G.communityIdx >= 0 && G.communityIdx + 1 < G.communityList.length;
     canBrowse = true;
   } else if(G.level < G.LEVELS.length){
     const more = G.level + 1 < G.LEVELS.length;   // stay within the campaign
-    title = more ? `${perfect}Level ${G.level+1} complete ✨`
-                 : `${perfect}Campaign complete! 🏆`;
+    title = more ? `${perfect}Level ${G.level+1} complete`
+                 : `${perfect}Campaign complete!`;
     subtitle = (G.LEVELS[G.level] && G.LEVELS[G.level].name) || '';
     hasNext = more; canBrowse = true;
   } else {
     const ci = G.level - G.LEVELS.length;         // index within your own levels
     const more = ci + 1 < G.customLevels.length;
-    title = more ? `${perfect}Level complete ✨`
-                 : `${perfect}You’ve beaten all your levels! 🏆`;
+    title = more ? `${perfect}Level complete`
+                 : `${perfect}You’ve beaten all your levels!`;
     subtitle = (G.customLevels[ci] && G.customLevels[ci].name) || 'Your level';
     hasNext = more; canBrowse = true;
   }
 
-  showWin({title, subtitle, stats, hasNext, canBrowse});
-  showReplayButton(hasReplay());
-  // offer to publish when the player just beat their own unpublished level
-  showPublishOnWin(owned && !owned.published ? owned : null);
   G.head.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
   burst(G.exit.x, G.exit.y, '#78b4ff', 30);
   sfx.win();
   updateHud();
   G.state = {mode:'done', result:'win'};
   endReplay();   // if this was a replay, hand input back
+  // hold on a beat of confetti at the vortex, then slide the end screen in
+  const publishRec = owned && !owned.published ? owned : null;
+  scheduleOutro('win', ()=>{
+    showWin({title, subtitle, stats, hasNext, canBrowse});
+    showReplayButton(hasReplay());
+    showPublishOnWin(publishRec);   // offer to publish a beaten unpublished draft
+  });
 }
 
 // the end-screen Publish button — only shown when you beat your own draft
@@ -371,7 +375,7 @@ export function showPublishOnWin(rec){
   pendingPublishRec = rec;
   publishBtn.style.display = rec ? '' : 'none';
   publishBtn.disabled = false;
-  publishBtn.textContent = '📤 Publish level';
+  publishBtn.textContent = 'Publish level';
 }
 
 // patrol offset at a given time. Waypoints are relative to the rest pose;
@@ -440,10 +444,10 @@ publishBtn.onclick = async ()=>{
   publishBtn.textContent = 'Publishing…';
   try{
     await apiPublishRecord(pendingPublishRec);
-    publishBtn.textContent = '✓ Published!';
+    publishBtn.textContent = 'Published!';
     pendingPublishRec = null;
   }catch(e){
-    publishBtn.textContent = '⚠ ' + (e.message || 'Failed');
+    publishBtn.textContent = e.message || 'Failed';
     publishBtn.disabled = false;
   }
 };

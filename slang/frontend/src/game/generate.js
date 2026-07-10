@@ -213,6 +213,7 @@ export function reset(){
       makeWorld(); G.pegs[0].lit = true; attach(G.pegs[0], true);
       G.cooldown = 0; G.stallFrames = 0; G.aim = null; G.aimPrev = null; G.headLock.p = null;
       G.autoPlan = null; G.autoWait = -1; G.trail = []; G.particles = []; G.winds = []; G.puffs = 0;
+      G.outro = null;
       updateHud();
       document.getElementById('msg').style.display = 'none';
       return;
@@ -242,6 +243,7 @@ export function reset(){
   G.autoPlan = null; G.autoWait = -1;
   G.trail = []; G.particles = []; G.winds = [];
   G.puffs = 0;
+  G.outro = null;
   G.camParked = false;                 // a fresh attempt re-centres on the axolotl
   updateHud();
   document.getElementById('msg').style.display = 'none';

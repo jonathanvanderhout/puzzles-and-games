@@ -45,6 +45,11 @@ export function tick(){
   G.cooldown = Math.max(0, G.cooldown-1);
   G.world.gravity = {x:0, y:P.gravity};   // live gravity tuning
 
+  // end-of-run beat: the world keeps stepping (win freezes the axolotl at the
+  // vortex, death lets the ragdoll flop) while we hold for ~1s of canvas
+  // celebration before the end screen slides in. reveal() shows the overlay.
+  advanceOutro();
+
   // auto climb: a beat of rest on each apple, an eased pull-back, then release
   if(G.auto && G.gameMode==='endless' && G.state.mode!=='done'){
     if(G.state.mode==='resting'){
@@ -313,30 +318,72 @@ export function frame(now){
   requestAnimationFrame(frame);
 }
 
+// Hold the finished run on-canvas for a beat, then reveal the end screen. Both
+// win() and gameOver() hand us a `reveal` closure that pops their overlay; we
+// run it once the celebration has played so a level's ending never cuts off
+// abruptly into a panel of buttons.
+const OUTRO_DUR = 60;   // ticks (~1s at 60fps)
+export function scheduleOutro(kind, reveal){
+  G.outro = {kind, t:0, dur: OUTRO_DUR, reveal};
+}
+
+const CONFETTI_COLS = ['#ffd45e', '#78b4ff', '#ff7fa8', '#8ef0a0', '#c9a0ff'];
+function advanceOutro(){
+  const o = G.outro;
+  if(!o) return;
+  o.t++;
+  // a winning run fountains confetti out of the vortex for the first stretch of
+  // the beat, then lets it rain down under the particle system's own gravity
+  if(o.kind === 'win' && o.t < o.dur*0.7 && o.t % 4 === 0){
+    const e = G.exit || G.head.translation();
+    for(let i=0;i<12;i++){
+      const a = Math.random()*Math.PI*2, sp = 2+Math.random()*4;
+      G.particles.push({
+        x: e.x + (Math.random()-0.5)*0.6, y: e.y,
+        vx: Math.cos(a)*sp, vy: Math.sin(a)*sp - 3.5, life: 1,
+        color: CONFETTI_COLS[(Math.random()*CONFETTI_COLS.length)|0],
+      });
+    }
+  }
+  if(o.t >= o.dur){
+    const reveal = o.reveal;
+    G.outro = null;
+    if(reveal) reveal();
+  }
+}
+
 export function gameOver(){
   finishRecording();              // freeze the attempt's input stream for replay
   trackEvent('death');
-  showPublishOnWin(null);         // no publishing from the death screen
+  // the death overlay is deferred (scheduleOutro below), so build its reveal now
+  let deathInfo;
   if(G.gameMode==='endless'){
     const h = Math.max(0, Math.round(G.baseY - G.minY));
     G.bestH = Math.max(G.bestH, h);
     localStorage.setItem('slingBestH', G.bestH);
-    showDeath({text: `💥 Thorned! ${h} m · 🍎 ${G.apples} · Best: ${G.bestH} m`,
-               againLabel: 'Climb again'});
+    deathInfo = {text: `Thorned! ${h} m · ${G.apples} · Best: ${G.bestH} m`,
+                 againLabel: 'Climb again'};
   } else {
-    showDeath({text: '💥 Thorned!', againLabel: 'Try again'});
+    deathInfo = {text: 'Thorned!', againLabel: 'Try again'};
   }
-  showReplayButton(hasReplay());
   updateHud();
-  // stay ragdoll behind the end screen: a little death-hop, then physics
-  // keeps it tumbling and flopping until the reset. Restore solid collisions in
+  // stay ragdoll during the outro beat: a little death-hop, then physics keeps
+  // it tumbling and flopping while the screen holds. Restore solid collisions in
   // case death interrupted an aim (the head is ghosted while drawing back).
   G.head.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
   solidHead();
   G.head.setLinearDamping(P.airDrag);
   G.head.applyImpulse({x:(Math.random()-0.5)*3*G.head.mass(), y:-2.8*G.head.mass()}, true);
   G.head.applyTorqueImpulse((Math.random()-0.5)*0.4*G.head.mass(), true);
+  const t = G.head.translation();
+  burst(t.x, t.y, '#7a3448', 16);   // a puff of thorn-coloured debris on impact
   sfx.ground();
   G.state = {mode:'done', result:'ko'};
   endReplay();                    // if this was a replay, hand input back
+  // hold on the flop for a beat, then bring up the death screen
+  scheduleOutro('ko', ()=>{
+    showPublishOnWin(null);       // no publishing from the death screen
+    showDeath(deathInfo);
+    showReplayButton(hasReplay());
+  });
 }

@@ -63,6 +63,10 @@ export const G = {
   auto: false, autoWait: -1, autoPlan: null,   // auto-climb AI
   trail: [], particles: [], winds: [],
   ticks: 0,
+  outro: null,                // {kind:'win'|'ko', t, dur, reveal} — the end-of-run
+                              // canvas beat that plays before the end screen shows
+
+
 
   // --- app mode ---
   designing: false,           // the fullscreen level designer is open
