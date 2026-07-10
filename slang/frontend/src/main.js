@@ -9,6 +9,7 @@ import {
 import { Designer } from './designer.js';
 import { polyCentroid, pointInPoly, triangulate, polyWorldVerts, distToSeg } from './game/geometry.js';
 import { PARAMS, P, DEFAULTS } from './config/params.js';
+import { STYLE } from './config/theme.js';
 import { sfx, toggleMute } from './audio/sfx.js';
 import { G, persistCustom, ALL } from './state.js';
 import { cv, ctx, W, H, S, mx, my, DT, START, CAM_LINE, SPIKE_H, FLY, GROUPS, PORTAL_R, trunksFor } from './core.js';
@@ -265,6 +266,77 @@ function buildSliders(){
     const b = document.getElementById('copyBtn'); const o=b.textContent;
     b.textContent='Copied!'; setTimeout(()=>b.textContent=o, 900);
   };
+}
+
+// The Style tab: the visual twin of buildSliders(). Each STYLE entry is a CSS
+// custom property on :root — colours get a native swatch, numbers a slider —
+// and editing writes straight to documentElement.style so the whole app
+// re-themes live. Defaults are snapshotted from the authored :root values here.
+const root = document.documentElement;
+function buildStyleControls(){
+  const host = document.getElementById('styleGroups');
+  const css = getComputedStyle(root);
+  const defaults = {};
+  for(const [grp, list] of Object.entries(STYLE)){
+    const h = document.createElement('h2'); h.textContent = grp; host.appendChild(h);
+    for(const s of list){
+      const cur = css.getPropertyValue(s.k).trim();
+      defaults[s.k] = cur;
+      const row = document.createElement('div'); row.className = 'row';
+      const lab = document.createElement('label'); lab.textContent = s.label;
+      if(s.type === 'color'){
+        row.classList.add('rowC');
+        const inp = document.createElement('input');
+        inp.type = 'color'; inp.value = cur;
+        inp.addEventListener('input', ()=> root.style.setProperty(s.k, inp.value));
+        s._inp = inp;
+        row.append(lab, inp);
+      } else {
+        const unit = s.unit || '';
+        const val = document.createElement('span'); val.className = 'val';
+        const inp = document.createElement('input');
+        inp.type='range'; inp.min=s.min; inp.max=s.max; inp.step=s.step;
+        inp.value = parseFloat(cur);
+        val.textContent = inp.value + unit;
+        inp.addEventListener('input', ()=>{
+          val.textContent = inp.value + unit;
+          root.style.setProperty(s.k, inp.value + unit);
+        });
+        s._inp = inp; s._val = val; s._unit = unit;
+        row.append(lab, val, inp);
+      }
+      host.appendChild(row);
+    }
+  }
+  document.getElementById('defStyleBtn').onclick = ()=>{
+    for(const list of Object.values(STYLE)) for(const s of list){
+      root.style.setProperty(s.k, defaults[s.k]);
+      if(s.type === 'color') s._inp.value = defaults[s.k];
+      else { s._inp.value = parseFloat(defaults[s.k]); s._val.textContent = s._inp.value + s._unit; }
+    }
+  };
+  document.getElementById('copyStyleBtn').onclick = ()=>{
+    const cs = getComputedStyle(root);
+    const lines = Object.values(STYLE).flat()
+      .map(s => `  ${s.k}: ${cs.getPropertyValue(s.k).trim()};`).join('\n');
+    navigator.clipboard?.writeText(`:root{\n${lines}\n}`);
+    const b = document.getElementById('copyStyleBtn'); const o=b.textContent;
+    b.textContent='Copied!'; setTimeout(()=>b.textContent=o, 900);
+  };
+}
+
+// Physics ⇄ Style switch: show one pane, highlight its tab
+function wirePanelTabs(){
+  const tabP = document.getElementById('tabPhysics'), tabS = document.getElementById('tabStyle');
+  const paneP = document.getElementById('panelPhysics'), paneS = document.getElementById('panelStyle');
+  const show = style => {
+    paneP.style.display = style ? 'none' : '';
+    paneS.style.display = style ? '' : 'none';
+    tabP.classList.toggle('on', !style);
+    tabS.classList.toggle('on', style);
+  };
+  tabP.onclick = ()=> show(false);
+  tabS.onclick = ()=> show(true);
 }
 
 // Levels are now browsed through the "☰ Levels" modal (Campaign / Community /
@@ -637,6 +709,8 @@ hydrateIcons();        // fill <span data-icon> chrome placeholders with Lucide 
 hydrateSprites();      // fill <span data-sprite> placeholders with game-art canvases
 buildLevelSelect();
 buildSliders();
+buildStyleControls();  // the dev panel's Style tab (colours + button/panel shape)
+wirePanelTabs();       // Physics ⇄ Style switch
 syncModeUI();          // reflect the starting mode on the home cards
 reset();               // build the default (fling) world so Play is ready to enter
 goHome();              // ...but the app opens on the Home menu

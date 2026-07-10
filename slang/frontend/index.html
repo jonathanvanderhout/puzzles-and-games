@@ -5,13 +5,77 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>Axolotl Apple Climb</title>
 <style>
-  /* --- palette: one source of truth so every surface reads as one app --- */
+  /* =====================================================================
+     DESIGN TOKENS — one source of truth for the whole app. Layered so the
+     dev "Style" tab can tune primitives (palette, radii) and have every
+     surface follow, or tune a component group (buttons, containers) on its
+     own. Order: palette → shape scale → elevation → buttons → containers.
+     Anything hardcoded below this block is deliberately one-off (game art).
+     ===================================================================== */
   :root{
-    --bg:#0e1420; --bg2:#0b111b; --surface:#131c2e; --surface-hi:#1a2740;
-    --ink:#cdd6e4; --ink-dim:#aab6d4; --muted:#7f8db0;
-    --line:#2a3a5c; --line2:#38496b;
-    --accent:#8ef0a0; --accent-line:#4fbf7f; --accent-bg:#1d4230;
-    --blue:#5cdbff; --blue-line:#4fa3bf; --blue-bg:#1d3a4a;
+    /* ============ SEED COLOURS — the only colour dials ============
+       The entire palette derives from these six via color-mix(). Retune a
+       seed and its whole ramp (shades, lines, scrims, button/card colours)
+       moves with it, so the app always reads as one coherent system. */
+    --c-bg:#0e1420;       /* app background — the darkest neutral */
+    --c-surface:#1a2740;  /* raised surfaces — sets the slate character   */
+    --c-ink:#cdd6e4;      /* text                                          */
+    --c-accent:#8ef0a0;   /* green — brand / positive / "go"              */
+    --c-info:#5cdbff;     /* blue — primary actions / links / highlights  */
+    --c-danger:#d0687f;   /* red — hazards / death                        */
+
+    /* ---- derived neutrals ---- */
+    --bg: var(--c-bg);
+    --bg2: color-mix(in srgb, var(--c-bg) 85%, #000);
+    --surface: color-mix(in srgb, var(--c-bg) 55%, var(--c-surface));
+    --surface-hi: var(--c-surface);
+    --ink: var(--c-ink);
+    --ink-dim: color-mix(in srgb, var(--c-ink) 80%, var(--c-surface));
+    --muted: color-mix(in srgb, var(--c-ink) 55%, var(--c-surface));
+    --line: color-mix(in srgb, var(--c-surface) 84%, var(--c-ink));
+    --line2: color-mix(in srgb, var(--c-surface) 74%, var(--c-ink));
+    --line-hi: color-mix(in srgb, var(--c-surface) 60%, var(--c-ink));
+    /* ---- derived accent (green) ramp ---- */
+    --accent: var(--c-accent);
+    --accent-line: color-mix(in srgb, var(--c-accent) 62%, #08120b);
+    --accent-bg: color-mix(in srgb, var(--c-accent) 18%, var(--c-bg));
+    /* ---- derived info (blue) ramp ---- */
+    --blue: var(--c-info);
+    --blue-line: color-mix(in srgb, var(--c-info) 62%, #061019);
+    --blue-bg: color-mix(in srgb, var(--c-info) 20%, var(--c-bg));
+    --blue-ink: color-mix(in srgb, var(--c-info) 60%, #fff);
+    /* ---- derived danger (thorn) ramp ---- */
+    --danger: color-mix(in srgb, var(--c-danger) 52%, var(--c-bg));
+    --danger-line: color-mix(in srgb, var(--c-danger) 82%, var(--c-bg));
+    /* ---- derived scrims + frosted surface (alpha via mix w/ transparent) ---- */
+    --scrim: color-mix(in srgb, var(--c-bg) 62%, transparent);
+    --scrim-modal: color-mix(in srgb, var(--c-bg) 85%, transparent);
+    --glass: color-mix(in srgb, var(--c-bg) 55%, transparent);
+    --bg-glow: color-mix(in srgb, var(--c-bg) 60%, var(--c-surface));
+    --chip-bg: color-mix(in srgb, var(--c-bg) 72%, var(--c-surface));
+
+    /* ---- shape: radii scale + border width ---- */
+    --r-sm:8px; --r-md:11px; --r-lg:14px; --r-pill:20px; --border-w:1px;
+
+    /* ---- elevation ---- */
+    --shadow-canvas:0 10px 40px rgba(0,0,0,.5);
+    --shadow-card:0 12px 48px rgba(0,0,0,.6);
+
+    /* ---- buttons (colours derive from the seeds; shape is tunable) ---- */
+    --btn-bg:var(--surface-hi); --btn-bg-hi:color-mix(in srgb, var(--surface-hi) 80%, var(--c-ink));
+    --btn-fg:var(--ink); --btn-border:var(--line2);
+    --btn-radius:var(--r-sm); --btn-pad-y:6px; --btn-pad-x:12px; --btn-font:13px; --btn-weight:400;
+    --btn-bw:var(--border-w);
+    --btn-pri-bg:var(--blue-bg); --btn-pri-bg-hi:color-mix(in srgb, var(--blue-bg) 68%, var(--c-info));
+    --btn-pri-fg:var(--blue-ink); --btn-pri-border:var(--blue-line);
+
+    /* ---- containers (cards / modals / tiles) ---- */
+    --card-bg:var(--surface); --card-border:var(--line); --card-bw:var(--border-w);
+    --card-radius:var(--r-lg);
+
+    /* ---- end-of-run panel (bg = background at a tunable alpha) ---- */
+    --panel-alpha:.66; --panel-blur:2.5px;
+    --panel-bg:color-mix(in srgb, var(--c-bg) calc(var(--panel-alpha) * 100%), transparent);
   }
   html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);
     font-family:system-ui,Segoe UI,Roboto,sans-serif;overflow:hidden}
@@ -19,13 +83,14 @@
      are swapped by body[data-screen]. The dev tuning panel sits beside play. */
   #app{position:relative;display:flex;height:100%;gap:0}
   canvas{background:linear-gradient(#1d3557 0%,#152743 55%,#0f1d33 100%);
-    border-radius:12px;box-shadow:0 10px 40px rgba(0,0,0,.5);touch-action:none;
+    border-radius:var(--card-radius);box-shadow:var(--shadow-canvas);touch-action:none;
     width:min(480px, calc(100vw - 12px), calc((100vh - 132px) * 0.6));aspect-ratio:3/5}
-  button{background:#24314a;color:var(--ink);border:1px solid var(--line2);padding:6px 12px;
-    border-radius:8px;cursor:pointer;font-size:13px}
-  select{background:#24314a;color:var(--ink);border:1px solid var(--line2);padding:5px 8px;
-    border-radius:8px;cursor:pointer;font-size:13px;max-width:180px}
-  button:hover{background:#2f3f5e}
+  button{background:var(--btn-bg);color:var(--btn-fg);border:var(--btn-bw) solid var(--btn-border);
+    padding:var(--btn-pad-y) var(--btn-pad-x);border-radius:var(--btn-radius);
+    cursor:pointer;font-size:var(--btn-font);font-weight:var(--btn-weight)}
+  select{background:var(--btn-bg);color:var(--ink);border:var(--btn-bw) solid var(--line2);padding:5px 8px;
+    border-radius:var(--btn-radius);cursor:pointer;font-size:13px;max-width:180px}
+  button:hover{background:var(--btn-bg-hi)}
   /* icons: chrome SVGs (.icon) and game-art canvases (.sprite) share one box so
      they baseline-align inside text buttons regardless of the label's font-size */
   .icon{display:inline-block;width:1em;height:1em;vertical-align:-0.125em;flex-shrink:0}
@@ -44,7 +109,7 @@
   /* =============================== HOME =================================== */
   #home{position:absolute;inset:0;z-index:5;display:flex;flex-direction:column;
     align-items:center;justify-content:center;padding:24px 20px;overflow-y:auto;
-    background:radial-gradient(120% 80% at 50% -10%, #16233c 0%, var(--bg) 60%)}
+    background:radial-gradient(120% 80% at 50% -10%, var(--bg-glow) 0%, var(--bg) 60%)}
   .homeInner{display:flex;flex-direction:column;align-items:center;gap:22px;
     width:100%;max-width:400px;margin:auto}
   .brand{text-align:center;display:flex;flex-direction:column;align-items:center;gap:6px}
@@ -54,10 +119,10 @@
   /* mode cards — the primary "what do you want to play" choice */
   #modeCards{display:flex;flex-direction:column;gap:12px;width:100%}
   .modeCard{display:flex;align-items:center;gap:15px;text-align:left;width:100%;
-    padding:16px 18px;border-radius:14px;background:var(--surface);
-    border:1px solid var(--line);color:var(--ink);cursor:pointer;font-family:inherit;
+    padding:16px 18px;border-radius:var(--card-radius);background:var(--card-bg);
+    border:var(--card-bw) solid var(--card-border);color:var(--ink);cursor:pointer;font-family:inherit;
     transition:background .12s,border-color .12s,transform .06s}
-  .modeCard:hover{background:var(--surface-hi);border-color:#4a6096}
+  .modeCard:hover{background:var(--surface-hi);border-color:var(--line-hi)}
   .modeCard:active{transform:scale(.99)}
   .modeCard .mcIcon{font-size:27px;line-height:1;flex-shrink:0;width:34px;text-align:center}
   .modeCard .mcText{display:flex;flex-direction:column;gap:2px;min-width:0}
@@ -66,7 +131,7 @@
   .modeCard .mcGo{margin-left:auto;font-size:15px;color:var(--accent);opacity:.55;flex-shrink:0}
   /* secondary actions + best-score footer */
   .homeFoot{display:flex;gap:10px;width:100%}
-  .homeFoot button{flex:1;padding:11px;background:var(--bg2);border:1px solid var(--line);
+  .homeFoot button{flex:1;padding:11px;background:var(--bg2);border:var(--border-w) solid var(--line);
     color:var(--ink-dim);font-size:13px}
   .homeFoot button:hover{background:var(--surface);color:var(--ink)}
   .homeBest{font-size:12.5px;color:var(--muted)}
@@ -77,7 +142,7 @@
   /* slim app bar: Leave on the left, live tally centre, run controls right */
   #hud{display:flex;align-items:center;gap:10px;width:100%;box-sizing:border-box;
     padding:11px 14px;padding-top:max(11px, env(safe-area-inset-top));
-    border-bottom:1px solid var(--line);background:rgba(11,17,27,.55);
+    border-bottom:var(--border-w) solid var(--line);background:var(--glass);
     font-size:13px;flex-shrink:0}
   #hud b{color:var(--accent)}
   #hudStats{flex:1;min-width:0;text-align:center;overflow:hidden;white-space:nowrap;
@@ -85,7 +150,7 @@
   #hudActions{display:flex;align-items:center;gap:8px;flex-shrink:0}
   .iconBtn{width:34px;height:34px;padding:0;display:inline-flex;align-items:center;
     justify-content:center;font-size:17px;line-height:1;background:var(--bg2);
-    border:1px solid var(--line);flex-shrink:0}
+    border:var(--border-w) solid var(--line);flex-shrink:0}
   .iconBtn:hover{background:var(--surface)}
   #leaveBtn{color:var(--ink-dim)}
   /* the play area centres the canvas in whatever space the bar leaves */
@@ -102,23 +167,24 @@
   #canvasWrap{position:relative;display:inline-flex;min-height:0}
   /* the end-of-run overlay: a dim, blurred backdrop with a raised card centred
      over the play area. #msg.win vs no-.win keys the celebratory/stark divergence */
-  #msg{position:absolute;inset:0;border-radius:12px;display:none;z-index:20;
+  #msg{position:absolute;inset:0;border-radius:var(--card-radius);display:none;z-index:20;
     align-items:center;justify-content:center;overflow:auto}
   /* a full-bleed frosted panel over the play area — translucent (rgba, never
      opacity) so the frozen scene and its settled confetti still read through,
      while the title, stats and buttons layered on top stay fully opaque */
   .msgCard{position:relative;overflow:hidden;display:flex;flex-direction:column;
     align-items:center;justify-content:center;gap:15px;box-sizing:border-box;
-    width:100%;min-height:100%;padding:28px 22px;text-align:center;border-radius:12px;
-    background:rgba(10,15,24,.66);backdrop-filter:blur(2.5px);-webkit-backdrop-filter:blur(2.5px);
+    width:100%;min-height:100%;padding:28px 22px;text-align:center;border-radius:var(--card-radius);
+    background:var(--panel-bg);
+    backdrop-filter:blur(var(--panel-blur));-webkit-backdrop-filter:blur(var(--panel-blur));
     animation:msgFade .3s ease both}
   /* a slim accent bar across the top sets the mood: thorn red on death… */
-  .msgCard::before{content:"";position:absolute;top:0;left:0;right:0;height:3px;background:#7a3448}
+  .msgCard::before{content:"";position:absolute;top:0;left:0;right:0;height:3px;background:var(--danger)}
   /* …and a green→blue sweep plus a soft celebratory wash from the top on a win */
   #msg.win .msgCard::before{background:linear-gradient(90deg,var(--accent),var(--blue))}
   #msg.win .msgCard{background:
-    radial-gradient(120% 70% at 50% 0%, rgba(142,240,160,.10), transparent 60%),
-    rgba(10,15,24,.66)}
+    radial-gradient(120% 70% at 50% 0%, color-mix(in srgb, var(--c-accent) 12%, transparent), transparent 60%),
+    var(--panel-bg)}
   #msgtext{font-size:clamp(20px,5vw,27px);line-height:1.15;font-weight:700;
     letter-spacing:.01em;color:var(--ink)}
   #msg.win #msgtext{color:var(--accent)}
@@ -127,30 +193,31 @@
   /* win stats card: a compact row of value/label tiles */
   #winStats{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;max-width:100%}
   .winTile{display:flex;flex-direction:column;align-items:center;gap:3px;
-    min-width:62px;padding:11px 13px;background:rgba(11,17,27,.55);
-    border:1px solid var(--line);border-radius:12px}
+    min-width:62px;padding:11px 13px;background:var(--glass);
+    border:var(--border-w) solid var(--line);border-radius:var(--r-md)}
   .winTile .v{font-size:clamp(18px,4vw,23px);font-weight:700;color:var(--ink);
     font-variant-numeric:tabular-nums;line-height:1.1}
   .winTile .k{font-size:11px;opacity:.7;color:var(--ink-dim);white-space:nowrap}
   /* replay watermark: floats over the canvas while a recorded run plays back */
   #replayBadge{position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:15;
-    background:rgba(8,12,20,.6);border:1px solid var(--blue-line);color:#8ed8f0;
-    padding:4px 12px;border-radius:20px;font-size:12px;letter-spacing:.08em;
+    background:var(--scrim);border:var(--border-w) solid var(--blue-line);color:var(--blue);
+    padding:4px 12px;border-radius:var(--r-pill);font-size:12px;letter-spacing:.08em;
     pointer-events:none}
   /* action row — one clear primary, the rest secondary */
   #msgbtns{display:flex;gap:9px;align-items:center;flex-wrap:wrap;justify-content:center;
     width:100%;margin-top:2px}
-  #msgbtns button{font-size:15px;font-weight:600;padding:11px 17px;border-radius:11px;
-    background:var(--surface);border:1px solid var(--line2);color:var(--ink-dim);
+  /* end-screen buttons inherit the global button system above; here we only add
+     the press animation and the colour roles (secondary → primary → publish) */
+  #msgbtns button{color:var(--ink-dim);
     transition:background .12s,border-color .12s,color .12s,transform .06s}
-  #msgbtns button:hover{background:var(--surface-hi);color:var(--ink)}
+  #msgbtns button:hover{color:var(--ink)}
   #msgbtns button:active{transform:translateY(1px)}
   /* primary action: Next level when won, Try again when dead — both read as blue.
      Scoped under #msgbtns so they out-specify the secondary base rule above */
   #msgbtns #nextBtn, #msg:not(.win) #msgbtns #again{
-    background:var(--blue-bg);border-color:var(--blue-line);color:#bfe6ff;
+    background:var(--btn-pri-bg);border-color:var(--btn-pri-border);color:var(--btn-pri-fg);
     box-shadow:0 0 0 1px rgba(92,219,255,.15), 0 6px 18px -8px rgba(92,219,255,.5)}
-  #msgbtns #nextBtn:hover, #msg:not(.win) #msgbtns #again:hover{background:#255a70;color:#eaf9ff}
+  #msgbtns #nextBtn:hover, #msg:not(.win) #msgbtns #again:hover{background:var(--btn-pri-bg-hi);color:#eaf9ff}
   #msgbtns #publishBtn{background:var(--accent-bg);border-color:var(--accent-line);color:var(--accent)}
   #msgbtns #publishBtn:hover{background:#255a3f;color:#bff5cc}
   @keyframes msgFade{from{opacity:0}to{opacity:1}}
@@ -160,26 +227,38 @@
 
   /* =========================== settings sheet ============================= */
   #settingsModal{position:fixed;inset:0;z-index:9000;display:none;
-    align-items:center;justify-content:center;background:rgba(9,17,28,.85)}
-  #settingsModal .sheet{background:var(--bg2);border:1px solid var(--line);border-radius:14px;
-    padding:22px;max-width:360px;width:92%;display:flex;flex-direction:column;gap:10px;
-    box-shadow:0 12px 48px rgba(0,0,0,.6)}
+    align-items:center;justify-content:center;background:var(--scrim-modal)}
+  #settingsModal .sheet{background:var(--bg2);border:var(--card-bw) solid var(--card-border);
+    border-radius:var(--card-radius);padding:22px;max-width:360px;width:92%;display:flex;
+    flex-direction:column;gap:10px;box-shadow:var(--shadow-card)}
   #settingsModal h2{margin:0 0 6px;font-size:20px;color:var(--accent)}
   #settingsModal .setRow{display:flex;flex-direction:column;gap:10px}
   #settingsModal .setRow button{width:100%;text-align:left;padding:12px 14px;font-size:14px;
-    background:var(--surface);border:1px solid var(--line)}
+    background:var(--surface);border:var(--border-w) solid var(--line)}
   #settingsModal .setRow button:hover{background:var(--surface-hi)}
-  #setClose{margin-top:8px;padding:10px;background:#1a2438;border:1px solid var(--line2);
+  #setClose{margin-top:8px;padding:10px;background:var(--chip-bg);border:var(--border-w) solid var(--line2);
     color:var(--ink-dim);font-size:13px}
 
   /* --- tuning panel (dev-only: append ?dev to the URL) --- */
-  #panel{width:280px;background:var(--bg2);border-left:1px solid #1e2942;padding:14px 16px;
+  /* a fixed right-hand rail so it stays visible in every state (home, play,
+     level browser), floating above the screens and modals; #app reserves its
+     width so the rail never covers the play area */
+  #panel{position:fixed;top:0;right:0;bottom:0;width:280px;z-index:10050;
+    box-sizing:border-box;background:var(--bg2);border-left:1px solid #1e2942;padding:14px 16px;
     overflow-y:auto;display:none;flex-direction:column;gap:2px}
   body.dev #panel{display:flex}
-  @media (max-width:860px){ body.dev #panel{display:none} }
+  body.dev #app{padding-right:280px}
+  @media (max-width:860px){ body.dev #panel{display:none} body.dev #app{padding-right:0} }
   #panel h2{font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);
     margin:14px 0 6px}
   #panel h2:first-child{margin-top:0}
+  /* Physics ⇄ Style switch at the top of the dev panel */
+  #panelTabs{display:flex;gap:6px;margin-bottom:14px}
+  #panelTabs button{flex:1;padding:8px;font-size:12px}
+  /* colour swatch rows in the Style tab */
+  .rowC{grid-template-columns:1fr auto;align-items:center}
+  .row input[type=color]{width:44px;height:26px;padding:0;border:1px solid var(--line2);
+    border-radius:6px;background:none;cursor:pointer}
   .row{display:grid;grid-template-columns:1fr 52px;align-items:center;gap:8px;
     padding:4px 0;font-size:12px}
   .row label{color:var(--ink-dim)}
@@ -191,29 +270,29 @@
 
   /* --- level browser modal (Campaign / Community / Yours) --- */
   #communityModal{position:fixed;inset:0;z-index:10000;display:none;
-    align-items:center;justify-content:center;background:rgba(9,17,28,.85);
+    align-items:center;justify-content:center;background:var(--scrim-modal);
     font-family:system-ui,Segoe UI,Roboto,sans-serif}
-  #communityModal .sheet{background:var(--bg2);border:1px solid var(--line);border-radius:14px;
-    padding:22px 22px 18px;max-width:560px;width:94%;max-height:88vh;display:flex;
-    flex-direction:column;box-shadow:0 12px 48px rgba(0,0,0,.6);color:var(--ink)}
+  #communityModal .sheet{background:var(--bg2);border:var(--card-bw) solid var(--card-border);
+    border-radius:var(--card-radius);padding:22px 22px 18px;max-width:560px;width:94%;max-height:88vh;
+    display:flex;flex-direction:column;box-shadow:var(--shadow-card);color:var(--ink)}
   #communityModal h2{margin:0 0 12px;font-size:20px;color:var(--accent)}
   /* primary source tabs — the three places levels come from, in one place */
   #cmTabs{display:flex;gap:6px;margin-bottom:12px}
   #cmTabs button{flex:1;padding:9px 8px;font-size:13px;background:var(--surface);
-    border:1px solid var(--line);border-radius:9px;color:var(--ink-dim);cursor:pointer}
+    border:var(--border-w) solid var(--line);border-radius:var(--r-md);color:var(--ink-dim);cursor:pointer}
   #cmTabs button:hover{background:var(--surface-hi)}
   #cmTabs button.on{background:var(--accent-bg);border-color:var(--accent-line);color:var(--accent);font-weight:600}
   #cmSorts{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
-  #cmSorts button{padding:6px 11px;font-size:12.5px;background:#1a2438;border:1px solid var(--line2);
-    border-radius:20px;color:var(--ink-dim);cursor:pointer}
+  #cmSorts button{padding:6px 11px;font-size:12.5px;background:var(--chip-bg);border:var(--border-w) solid var(--line2);
+    border-radius:var(--r-pill);color:var(--ink-dim);cursor:pointer}
   #cmSorts button.on{background:var(--accent-bg);border-color:var(--accent-line);color:var(--accent)}
   #cmList{overflow-y:auto;flex:1;display:flex;flex-direction:column;gap:8px;
     margin:0 -4px;padding:2px 4px;min-height:120px}
-  .cmCard{text-align:left;width:100%;background:var(--surface);border:1px solid var(--line);
-    border-radius:10px;padding:12px 14px;cursor:pointer;color:var(--ink);
+  .cmCard{text-align:left;width:100%;background:var(--card-bg);border:var(--card-bw) solid var(--card-border);
+    border-radius:var(--r-md);padding:12px 14px;cursor:pointer;color:var(--ink);
     display:flex;justify-content:space-between;align-items:center;gap:12px;
     transition:background .12s,border-color .12s,transform .06s;font-family:inherit}
-  .cmCard:hover{background:var(--surface-hi);border-color:#4a6096}
+  .cmCard:hover{background:var(--surface-hi);border-color:var(--line-hi)}
   .cmCard:active{transform:scale(.99)}
   .cmCard .meta{min-width:0}
   .cmCard.current{border-color:var(--accent-line);background:#15251c}
@@ -237,8 +316,8 @@
     .cmCard .stats{justify-content:flex-start;gap:22px}
   }
   #cmMsg{text-align:center;font-size:13px;opacity:.7;padding:28px 0}
-  #cmClose{margin-top:14px;padding:10px;background:#1a2438;border:1px solid var(--line2);
-    border-radius:8px;color:var(--ink-dim);font-size:13px;cursor:pointer}
+  #cmClose{margin-top:14px;padding:10px;background:var(--chip-bg);border:var(--border-w) solid var(--line2);
+    border-radius:var(--r-sm);color:var(--ink-dim);font-size:13px;cursor:pointer}
 </style>
 </head>
 <body data-screen="home">
@@ -310,21 +389,35 @@
 
   <!-- dev-only tuning panel (append ?dev to the URL to show) -->
   <div id="panel">
-    <h2>Physics</h2>
-    <div id="grp-physics"></div>
-    <h2>Sling feel</h2>
-    <div id="grp-sling"></div>
-    <h2>Wind puff</h2>
-    <div id="grp-wind"></div>
-    <h2>Grab &amp; assist</h2>
-    <div id="grp-assist"></div>
-    <h2>Materials</h2>
-    <div id="grp-materials"></div>
-    <div class="buttons">
-      <button id="copyBtn">Copy values</button>
-      <button id="defBtn">Defaults</button>
+    <div id="panelTabs">
+      <button id="tabPhysics" class="on">Physics</button>
+      <button id="tabStyle">Style</button>
     </div>
-    <div class="note">Sliders are live. “Copy values” dumps the current constants to your clipboard so we can bake them in once it feels right.</div>
+    <div id="panelPhysics">
+      <h2>Physics</h2>
+      <div id="grp-physics"></div>
+      <h2>Sling feel</h2>
+      <div id="grp-sling"></div>
+      <h2>Wind puff</h2>
+      <div id="grp-wind"></div>
+      <h2>Grab &amp; assist</h2>
+      <div id="grp-assist"></div>
+      <h2>Materials</h2>
+      <div id="grp-materials"></div>
+      <div class="buttons">
+        <button id="copyBtn">Copy values</button>
+        <button id="defBtn">Defaults</button>
+      </div>
+      <div class="note">Sliders are live. “Copy values” dumps the current constants to your clipboard so we can bake them in once it feels right.</div>
+    </div>
+    <div id="panelStyle" style="display:none">
+      <div id="styleGroups"></div>
+      <div class="buttons">
+        <button id="copyStyleBtn">Copy CSS</button>
+        <button id="defStyleBtn">Defaults</button>
+      </div>
+      <div class="note">Style edits are live and app-wide. “Copy CSS” dumps the current :root variables to your clipboard to bake in once it feels right.</div>
+    </div>
   </div>
 </div>
 
