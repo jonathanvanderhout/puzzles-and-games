@@ -17,6 +17,7 @@ const winStats  = document.getElementById('winStats');
 const againBtn  = document.getElementById('again');
 const nextBtn   = document.getElementById('nextBtn');
 const browseBtn = document.getElementById('winBrowse');
+const editBtn   = document.getElementById('editLevelBtn');
 const replayBtn = document.getElementById('replayBtn');
 const shareBtn  = document.getElementById('shareBtn');
 // owned by game/videoExport.js; hidden here so fresh end screens never show a
@@ -24,14 +25,19 @@ const shareBtn  = document.getElementById('shareBtn');
 // through replay.js)
 const videoReady = document.getElementById('videoReady');
 
-let actions = { tryAgain(){}, next(){}, browse(){}, watchReplay(){}, shareVideo(){} };
+let actions = { tryAgain(){}, next(){}, browse(){}, editLevel(){}, watchReplay(){}, shareVideo(){} };
 export function registerWinButtons(a){ Object.assign(actions, a); }
 
 againBtn.onclick  = ()=> actions.tryAgain();
 nextBtn.onclick   = ()=> actions.next();
 browseBtn.onclick = ()=> actions.browse();
+editBtn.onclick   = ()=> actions.editLevel();
 replayBtn.onclick = ()=> actions.watchReplay();
 shareBtn.onclick  = ()=> actions.shareVideo();
+
+// while playtesting a level you're building, the end screen offers a one-click
+// jump straight back to the editor (callers pass G.testing). Hidden otherwise.
+export function showEditButton(on){ editBtn.style.display = on ? '' : 'none'; }
 
 // main.js reports at boot whether this browser can record+share replay videos;
 // the Share video button only ever shows where the feature can deliver
@@ -77,6 +83,7 @@ export function showWin(info){
   winStats.style.display = '';
   nextBtn.style.display   = info.hasNext   ? '' : 'none';
   browseBtn.style.display = info.canBrowse ? '' : 'none';
+  editBtn.style.display = 'none';            // callers re-show it via showEditButton
   replayBtn.style.display = 'none';          // callers re-show it via showReplayButton
   shareBtn.style.display = 'none';
   videoReady.style.display = 'none';
@@ -91,6 +98,7 @@ export function showDeath(info){
   winStats.style.display = 'none';
   nextBtn.style.display = 'none';
   browseBtn.style.display = 'none';
+  editBtn.style.display = 'none';            // callers re-show it via showEditButton
   replayBtn.style.display = 'none';          // callers re-show it via showReplayButton
   shareBtn.style.display = 'none';
   videoReady.style.display = 'none';

@@ -10,7 +10,7 @@ import { MATERIALS } from '../render/art.js';
 import { pointInPoly, polyWorldVerts, distToSeg } from './geometry.js';
 import { trackEvent, ownedRecordForWin, apiPublishRecord } from '../net/tracking.js';
 import { updateHud } from '../ui/hud.js';
-import { showWin, showReplayButton } from '../ui/winScreen.js';
+import { showWin, showReplayButton, showEditButton } from '../ui/winScreen.js';
 import { finishRecording, hasReplay, endReplay } from './replay.js';
 import { scheduleOutro } from './loop.js';
 
@@ -376,6 +376,7 @@ export function win(){
   scheduleOutro('win', ()=>{
     showWin({title, subtitle, stats, hasNext, canBrowse});
     showReplayButton(hasReplay());
+    showEditButton(G.testing);      // playtest → one-click back to the editor
     showPublishOnWin(publishRec);   // offer to publish a beaten unpublished draft
   });
 }

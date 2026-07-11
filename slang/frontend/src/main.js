@@ -71,8 +71,13 @@ function setView(v){
 }
 function goPlay(){ setView('play'); }
 function goHome(){ abortExport(); setView('home'); }   // leaving Play discards an in-flight video
-// Back always returns to the front door — every non-home view sits one level in.
-document.getElementById('barBack').onclick = goHome;
+// Back returns to the front door — every non-home view sits one level in —
+// except while playtesting a level you're designing, where "back" means back
+// to the editor you came from (reopening it restores the level under test).
+document.getElementById('barBack').onclick = ()=>{
+  if(G.testing){ editBtn.click(); return; }
+  goHome();
+};
 document.addEventListener('keydown', e=>{
   const v = document.body.dataset.view;
   if(e.key==='Escape' && (v==='levels' || v==='settings')) goHome();
@@ -589,6 +594,7 @@ registerWinButtons({
   tryAgain: () => reset(),                    // replay the level you just beat
   next: () => { G.communityLevel ? playNextCommunity() : playIndex(G.level + 1); },
   browse: cmOpen,
+  editLevel: () => editBtn.click(),           // testing → jump back to the editor
   watchReplay: startReplay,                   // re-simulate the recorded attempt
   shareVideo: exportReplayVideo,              // …and render that re-simulation to an mp4
 });

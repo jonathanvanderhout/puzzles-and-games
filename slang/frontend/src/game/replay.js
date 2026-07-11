@@ -13,7 +13,7 @@ import { P } from '../config/params.js';
 import { MATERIALS } from '../render/art.js';
 import { beginAim, release, puff, cancelAim } from './mechanics.js';
 import { reset } from './generate.js';
-import { showDeath, showReplayButton } from '../ui/winScreen.js';
+import { showDeath, showReplayButton, showEditButton } from '../ui/winScreen.js';
 
 let rec = null;     // in-flight recording for the current attempt
 let saved = null;   // the finished attempt behind the "Watch replay" button
@@ -92,6 +92,7 @@ export function replayInject(){
     endReplay();
     showDeath({text:'Replay ended', againLabel:'Try again'});
     showReplayButton(hasReplay());
+    showEditButton(G.testing);      // playtest → one-click back to the editor
   }
 }
 

@@ -18,7 +18,7 @@ import { draw } from '../render/draw.js';
 import { sfx } from '../audio/sfx.js';
 import { trackEvent } from '../net/tracking.js';
 import { updateHud } from '../ui/hud.js';
-import { showDeath, showReplayButton } from '../ui/winScreen.js';
+import { showDeath, showReplayButton, showEditButton } from '../ui/winScreen.js';
 import { axolotlAtRest, peek } from '../input/pointer.js';
 
 // coins are picked up just by flying/rolling through them — no aiming, no
@@ -398,5 +398,6 @@ export function gameOver(){
     showPublishOnWin(null);       // no publishing from the death screen
     showDeath(deathInfo);
     showReplayButton(hasReplay());
+    showEditButton(G.testing);      // playtest → one-click back to the editor
   });
 }

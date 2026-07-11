@@ -19,25 +19,40 @@ const MATERIALS = {
 };
 
 // spiked fringe around a polygon outline (the deadly THORNS look).
-// pts are in px, spikes point away from (cx, cy); S = px per meter.
+// pts are in px, spikes point outward; S = px per meter. cx,cy are unused now
+// (kept for call-site compatibility) — the outward direction comes from the
+// polygon winding, which stays correct on concave edges where a centroid test
+// would flip a spike inward inside a notch.
 function drawSpikeFringe(ctx, pts, cx, cy, S){
   ctx.fillStyle = '#7a3448';
   ctx.strokeStyle = 'rgba(255,140,160,.35)';
   ctx.lineWidth = 1;
+  // signed area: its sign fixes which 90° rotation of each edge points outward,
+  // consistently for the whole outline regardless of convex/concave.
+  let area = 0;
+  for(let i=0;i<pts.length;i++){
+    const a = pts[i], b = pts[(i+1)%pts.length];
+    area += a.x*b.y - b.x*a.y;
+  }
+  const w = area >= 0 ? 1 : -1;
+  const spike = 0.26*S, half = 0.15*S, step = 0.42*S;
   for(let i=0;i<pts.length;i++){
     const a = pts[i], b = pts[(i+1)%pts.length];
     const dx = b.x-a.x, dy = b.y-a.y, len = Math.hypot(dx,dy);
     if(len < 1e-3) continue;
     const ux = dx/len, uy = dy/len;
-    let nx = -uy, ny = ux;
-    if(nx*((a.x+b.x)/2-cx) + ny*((a.y+b.y)/2-cy) < 0){ nx = -nx; ny = -ny; }
-    const spike = 0.26*S, half = 0.15*S, step = 0.42*S;
-    for(let d = step*0.55; d < len - half; d += step){
+    const nx = w*uy, ny = -w*ux;                    // outward normal
+    // at least one spike per edge — short edges (e.g. a ball's rim facets) used
+    // to fall through the stepping loop and get no spikes at all
+    const n = Math.max(1, Math.round(len/step));
+    const hw = Math.min(half, len/(2*n)*0.9);       // base stays within its slot
+    for(let j=0;j<n;j++){
+      const d = (j+0.5)/n*len;
       const px = a.x+ux*d, py = a.y+uy*d;
       ctx.beginPath();
-      ctx.moveTo(px-ux*half, py-uy*half);
+      ctx.moveTo(px-ux*hw, py-uy*hw);
       ctx.lineTo(px+nx*spike, py+ny*spike);
-      ctx.lineTo(px+ux*half, py+uy*half);
+      ctx.lineTo(px+ux*hw, py+uy*hw);
       ctx.closePath();
       ctx.fill(); ctx.stroke();
     }
