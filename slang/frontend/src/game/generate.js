@@ -76,7 +76,7 @@ export function makeWorld(){
   G.ballBodies = [];
   for(const bl of G.balls){
     const M = MATERIALS[bl.mat] || MATERIALS.stone;
-    const bd = bl.body==='dynamic'   ? RAPIER.RigidBodyDesc.dynamic().setLinearDamping(0.05).setAngularDamping(bl.pin ? 0.05 : 0.2)
+    const bd = bl.body==='dynamic'   ? RAPIER.RigidBodyDesc.dynamic().setLinearDamping(0.05).setAngularDamping(0.2)
              : bl.body==='kinematic' ? RAPIER.RigidBodyDesc.kinematicPositionBased()
              : RAPIER.RigidBodyDesc.fixed();
     bd.setTranslation(bl.x, bl.y);
@@ -90,23 +90,61 @@ export function makeWorld(){
         ? RAPIER.CoefficientCombineRule.Min : RAPIER.CoefficientCombineRule.Max);
     if(M.rRule==='max') desc.setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Max);
     G.world.createCollider(desc, body);
-    G.ballBodies.push({body, def:bl, base:{x:bl.x, y:bl.y}});
+    G.ballBodies.push({body, def:bl, base:{x:bl.x, y:bl.y}, portLock:null});
   }
 
   // spinner pins: a dynamic shape with a `pin` is bolted to that fixed world
   // point by a revolute joint — it swings/spins freely about the pin, or is
-  // driven at a constant rate when a motor is set (speed in turns/s)
-  const pinJoint = (body, base, pin, motor)=>{
+  // driven at a constant rate when a motor is set (speed in turns/s).
+  // With an `att` attachment point, a rigid invisible arm links pin→att and
+  // the shape hangs from a second revolute joint at att (Ferris-wheel style);
+  // each joint is independently free or driven (def.motor / def.attMotor).
+  const pinJoint = (body, base, def)=>{
+    const pin = def.pin;
+    const motor = (def.motor && def.motor.speed) ? def.motor : null;
+    const att = def.att && Math.hypot(def.att.x-pin.x, def.att.y-pin.y) > 1e-6 ? def.att : null;
+    const attMotor = (att && def.attMotor && def.attMotor.speed) ? def.attMotor : null;
     const anchor = G.world.createRigidBody(
       RAPIER.RigidBodyDesc.fixed().setTranslation(pin.x, pin.y));
-    const jd = RAPIER.JointData.revolute({x:0, y:0}, {x:pin.x-base.x, y:pin.y-base.y});
-    const j = G.world.createImpulseJoint(jd, anchor, body, true);
-    if(motor && motor.speed) j.configureMotorVelocity(motor.speed*Math.PI*2, 30);
+    if(!att){
+      const jd = RAPIER.JointData.revolute({x:0, y:0}, {x:pin.x-base.x, y:pin.y-base.y});
+      const j = G.world.createImpulseJoint(jd, anchor, body, true);
+      if(motor){
+        j.configureMotorVelocity(motor.speed*Math.PI*2, 30);
+        body.setGravityScale(0, true);   // driven spinners don't sag — uniform speed at any size
+      } else {
+        // free pendulums keep their energy: damping would bleed the swing
+        // (linear damping too — the COM of a swinging body has linear velocity)
+        body.setLinearDamping(0);
+        body.setAngularDamping(0);
+      }
+      return;
+    }
+    // the arm: a light rigid link that collides with nothing — only the two
+    // joints make it matter. Weightless so the shape alone sets the swing.
+    const dx = att.x-pin.x, dy = att.y-pin.y;
+    const arm = G.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic()
+      .setTranslation(pin.x, pin.y).setGravityScale(0));
+    G.world.createCollider(RAPIER.ColliderDesc.capsule(Math.hypot(dx,dy)/2, 0.05)
+      .setTranslation(dx/2, dy/2).setRotation(Math.atan2(dy, dx) - Math.PI/2)
+      .setCollisionGroups(0), arm);
+    const fullyDriven = motor && attMotor;
+    const j1 = G.world.createImpulseJoint(
+      RAPIER.JointData.revolute({x:0, y:0}, {x:0, y:0}), anchor, arm, true);
+    // a motor that still carries gravity load (the other joint hangs free)
+    // needs far more authority than 30 or big shapes stall it short of the top
+    if(motor) j1.configureMotorVelocity(motor.speed*Math.PI*2, fullyDriven ? 30 : 2000);
+    const j2 = G.world.createImpulseJoint(
+      RAPIER.JointData.revolute({x:dx, y:dy}, {x:att.x-base.x, y:att.y-base.y}), arm, body, true);
+    if(attMotor) j2.configureMotorVelocity(attMotor.speed*Math.PI*2, fullyDriven ? 30 : 2000);
+    if(fullyDriven) body.setGravityScale(0, true);   // both joints driven → uniform motion
+    body.setLinearDamping(0);    // any free joint in the chain keeps its swing energy
+    body.setAngularDamping(0);
   };
   for(const pb of G.polyBodies)
-    if(pb.def.body==='dynamic' && pb.def.pin) pinJoint(pb.body, pb.base, pb.def.pin, pb.def.motor);
+    if(pb.def.body==='dynamic' && pb.def.pin) pinJoint(pb.body, pb.base, pb.def);
   for(const bb of G.ballBodies)
-    if(bb.def.body==='dynamic' && bb.def.pin) pinJoint(bb.body, bb.base, bb.def.pin, bb.def.motor);
+    if(bb.def.body==='dynamic' && bb.def.pin) pinJoint(bb.body, bb.base, bb.def);
 
   // enemy balls: free-rolling dynamic circles
   G.circleBodies = [];

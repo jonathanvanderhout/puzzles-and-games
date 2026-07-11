@@ -130,11 +130,15 @@ export function tick(){
   }
   G.world.step();
 
-  // teleport portals: the player mid-flight/roll, and every enemy ball —
-  // send balls through a portal and they just keep coming back
+  // teleport portals: the player mid-flight/roll, every enemy ball, and any
+  // free dynamic material ball — send balls through a portal and they just
+  // keep coming back. Pinned balls stay put: teleporting a jointed body
+  // would only fight its own pin.
   if(G.portals.length){
     if(G.state.mode==='flying' || G.state.mode==='grounded') portalHop(G.head, G.headLock, 'p');
     for(const cb of G.circleBodies) portalHop(cb.body, cb, 'portLock');
+    for(const bb of G.ballBodies)
+      if(bb.def.body==='dynamic' && !bb.def.pin) portalHop(bb.body, bb, 'portLock');
   }
 
   // enemy balls are deadly on touch, same rule as thorns — they're rolling

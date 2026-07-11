@@ -170,10 +170,22 @@ export function draw(now){
 
   // spinner pins over their shapes so the strut + axle read as the connection
   for(const pb of [...G.polyBodies, ...G.ballBodies]){
-    if(pb.def.body==='dynamic' && pb.def.pin){
-      const bt = pb.body.translation();
-      drawPinJoint(ctx, pb.def.pin.x*S, pb.def.pin.y*S, bt.x*S, bt.y*S, S,
-                   {motor: !!(pb.def.motor && pb.def.motor.speed), spin: pb.body.rotation()});
+    if(pb.def.body!=='dynamic' || !pb.def.pin) continue;
+    const d = pb.def, bt = pb.body.translation(), rot = pb.body.rotation();
+    if(d.att){
+      // arm rig: strut from the pin to the attachment point (which rides the
+      // body), then the attachment axle bracketed onto the shape
+      const cs = Math.cos(rot), sn = Math.sin(rot);
+      const lx = d.att.x-pb.base.x, ly = d.att.y-pb.base.y;
+      const ax = bt.x + lx*cs - ly*sn, ay = bt.y + lx*sn + ly*cs;
+      drawPinJoint(ctx, d.pin.x*S, d.pin.y*S, ax*S, ay*S, S,
+                   {motor: !!(d.motor && d.motor.speed),
+                    spin: Math.atan2(ay-d.pin.y, ax-d.pin.x)});
+      drawPinJoint(ctx, ax*S, ay*S, bt.x*S, bt.y*S, S,
+                   {motor: !!(d.attMotor && d.attMotor.speed), spin: rot});
+    } else {
+      drawPinJoint(ctx, d.pin.x*S, d.pin.y*S, bt.x*S, bt.y*S, S,
+                   {motor: !!(d.motor && d.motor.speed), spin: rot});
     }
   }
 

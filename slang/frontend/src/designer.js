@@ -56,6 +56,13 @@ function shapeOf(s){
        : s.type==='ball' ? st.lvl.balls[s.i] : null;
 }
 function shapeCentre(o){ return o.verts ? centroidOf(o.verts) : {x:o.x, y:o.y}; }
+// give a pinned shape an attachment arm: the ◎ lands on the shape, and if the
+// pin sits there too, lift it away so the new arm is visible and grabbable
+function addAtt(o){
+  if(o.att) return;
+  o.att = {...shapeCentre(o)};
+  if(Math.hypot(o.pin.x-o.att.x, o.pin.y-o.att.y) < 0.01) o.pin.y -= 2;
+}
 // every selected dynamic poly/ball — the only things that can carry a pin
 function selDynamics(){
   return st.sel.filter(s=>s.type==='poly' || s.type==='ball')
@@ -149,12 +156,14 @@ function normalize(def){
       mat: pl.mat||'stone', body: pl.body||'static',
       patrol: normPatrol(pl.patrol),
       pin: normPin(pl.pin), motor: normMotor(pl.motor),
+      att: normPin(pl.att), attMotor: normMotor(pl.attMotor),
     })),
     balls: (def.balls||[]).map(b=>({
       x:b.x, y:b.y, r: b.r||0.6,
       mat: b.mat||'stone', body: b.body||'static',
       patrol: normPatrol(b.patrol),
       pin: normPin(b.pin), motor: normMotor(b.motor),
+      att: normPin(b.att), attMotor: normMotor(b.attMotor),
     })),
     circles: (def.circles||[]).map(c=>({x:c.x, y:c.y, r:c.r||0.45})),
     portals: (def.portals||[]).map(q=>({a:{x:q.a.x, y:q.a.y}, b:{x:q.b.x, y:q.b.y}})),
@@ -306,6 +315,13 @@ function buildDOM(){
             <div class="chk"><input type="checkbox" id="sdMotorOn"><span>Motor driven</span></div>
             <label>Motor speed (turns/s, − reverses)</label>
             <input id="sdMotorSpeed" type="number" min="-5" max="5" step="0.05">
+            <button id="sdAttBtn"></button>
+            <div id="sdAttWrap" style="display:none">
+              <label>The shape hangs from an arm at the ◎ point — drag it on the shape</label>
+              <div class="chk"><input type="checkbox" id="sdAttMotorOn"><span>Attachment motor driven</span></div>
+              <label>Attachment speed (turns/s, − reverses)</label>
+              <input id="sdAttMotorSpeed" type="number" min="-5" max="5" step="0.05">
+            </div>
           </div>
         </div>
         <div id="sdPegWrap" style="display:none">
@@ -496,7 +512,7 @@ function buildDOM(){
     const adding = dyn.some(o=>!o.pin);
     dyn.forEach(o=>{
       if(adding){ if(!o.pin) o.pin = {...shapeCentre(o)}; }
-      else { o.pin = null; o.motor = null; }
+      else { o.pin = null; o.motor = null; o.att = null; o.attMotor = null; }
     });
     updateProps();
   };
@@ -512,6 +528,28 @@ function buildDOM(){
     e.target.value = v;
     history.beginChange();
     selDynamics().filter(o=>o.pin && o.motor).forEach(o=>{ o.motor.speed = v; });
+  };
+  // attachment arm — the shape-side joint; only meaningful on pinned shapes
+  root.querySelector('#sdAttBtn').onclick = ()=>{
+    const pinned = selDynamics().filter(o=>o.pin);
+    if(!pinned.length) return;
+    history.beginChange();
+    const adding = pinned.some(o=>!o.att);
+    pinned.forEach(o=> adding ? addAtt(o) : (o.att = null, o.attMotor = null));
+    updateProps();
+  };
+  root.querySelector('#sdAttMotorOn').onchange = (e)=>{
+    history.beginChange();
+    selDynamics().filter(o=>o.pin && o.att).forEach(o=>{
+      o.attMotor = e.target.checked ? {speed: (o.attMotor && o.attMotor.speed) || 0.5} : null;
+    });
+    updateProps();
+  };
+  root.querySelector('#sdAttMotorSpeed').onchange = (e)=>{
+    const v = clampf(parseFloat(e.target.value)||0.5, -5, 5);
+    e.target.value = v;
+    history.beginChange();
+    selDynamics().filter(o=>o.att && o.attMotor).forEach(o=>{ o.attMotor.speed = v; });
   };
 
   // level props
@@ -744,6 +782,8 @@ function handleAt(p){
     }
     for(let i=0;i<pl.verts.length;i++)
       if(Math.hypot(p.x-pl.verts[i].x, p.y-pl.verts[i].y) < r) return {type:'vertex', i};
+    if(pl.body==='dynamic' && pl.pin && pl.att &&
+       Math.hypot(p.x-pl.att.x, p.y-pl.att.y) < r*1.3) return {type:'att'};
     if(pl.body==='dynamic' && pl.pin &&
        Math.hypot(p.x-pl.pin.x, p.y-pl.pin.y) < r*1.3) return {type:'pin'};
     return null;
@@ -754,6 +794,8 @@ function handleAt(p){
       const wp = wpAt(bl.x, bl.y, bl.patrol.pts);
       if(wp >= 0) return {type:'ballPatrol', wp};
     }
+    if(bl.body==='dynamic' && bl.pin && bl.att &&
+       Math.hypot(p.x-bl.att.x, p.y-bl.att.y) < r*1.3) return {type:'att'};
     if(bl.body==='dynamic' && bl.pin &&
        Math.hypot(p.x-bl.pin.x, p.y-bl.pin.y) < r*1.3) return {type:'pin'};
     return null;
@@ -813,7 +855,7 @@ function addBallAt(pos){
   const c = pos || {x:st.cam.x, y:st.cam.y};
   if(!st.lvl.balls) st.lvl.balls = [];
   st.lvl.balls.push({x:snap(c.x), y:snap(c.y), r:0.6, mat:st.mat, body:'static',
-                     patrol:null, pin:null, motor:null});
+                     patrol:null, pin:null, motor:null, att:null, attMotor:null});
   st.sel = [{type:'ball', i:st.lvl.balls.length-1}];
   updateProps();
 }
@@ -865,6 +907,7 @@ function duplicateSelected(){
     const pl = deep(st.lvl.polys[s.i]);
     pl.verts.forEach(v=>{ v.x+=1; v.y+=1; });
     if(pl.pin){ pl.pin.x+=1; pl.pin.y+=1; }
+    if(pl.att){ pl.att.x+=1; pl.att.y+=1; }
     st.lvl.polys.push(pl);
     newSel.push({type:'poly', i:st.lvl.polys.length-1});
   });
@@ -872,6 +915,7 @@ function duplicateSelected(){
     const b = deep(st.lvl.balls[s.i]);
     b.x+=1; b.y+=1;
     if(b.pin){ b.pin.x+=1; b.pin.y+=1; }
+    if(b.att){ b.att.x+=1; b.att.y+=1; }
     st.lvl.balls.push(b);
     newSel.push({type:'ball', i:st.lvl.balls.length-1});
   });
@@ -909,6 +953,7 @@ function transformSelectedPolys(fn){
     const pl = st.lvl.polys[s.i];
     pl.verts.forEach(v=> fn(v, c));
     if(pl.pin) fn(pl.pin, c);
+    if(pl.att) fn(pl.att, c);
     if(pl.patrol) for(const q of pl.patrol.pts){
       const o = {x:c.x+q.dx, y:c.y+q.dy};
       fn(o, c);
@@ -986,6 +1031,16 @@ function updateProps(){
         root.querySelector('#sdMotorOn').checked = !!m;
         root.querySelector('#sdMotorSpeed').value = m ? m.speed : 0.5;
         root.querySelector('#sdMotorSpeed').disabled = !m;
+        root.querySelector('#sdAttBtn').textContent =
+          pinned.some(o=>!o.att) ? '◎ Add attachment arm' : 'Remove attachment arm';
+        const withAtt = pinned.filter(o=>o.att);
+        root.querySelector('#sdAttWrap').style.display = withAtt.length ? '' : 'none';
+        if(withAtt.length){
+          const am = withAtt[0].attMotor;
+          root.querySelector('#sdAttMotorOn').checked = !!am;
+          root.querySelector('#sdAttMotorSpeed').value = am ? am.speed : 0.5;
+          root.querySelector('#sdAttMotorSpeed').disabled = !am;
+        }
       }
     }
   }
@@ -1068,7 +1123,15 @@ function contextAt(cx, cy, world){
     const o = selectedPoly() || selectedBall();
     if(o) items.push({label:'Remove spinner pin', action:()=>{
       history.beginChange();
-      o.pin = null; o.motor = null;
+      o.pin = null; o.motor = null; o.att = null; o.attMotor = null;
+      updateProps();
+    }});
+  }
+  if(handle && handle.type==='att'){
+    const o = selectedPoly() || selectedBall();
+    if(o) items.push({label:'Remove attachment arm', action:()=>{
+      history.beginChange();
+      o.att = null; o.attMotor = null;
       updateProps();
     }});
   }
@@ -1207,7 +1270,8 @@ function contextAt(cx, cy, world){
 function pushPinItems(items, o){
   items.push(o.pin
     ? {label:'Remove spinner pin', action:()=>{
-        history.beginChange(); o.pin = null; o.motor = null; updateProps();
+        history.beginChange(); o.pin = null; o.motor = null; o.att = null; o.attMotor = null;
+        updateProps();
       }}
     : {label:'Add spinner pin ⊙', action:()=>{
         history.beginChange(); o.pin = {...shapeCentre(o)}; updateProps();
@@ -1218,6 +1282,20 @@ function pushPinItems(items, o){
       }}
     : {label:'Motor on (driven)', action:()=>{
         history.beginChange(); o.motor = {speed:0.5}; updateProps();
+      }});
+  if(o.pin) items.push(o.att
+    ? {label:'Remove attachment arm', action:()=>{
+        history.beginChange(); o.att = null; o.attMotor = null; updateProps();
+      }}
+    : {label:'Add attachment arm ◎', action:()=>{
+        history.beginChange(); addAtt(o); updateProps();
+      }});
+  if(o.pin && o.att) items.push(o.attMotor
+    ? {label:'Attachment motor off (free swing)', action:()=>{
+        history.beginChange(); o.attMotor = null; updateProps();
+      }}
+    : {label:'Attachment motor on (driven)', action:()=>{
+        history.beginChange(); o.attMotor = {speed:0.5}; updateProps();
       }});
 }
 
@@ -1265,8 +1343,10 @@ function onDown(e){
     st.drag = {
       startWorld: world,
       starts: st.sel.map(s=>{
-        const o = shapeOf(s);   // poly/ball: snapshot the pin so it rides along
-        return {s, pos:{...objPos(s)}, pin: o && o.pin ? {...o.pin} : null};
+        const o = shapeOf(s);   // poly/ball: snapshot the pin + arm so they ride along
+        return {s, pos:{...objPos(s)},
+                pin: o && o.pin ? {...o.pin} : null,
+                att: o && o.att ? {...o.att} : null};
       }),
     };
     canvas.classList.add('pan');
@@ -1291,12 +1371,13 @@ function onMove(e){
       q.dy = snap(world.y - o.y);
       return;
     }
-    if(st.drag.handle.type==='pin'){
+    if(st.drag.handle.type==='pin' || st.drag.handle.type==='att'){
       // the pin can go anywhere — including outside the shape (that's the point)
       const o = selectedPoly() || selectedBall();
-      if(!o || !o.pin){ st.mode='idle'; return; }
-      o.pin.x = snap(world.x);
-      o.pin.y = snap(world.y);
+      const pt = o && (st.drag.handle.type==='pin' ? o.pin : o.att);
+      if(!pt){ st.mode='idle'; return; }
+      pt.x = snap(world.x);
+      pt.y = snap(world.y);
       return;
     }
     const pl = selectedPoly();
@@ -1314,7 +1395,7 @@ function onMove(e){
   } else if(st.mode === 'dragShape'){
     const dx = snap(world.x - st.drag.startWorld.x);
     const dy = snap(world.y - st.drag.startWorld.y);
-    for(const {s, pos, pin} of st.drag.starts){
+    for(const {s, pos, pin, att} of st.drag.starts){
       if(s.type==='peg'){
         const p = st.lvl.pegs[s.i]; if(!p) continue;
         p.x = pos.x+dx; p.y = pos.y+dy;
@@ -1328,6 +1409,7 @@ function onMove(e){
         const b = st.lvl.balls[s.i]; if(!b) continue;
         b.x = pos.x+dx; b.y = pos.y+dy;
         if(pin && b.pin){ b.pin.x = pin.x+dx; b.pin.y = pin.y+dy; }
+        if(att && b.att){ b.att.x = att.x+dx; b.att.y = att.y+dy; }
       } else if(s.type==='portal'){
         const q = st.lvl.portals[s.i] && st.lvl.portals[s.i][s.end]; if(!q) continue;
         q.x = pos.x+dx; q.y = pos.y+dy;
@@ -1339,6 +1421,7 @@ function onMove(e){
         const mx = pos.x+dx-cur.x, my = pos.y+dy-cur.y;
         pl.verts.forEach(v=>{ v.x+=mx; v.y+=my; });
         if(pin && pl.pin){ pl.pin.x = pin.x+dx; pl.pin.y = pin.y+dy; }
+        if(att && pl.att){ pl.att.x = att.x+dx; pl.att.y = att.y+dy; }
       }
     }
   } else if(st.mode === 'box'){
@@ -1548,9 +1631,17 @@ function draw(now){
   const allShapes = [...L.polys.map(pl=>({o:pl, c:centroidOf(pl.verts)})),
                      ...(L.balls||[]).map(b=>({o:b, c:{x:b.x, y:b.y}}))];
   for(const {o, c} of allShapes){
-    if(o.body==='dynamic' && o.pin)
+    if(o.body!=='dynamic' || !o.pin) continue;
+    if(o.att){
+      // arm rig: pivot strut pin→◎, then the attachment axle bracketed on the shape
+      drawPinJoint(ctx, o.pin.x*sc, o.pin.y*sc, o.att.x*sc, o.att.y*sc, sc,
+                   {motor: !!(o.motor && o.motor.speed), spin: now*0.002});
+      drawPinJoint(ctx, o.att.x*sc, o.att.y*sc, c.x*sc, c.y*sc, sc,
+                   {motor: !!(o.attMotor && o.attMotor.speed), spin: now*0.002});
+    } else {
       drawPinJoint(ctx, o.pin.x*sc, o.pin.y*sc, c.x*sc, c.y*sc, sc,
                    {motor: !!(o.motor && o.motor.speed), spin: now*0.002});
+    }
   }
 
   // enemy balls
@@ -1678,6 +1769,9 @@ function draw(now){
       ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5;
       ctx.setLineDash([3,3]);
       ctx.beginPath(); ctx.arc(o.pin.x*sc, o.pin.y*sc, Math.max(7, sc*0.24), 0, TAU); ctx.stroke();
+      if(o.att){
+        ctx.beginPath(); ctx.arc(o.att.x*sc, o.att.y*sc, Math.max(7, sc*0.24), 0, TAU); ctx.stroke();
+      }
       ctx.setLineDash([]);
     }
   }

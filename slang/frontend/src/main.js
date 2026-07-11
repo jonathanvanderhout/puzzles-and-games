@@ -624,12 +624,14 @@ function finalizeLevel(lvl){
       mat: pl.mat, body: pl.body||'static',
       patrol: keepPatrol(pl.patrol),
       pin: keepPin(pl), motor: keepMotor(pl),
+      att: keepAtt(pl), attMotor: keepAttMotor(pl),
     })),
     balls: (lvl.balls||[]).map(b=>({
       x:b.x, y:b.y, r:b.r||0.6,
       mat: b.mat, body: b.body||'static',
       patrol: keepPatrol(b.patrol),
       pin: keepPin(b), motor: keepMotor(b),
+      att: keepAtt(b), attMotor: keepAttMotor(b),
     })),
     circles: (lvl.circles||[]).map(c=>({x:c.x, y:c.y, r:c.r||0.45})),
     portals: (lvl.portals||[]).map(q=>({a:{x:q.a.x, y:q.a.y}, b:{x:q.b.x, y:q.b.y}})),
@@ -653,6 +655,14 @@ function keepPin(o){
 function keepMotor(o){
   return (o.body==='dynamic' && o.pin && o.motor && o.motor.speed)
     ? {speed:o.motor.speed} : undefined;
+}
+// an attachment point (the arm's shape-side joint) needs a pin to hang from
+function keepAtt(o){
+  return (o.body==='dynamic' && o.pin && o.att) ? {x:o.att.x, y:o.att.y} : undefined;
+}
+function keepAttMotor(o){
+  return (o.body==='dynamic' && o.pin && o.att && o.attMotor && o.attMotor.speed)
+    ? {speed:o.attMotor.speed} : undefined;
 }
 const editBtn = document.getElementById('editBtn');
 // the level currently on screen, ready to load into the editor. A community
