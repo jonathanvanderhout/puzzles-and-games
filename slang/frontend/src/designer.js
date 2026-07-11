@@ -7,9 +7,9 @@
 //   store.list()         → saved custom levels
 //   store.save(lvl)      → persist, returns saved name
 //   store.remove(name)   → delete a saved level
-//   browse.campaign()    → [{title, data}] shipped campaign levels
-//   browse.community(s)  → Promise<[{id, title, by, stats}]> published levels
-//   browse.communityData(id) → Promise<level_data> for a community card
+//   browse               → `sources` + hasApi() for the shared LevelBrowser (see
+//                          ui/levelBrowser.js): campaign(), mine(),
+//                          communityList(sort), communityLevel(id), hasApi()
 //   onTest(lvl)          → play this (unsaved) level now
 //   onExit()             → user closed the designer
 //
@@ -25,6 +25,7 @@ import {
 import { Tree, BIOMES } from './render/tree.js';
 import { icon } from './ui/icons.js';
 import { spriteImg } from './ui/sprites.js';
+import { createLevelBrowser } from './ui/levelBrowser.js';
 
 export const Designer = (function(){
 'use strict';
@@ -261,19 +262,13 @@ const CSS = `
   border:var(--btn-bw) solid var(--btn-border);border-radius:var(--btn-radius);cursor:pointer;font-family:inherit}
 #sdImSorts button.on{background:var(--accent-bg);border-color:var(--accent-line);color:var(--accent)}
 #sdImMsg{padding:20px 4px;opacity:.6;text-align:center}
-#sdImList{overflow-y:auto;display:flex;flex-direction:column;gap:6px}
-.sdImCard{display:flex;align-items:center;gap:10px;width:100%;text-align:left;margin:0;padding:10px 12px;
-  background:var(--btn-bg);color:var(--btn-fg);border:var(--btn-bw) solid var(--btn-border);
-  border-radius:var(--btn-radius);cursor:pointer;font-family:inherit}
-.sdImCard:hover{background:var(--btn-bg-hi)}
-.sdImCard .grow{flex:1;min-width:0}
-.sdImCard .ttl{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.sdImCard .by{font-size:11px;opacity:.6;margin-top:2px}
-.sdImCard .st{font-size:11px;opacity:.7;white-space:nowrap}
-.sdImCard .badge{font-size:10px;padding:2px 6px;border-radius:var(--r-sm);background:var(--bg2);opacity:.85}
-.sdImDel{flex:none;width:auto;margin:0;padding:6px 8px;background:var(--btn-bg);color:var(--btn-fg);
+#sdImList{overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding:2px}
+/* the cards themselves use the global .cmCard styles (index.html), so the editor's
+   importer looks identical to the main level browser; only the per-your-level
+   Delete button is editor-specific */
+.sdImDel{flex:none;width:auto;margin:0;padding:6px 8px;background:transparent;color:var(--ink);opacity:.5;
   border:var(--btn-bw) solid var(--btn-border);border-radius:var(--btn-radius);cursor:pointer;font-family:inherit}
-.sdImDel:hover{color:var(--c-danger,#e5484d)}
+.sdImDel:hover{opacity:1;color:var(--c-danger,#e5484d)}
 `;
 
 function buildDOM(){
@@ -646,10 +641,6 @@ function buildDOM(){
   root.querySelector('#sdImportModal').addEventListener('click', e=>{
     if(e.target.id === 'sdImportModal') closeImport();   // click the backdrop to dismiss
   });
-  for(const b of root.querySelectorAll('#sdImTabs button'))
-    b.onclick = ()=> selectImportSrc(b.dataset.src);
-  for(const b of root.querySelectorAll('#sdImSorts button'))
-    b.onclick = ()=> loadCommunityList(b.dataset.sort);
   root.querySelector('#sdNew').onclick = ()=> loadLevel(defaultLevel());
 
   // canvas input
@@ -745,108 +736,58 @@ function syncInputs(){
   biomeSel.value = BIOMES[st.lvl.biome] ? st.lvl.biome : 'orchard';
 }
 // ---------------- level importer ----------------
-// A modal that loads a level into the editor from the same three sources as the
-// main menu's level selector (Campaign / Community / Yours). Picking a level is
-// always an explicit action, so replacing the current draft here is expected.
-let importSrc = 'campaign', importSort = 'new', importToken = 0;
+// A modal that loads a level into the editor using the shared LevelBrowser — the
+// same three-source list (Campaign / Community / Yours) as the main menu. Picking
+// a level here always replaces the current draft, which is the whole point.
+let browser = null;
 
-function esc(s){
-  return String(s==null ? '' : s).replace(/[&<>"']/g,
-    c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function ensureBrowser(){
+  if(browser) return browser;
+  browser = createLevelBrowser({
+    els: {
+      tabs:  root.querySelector('#sdImTabs'),
+      sorts: root.querySelector('#sdImSorts'),
+      list:  root.querySelector('#sdImList'),
+      msg:   root.querySelector('#sdImMsg'),
+    },
+    sources: opts.browse,
+    hasApi: opts.browse.hasApi,
+    strings: { verb: 'Load' },   // cards read "Load …" instead of "Play …"
+    // your-own cards get a Delete button; removing re-renders the list in place
+    decorateCard: (card, info)=>{
+      if(info.kind !== 'mine') return;
+      const del = document.createElement('button');
+      del.className = 'sdImDel'; del.title = 'Delete'; del.innerHTML = icon('trash-2');
+      del.onclick = (e)=>{
+        e.stopPropagation();                        // don't also load the level
+        if(confirm(`Delete "${info.item.name}"?`)){
+          opts.store.remove(info.item.name);
+          browser.renderSource();
+        }
+      };
+      card.appendChild(del);
+    },
+    onSelect: (info)=>{
+      // community picks arrive as the full API record; the rest are level defs
+      chooseImport(info.kind==='community' ? info.level.level_data : info.level);
+    },
+  });
+  return browser;
 }
 function openImport(){
+  ensureBrowser();
   root.querySelector('#sdImportModal').classList.add('on');
-  selectImportSrc(importSrc);
+  browser.selectSource(browser.source());          // re-render the last-used source
 }
 function closeImport(){
-  importToken++;                                   // cancel any in-flight fetch
+  if(browser) browser.cancel();                    // drop any in-flight community fetch
   root.querySelector('#sdImportModal').classList.remove('on');
-}
-function importMsg(text){
-  const m = root.querySelector('#sdImMsg');
-  m.textContent = text || '';
-  m.style.display = text ? '' : 'none';
-  if(text) root.querySelector('#sdImList').innerHTML = '';
-}
-function selectImportSrc(src){
-  importSrc = src;
-  for(const b of root.querySelectorAll('#sdImTabs button'))
-    b.classList.toggle('on', b.dataset.src===src);
-  root.querySelector('#sdImSorts').style.display = src==='community' ? 'flex' : 'none';
-  importToken++;                                   // supersede any prior render/fetch
-  if(src==='campaign') renderImportCards(opts.browse.campaign(), 'campaign');
-  else if(src==='mine') renderImportCards(opts.store.list(), 'mine');
-  else loadCommunityList(importSort);
-}
-async function loadCommunityList(sort){
-  importSort = sort;
-  for(const b of root.querySelectorAll('#sdImSorts button'))
-    b.classList.toggle('on', b.dataset.sort===sort);
-  importMsg('Loading…');
-  const token = ++importToken;
-  try{
-    const list = await opts.browse.community(sort);
-    if(token!==importToken) return;                // tab switched / modal closed meanwhile
-    if(!list.length){ importMsg('No published levels yet.'); return; }
-    renderImportCards(list, 'community');
-  }catch(e){
-    if(token!==importToken) return;
-    importMsg('Could not reach the server — try again later.');
-  }
 }
 // drop the chosen level into the editor, replacing the current draft
 function chooseImport(lvl){
   loadLevel(normalize(deep(lvl)));
   saveDraft();
   closeImport();
-}
-function renderImportCards(items, kind){
-  importMsg('');
-  const list = root.querySelector('#sdImList');
-  list.innerHTML = '';
-  if(kind==='mine' && !items.length){
-    importMsg('You haven’t saved any levels yet — build one and hit Save.');
-    return;
-  }
-  items.forEach(it=>{
-    const card = document.createElement('button');
-    card.className = 'sdImCard';
-    if(kind==='campaign'){
-      card.innerHTML = `<div class="grow"><div class="ttl">${esc(it.title)}</div></div>`;
-      card.onclick = ()=> chooseImport(it.data);
-    } else if(kind==='mine'){
-      card.innerHTML = `<div class="grow"><div class="ttl">${esc(it.name||'Untitled')}</div></div>`
-        + `<span class="badge">${it.published ? 'Published' : 'Draft'}</span>`
-        + `<button class="sdImDel" title="Delete">${icon('trash-2')}</button>`;
-      card.onclick = ()=> chooseImport(it);
-      card.querySelector('.sdImDel').onclick = (e)=>{
-        e.stopPropagation();                        // don't also load the level
-        if(confirm(`Delete "${it.name}"?`)){
-          opts.store.remove(it.name);
-          selectImportSrc('mine');                  // re-render the now-shorter list
-        }
-      };
-    } else {   // community — card holds only metadata; fetch data on click
-      card.innerHTML = `<div class="grow"><div class="ttl">${esc(it.title)}</div>`
-        + `<div class="by">by ${esc(it.by)}</div></div>`
-        + `<div class="st">${it.stats.plays} plays · ${it.stats.win} win</div>`;
-      card.onclick = ()=> chooseCommunity(it, card);
-    }
-    list.appendChild(card);
-  });
-}
-async function chooseCommunity(it, card){
-  const token = ++importToken;
-  const statEl = card.querySelector('.st');
-  statEl.textContent = 'Loading…';
-  try{
-    const data = await opts.browse.communityData(it.id);
-    if(token!==importToken) return;
-    chooseImport(data);
-  }catch(e){
-    if(token!==importToken) return;
-    statEl.textContent = 'Failed — retry';
-  }
 }
 function loadLevel(lvl){
   st.lvl = lvl;

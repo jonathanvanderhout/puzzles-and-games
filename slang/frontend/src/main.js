@@ -24,7 +24,7 @@ import { startReplay } from './game/replay.js';
 import { exportReplayVideo, abortExport, videoSupported } from './game/videoExport.js';
 import { startAutoShot, setAuto, autoBtn } from './game/autoclimb.js';
 import { frame } from './game/loop.js';
-import { buildLevelSelect, registerBrowserRefresh } from './ui/levelBrowser.js';
+import { buildLevelSelect, registerBrowserRefresh, createLevelBrowser } from './ui/levelBrowser.js';
 import { registerWinButtons, setVideoSupported } from './ui/winScreen.js';
 import { hydrateIcons, icon } from './ui/icons.js';
 import { hydrateSprites } from './ui/sprites.js';
@@ -364,12 +364,12 @@ function wirePanelTabs(){
   tabS.onclick = ()=> show(true);
 }
 
-// Levels are now browsed through the "☰ Levels" modal (Campaign / Community /
-// Yours) rather than a dropdown. buildLevelSelect() (in ui/levelBrowser.js) just
-// refreshes that browser if it happens to be open (e.g. after saving/removing a
-// custom level). We own the render (cmRenderSource), so we register it there.
+// Levels are browsed through the "☰ Levels" modal (Campaign / Community / Yours).
+// buildLevelSelect() (in ui/levelBrowser.js) refreshes that browser if it happens
+// to be open (e.g. after saving/removing a custom level) — we register how here,
+// once the levelBrowser instance below exists.
 registerBrowserRefresh(() => {
-  if(document.body.dataset.view === 'levels') cmRenderSource();
+  if(document.body.dataset.view === 'levels') levelBrowser.renderSource();
 });
 
 // Pull the shipped campaign from the API (one JSON file per level, server-side).
@@ -418,141 +418,45 @@ function playIndex(idx){
   goPlay();
 }
 
-const cmList  = document.getElementById('cmList');
-const cmMsg   = document.getElementById('cmMsg');
-const cmSorts = document.getElementById('cmSorts');
-let cmSource = 'campaign';               // 'campaign' | 'community' | 'mine'
-let cmSort = 'new', cmReqToken = 0;
-let cmLevels = [];                        // the community list currently rendered (for "Next level")
-
-function escapeHtml(s){
-  return String(s==null ? '' : s).replace(/[&<>"']/g,
-    c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-}
-function cmPct(rate){ return rate==null ? '—' : Math.round(rate*100)+'%'; }
-function cmShowMsg(text){
-  cmMsg.textContent = text;
-  cmMsg.style.display = text ? '' : 'none';
-  if(text) cmList.innerHTML = '';
-}
 // is ALL()[idx] the level currently loaded? (used to mark the active card)
 function cmIsCurrent(idx){
   return G.gameMode==='levels' && !G.testing && !G.communityLevel && G.level===idx;
 }
-// a lightweight card for campaign / your levels: title + optional badge + play
-function cmSimpleCard({title, badge, current, onPlay, ariaLabel}){
-  const card = document.createElement('button');
-  card.className = 'cmCard' + (current ? ' current' : '');
-  card.setAttribute('aria-label', ariaLabel || ('Play ' + title));
-  const badgeHtml = badge ? ` <span class="cmBadge ${badge.cls}">${escapeHtml(badge.text)}</span>` : '';
-  card.innerHTML =
-    `<div class="meta"><div class="title">${escapeHtml(title)}${badgeHtml}</div></div>` +
-    `<div class="cmGo" aria-hidden="true">${icon('chevron-right')}</div>`;
-  card.onclick = ()=> onPlay();   // onPlay (playIndex) switches to the Play view
-  return card;
-}
+// The list UI is the shared LevelBrowser component (src/ui/levelBrowser.js); here
+// we just feed it the three data sources and say what a pick does — play the
+// chosen level. The editor reuses the same component to *load* levels instead.
+const levelBrowser = createLevelBrowser({
+  els: {
+    tabs:  document.getElementById('cmTabs'),
+    sorts: document.getElementById('cmSorts'),
+    list:  document.getElementById('cmList'),
+    msg:   document.getElementById('cmMsg'),
+  },
+  sources: {
+    campaign: ()=> G.LEVELS,
+    mine: ()=> G.customLevels,
+    communityList: (sort)=> SlangAPI.getLevels({sort, limit:50}).then(r=> r.levels || []),
+    communityLevel: (id)=> SlangAPI.getLevel(id),
+  },
+  hasApi: ()=> !!SlangAPI,
+  // campaign levels are ALL()[i]; your own levels sit right after them
+  isCurrent: (kind, i)=>
+    kind==='campaign' ? cmIsCurrent(i) :
+    kind==='mine'     ? cmIsCurrent(G.LEVELS.length + i) : false,
+  onSelect: (info)=>{
+    if(info.kind==='campaign') playIndex(info.index);           // switches to Play
+    else if(info.kind==='mine') playIndex(G.LEVELS.length + info.index);
+    else {
+      const full = info.level, lv = info.meta;
+      // snapshot the list you launched from so the win screen can walk it
+      G.communityList = info.levels.map(l=>({level_id:l.level_id, title:l.title}));
+      G.communityIdx = info.index;
+      playCommunityLevel({ apiId: full.level_id, data: full.level_data,
+        title: full.title || lv.title, creator: full.creator_name });
+    }
+  },
+});
 
-// --- source: Campaign ---
-function cmRenderCampaign(){
-  cmMsg.style.display = 'none';
-  cmList.innerHTML = '';
-  if(!G.LEVELS.length){
-    cmShowMsg(SlangAPI ? 'Loading campaign…' : 'Campaign is unavailable offline.');
-    return;
-  }
-  G.LEVELS.forEach((L,i)=>{
-    const current = cmIsCurrent(i);
-    cmList.appendChild(cmSimpleCard({
-      title: `${i+1}. ${L.name || 'Level'}`,
-      badge: current ? {cls:'now', text:'Now'} : null,
-      current, onPlay: ()=> playIndex(i),
-    }));
-  });
-}
-
-// --- source: Yours (local custom levels) ---
-function cmRenderMine(){
-  cmMsg.style.display = 'none';
-  cmList.innerHTML = '';
-  if(!G.customLevels.length){
-    cmShowMsg('You haven’t made any levels yet — tap “Make a level” to build one.');
-    return;
-  }
-  G.customLevels.forEach((L,i)=>{
-    const idx = G.LEVELS.length + i;
-    const current = cmIsCurrent(idx);
-    cmList.appendChild(cmSimpleCard({
-      title: L.name || 'Untitled',
-      badge: L.published ? {cls:'pub', text:'Published'} : {cls:'draft', text:'Draft'},
-      current, onPlay: ()=> playIndex(idx),
-      ariaLabel: `Play your level ${L.name || 'Untitled'} (${L.published ? 'published' : 'draft'})`,
-    }));
-  });
-}
-
-// --- source: Community (published by other players, with stats) ---
-function cmRenderCommunity(levels){
-  cmMsg.style.display = 'none';
-  cmList.innerHTML = '';
-  cmLevels = levels;                        // remember the list so "Next level" can walk it
-  if(!levels.length){ cmShowMsg('No published levels yet — be the first to publish one!'); return; }
-  levels.forEach((lv, i)=>{
-    const card = document.createElement('button');
-    card.className = 'cmCard';
-    card.setAttribute('aria-label',
-      `Play ${lv.title || 'Untitled'} by ${lv.creator_name || 'Unknown'} — `
-      + `${lv.plays||0} plays, ${cmPct(lv.win_rate)} win rate`);
-    card.innerHTML = `
-      <div class="meta">
-        <div class="title">${escapeHtml(lv.title || 'Untitled')}</div>
-        <div class="by">by ${escapeHtml(lv.creator_name || 'Unknown')}</div>
-      </div>
-      <div class="stats">
-        <div><span class="n">${lv.plays||0}</span><span class="lbl">plays</span></div>
-        <div><span class="n">${cmPct(lv.win_rate)}</span><span class="lbl">win rate</span></div>
-        <div><span class="n">${lv.failures||0}</span><span class="lbl">failures</span></div>
-      </div>`;
-    card.onclick = ()=> cmPlayCommunity(i);
-    cmList.appendChild(card);
-  });
-}
-async function cmLoadCommunity(sort){
-  cmSort = sort;
-  for(const b of cmSorts.querySelectorAll('button')){
-    const on = b.dataset.sort===sort;
-    b.classList.toggle('on', on);
-    b.setAttribute('aria-selected', on ? 'true' : 'false');
-  }
-  if(!SlangAPI){ cmShowMsg('Community levels need a connection.'); return; }
-  cmShowMsg('Loading…');
-  const token = ++cmReqToken;
-  try{
-    const r = await SlangAPI.getLevels({sort, limit:50});
-    if(token!==cmReqToken) return;             // superseded by a newer request/tab switch
-    cmRenderCommunity(r.levels || []);
-  }catch(e){
-    if(token!==cmReqToken) return;
-    cmShowMsg('Could not reach the server — try again later.');
-  }
-}
-async function cmPlayCommunity(idx){
-  const lv = cmLevels[idx];
-  if(!lv) return;
-  cmShowMsg('Loading level…');
-  const token = ++cmReqToken;
-  try{
-    const full = await SlangAPI.getLevel(lv.level_id);
-    if(token!==cmReqToken) return;
-    // snapshot the list you launched from so the win screen can walk it
-    G.communityList = cmLevels.map(l=>({level_id:l.level_id, title:l.title}));
-    G.communityIdx = idx;
-    playCommunityLevel({ apiId: full.level_id, data: full.level_data,
-      title: full.title || lv.title, creator: full.creator_name });
-  }catch(e){
-    if(token!==cmReqToken) return;
-    cmShowMsg('Could not load that level — try again.');
-  }
-}
 // win-screen "Next level" for community play: advance through the snapshotted list
 async function playNextCommunity(){
   const nx = G.communityIdx + 1;
@@ -566,26 +470,9 @@ async function playNextCommunity(){
   }catch(e){ /* couldn't load the next one — leave the win screen up */ }
 }
 
-// render whichever source is active; only Community shows the sort tabs
-function cmRenderSource(){
-  cmSorts.style.display = cmSource==='community' ? 'flex' : 'none';
-  if(cmSource==='campaign') cmRenderCampaign();
-  else if(cmSource==='mine') cmRenderMine();
-  else cmLoadCommunity(cmSort);
-}
-function cmSelectSource(src){
-  cmSource = src;
-  for(const b of document.querySelectorAll('#cmTabs button')){
-    const on = b.dataset.src===src;
-    b.classList.toggle('on', on);
-    b.setAttribute('aria-selected', on ? 'true' : 'false');
-  }
-  cmReqToken++;                                  // cancel any in-flight community fetch
-  cmRenderSource();
-}
 function cmOpen(){
   setView('levels');
-  cmSelectSource(cmSource);                       // re-render the last-used source
+  levelBrowser.selectSource(levelBrowser.source());   // re-render the last-used source
 }
 // Win-screen actions. "Next level" depends on which list you're playing: a
 // community level walks the browsed community list; campaign / your-own levels
@@ -599,13 +486,6 @@ registerWinButtons({
   shareVideo: exportReplayVideo,              // …and render that re-simulation to an mp4
 });
 setVideoSupported(videoSupported());          // gates the Share video button
-
-for(const b of document.querySelectorAll('#cmTabs button'))
-  b.onclick = ()=> cmSelectSource(b.dataset.src);
-for(const b of cmSorts.querySelectorAll('button')){
-  b.setAttribute('role', 'tab');
-  b.onclick = ()=> cmLoadCommunity(b.dataset.sort);
-}
 // note: the Levels view is opened from the Home card and the win screen
 // (registerWinButtons.browse); Back/Escape leave it (see setView wiring above).
 
@@ -716,25 +596,15 @@ editBtn.onclick = ()=>{
         }
       },
     },
-    // Feeds the editor's level importer — the same three sources as the main
-    // level selector (Campaign / Community / Yours). "Yours" reuses store.list()
-    // above; these expose the two that live outside the local custom store.
+    // Feeds the editor's level importer, which is the same shared LevelBrowser
+    // component the main menu uses — so these are exactly the `sources` it expects
+    // (Campaign / Community / Yours + server availability).
     browse: {
-      campaign: ()=> G.LEVELS.map((L,i)=>({ title:`${i+1}. ${L.name||'Level'}`, data:L })),
-      // list published community levels for the given sort ('new'|'played'|…)
-      async community(sort){
-        if(!SlangAPI) throw new Error('offline');
-        const r = await SlangAPI.getLevels({ sort, limit:50 });
-        return (r.levels||[]).map(lv=>({
-          id: lv.level_id, title: lv.title||'Untitled', by: lv.creator_name||'Unknown',
-          stats: { plays: lv.plays||0, win: cmPct(lv.win_rate), fail: lv.failures||0 },
-        }));
-      },
-      // community cards carry only metadata; fetch the full level_data on click
-      async communityData(id){
-        const full = await SlangAPI.getLevel(id);
-        return full.level_data;
-      },
+      campaign: ()=> G.LEVELS,
+      mine: ()=> G.customLevels,
+      communityList: (sort)=> SlangAPI.getLevels({sort, limit:50}).then(r=> r.levels || []),
+      communityLevel: (id)=> SlangAPI.getLevel(id),
+      hasApi: ()=> !!SlangAPI,
     },
     onTest(lvl){
       G.designing = false;
