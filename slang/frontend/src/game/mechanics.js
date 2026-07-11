@@ -113,6 +113,9 @@ export function beginAim(p){
     G.head.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
     const a = surfaceAnchor(t);
     const peg = {x:a.x, y:a.y};
+    // remember which placed body the anchor sits on (static ones included) so
+    // an unlock gate that vanishes mid-hold can slip the tongue off cleanly
+    if(a.pb) peg.src = a.pb;
     // a.pb is set only when the anchor lands on a placed polygon (never floor,
     // ceiling or a block) — reuse the peg-catch chime for connecting to one
     if(a.pb) sfx.attach();

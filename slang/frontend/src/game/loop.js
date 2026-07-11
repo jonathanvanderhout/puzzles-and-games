@@ -17,7 +17,7 @@ import { replayInject, finishRecording, hasReplay, endReplay } from './replay.js
 import { draw } from '../render/draw.js';
 import { sfx } from '../audio/sfx.js';
 import { trackEvent } from '../net/tracking.js';
-import { updateHud } from '../ui/hud.js';
+import { updateHud, levelScore } from '../ui/hud.js';
 import { showDeath, showReplayButton, showEditButton } from '../ui/winScreen.js';
 import { axolotlAtRest, peek } from '../input/pointer.js';
 
@@ -234,6 +234,11 @@ export function tick(){
     }
   }
 
+  // unlock gates: designed shapes with a `cost` vanish the moment the score
+  // reaches it — run right after the pickups above so a gate never survives
+  // the tick that paid for it (and a deadly gate can't kill on the next one)
+  if(G.gameMode!=='endless') openGates();
+
   // endless mode: camera ratchets upward, apples spawn ahead and fall away behind
   if(G.gameMode==='endless'){
     if(G.state.mode!=='done'){
@@ -310,6 +315,78 @@ export function tick(){
   G.particles = G.particles.filter(p=>p.life>0);
   for(const w of G.winds){ w.x += w.vx*DT; w.y += w.vy*DT; w.life -= 0.028; }
   G.winds = G.winds.filter(w=>w.life>0);
+  // gate-burst debris: shards tumble under gravity, shockwaves swell and thin
+  for(const s of G.shards){
+    s.x += s.vx*DT; s.y += s.vy*DT; s.vy += P.gravity*DT;
+    s.rot += s.vrot*DT; s.life -= 0.016;
+  }
+  G.shards = G.shards.filter(s=>s.life>0);
+  for(const r of G.rings){ r.r += r.vr*DT; r.vr *= 0.94; r.life -= 0.05; }
+  G.rings = G.rings.filter(r=>r.life>0);
+}
+
+// Unlock gates: any placed polygon, material ball, or enemy ball carrying a
+// `cost` is removed from the world once the level score reaches that cost.
+// Threshold, not spend — the score is never consumed, so the HUD and the
+// win-screen tallies are untouched. Deterministic (a pure function of sim
+// state), so replays need no extra events.
+function openGates(){
+  const opened = [];
+  const keep = arr => arr.filter(b=>{
+    if(b.def.cost && levelScore().got >= b.def.cost){ opened.push(b); return false; }
+    return true;
+  });
+  if(G.polyBodies.some(b=>b.def.cost))   G.polyBodies   = keep(G.polyBodies);
+  if(G.ballBodies.some(b=>b.def.cost))   G.ballBodies   = keep(G.ballBodies);
+  if(G.circleBodies.some(b=>b.def.cost)) G.circleBodies = keep(G.circleBodies);
+  for(const b of opened){
+    const t = b.body.translation();
+    // tongue anchored to (or riding) the vanishing body → slip off cleanly,
+    // same beat as the max-stretch slip above. Score can't normally change
+    // mid-aim (pickups pause while aiming), but this keeps any future score
+    // source from stranding a kinematic head on a body that no longer exists.
+    const peg = G.state.peg;
+    if(peg && (peg.src===b || (peg.follow && peg.follow.pb===b))){
+      if(G.state.mode==='aiming'){
+        G.head.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
+        solidHead();
+        G.aim = null; G.aimPrev = null;
+      }
+      if(G.state.mode==='aiming' || G.state.mode==='resting'){
+        G.head.setLinearDamping(P.airDrag);
+        G.state = {mode:'flying', from:null, fromPhase:2, age:60};
+        G.cooldown = 0; G.stallFrames = 0;
+        sfx.slip();
+      }
+    }
+    // takes its colliders and joints along; a spinner's invisible anchor/arm
+    // helpers linger but collide with nothing and are rebuilt on reset
+    G.world.removeRigidBody(b.body);
+    explodeGate(b, t);
+  }
+  if(opened.length) sfx.shatter();
+}
+
+// a gate going down is a real event — sell it: a shockwave ring, a spray of
+// spinning shards in the material's colour, and a warm flash of sparks
+function explodeGate(b, t){
+  const col = (MATERIALS[b.def.mat] || {}).fill || '#8b93a8';
+  // rough footprint radius so a big wall throws more, further, than a pebble
+  const R = b.local ? Math.max(...b.local.map(v=>Math.hypot(v.x, v.y)))
+                    : (b.def.r || 0.5);
+  G.rings.push({x:t.x, y:t.y, r: R*0.4, vr: 11 + R*3, life: 1});
+  const n = Math.min(42, Math.round(16 + R*8));
+  for(let i=0;i<n;i++){
+    const a = Math.random()*Math.PI*2, sp = 2.5 + Math.random()*5.5;
+    const rr = Math.random()*R*0.8;
+    G.shards.push({
+      x: t.x + Math.cos(a)*rr, y: t.y + Math.sin(a)*rr,
+      vx: Math.cos(a)*sp, vy: Math.sin(a)*sp - 2.5,
+      rot: Math.random()*Math.PI*2, vrot: (Math.random()-0.5)*14,
+      size: 0.09 + Math.random()*0.2, life: 1, color: col,
+    });
+  }
+  burst(t.x, t.y, '#ffe08a', 14);
 }
 
 export let last = performance.now(), acc = 0;

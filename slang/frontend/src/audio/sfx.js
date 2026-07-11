@@ -137,4 +137,17 @@ export const sfx = {
   warp(){ tone(300, 900, 0.14, 'sine', 0.1); },
   win(){ [523,659,784,1047].forEach((f,i)=>tone(f, f, 0.28, 'sine', 0.15, i*0.11)); },
   coin(){ tone(880, 1320, 0.12, 'triangle', 0.12); },       // bright pick-up ping
+  // unlock gate dissolving: a soft two-note downward chime over a mellow pink
+  // puff — friendly "the way is open", not a violent blast
+  shatter(){
+    if(silent()) return;
+    tone(740, 370, 0.22, 'sine', 0.11);
+    tone(494, 247, 0.3, 'sine', 0.08, 0.06);
+    try{
+      const {ctx, dest, now} = target();
+      playPuff(ctx, {duration: 0.5, attack: 0.03, noiseType: 'pink',
+                     filterType: 'lowpass', cutoffStart: 1100, cutoffEnd: 180,
+                     resonance: 1, volume: 0.22}, dest, now());
+    }catch(e){/* audio unavailable */}
+  },
 };

@@ -20,7 +20,7 @@ import {
   MATERIALS, PORTAL_COLS, paintMaterial,
   drawSpikeFringe, drawEnemyBall, drawPortalRing,
   drawAppleSprite, drawCoin, drawWindApple, drawWindCoin, drawWoodPeg,
-  drawMaterialBall, drawPinJoint, drawDoor,
+  drawMaterialBall, drawPinJoint, drawDoor, drawGateBadge,
 } from './render/art.js';
 import { Tree, BIOMES } from './render/tree.js';
 import { icon } from './ui/icons.js';
@@ -135,6 +135,17 @@ function defaultLevel(){
     polys:[rectPoly(9.6, 15, 3, 0.4, 'wood')], balls:[], circles:[], portals:[], coins:[]};
 }
 function newPatrol(){ return {pts:[{dx:3, dy:0}], speed:2, loop:false}; }
+// an unlock-gate cost is a positive whole number of points, or absent
+function normCost(v){ v = Math.round(v||0); return v > 0 ? v : null; }
+// gate-able selected objects: polys, material balls, and enemy balls
+function gateOf(s){
+  return s.type==='circle' ? st.lvl.circles[s.i] : shapeOf(s);
+}
+// the level's total collectable points (the HUD's 🍎 Y): non-wood pegs + red coins
+function totalPoints(lvl){
+  return lvl.pegs.filter(p=>p.type!=='wood').length
+       + (lvl.coins||[]).filter(c=>c.type!=='wind').length;
+}
 function normPin(p){ return p ? {x:p.x, y:p.y} : null; }
 function normMotor(m){ return (m && m.speed) ? {speed:m.speed} : null; }
 // patrols are waypoint lists; upgrade legacy single-offset {dx,dy} patrols
@@ -164,6 +175,7 @@ function normalize(def){
       patrol: normPatrol(pl.patrol),
       pin: normPin(pl.pin), motor: normMotor(pl.motor),
       att: normPin(pl.att), attMotor: normMotor(pl.attMotor),
+      cost: normCost(pl.cost),
     })),
     balls: (def.balls||[]).map(b=>({
       x:b.x, y:b.y, r: b.r||0.6,
@@ -171,8 +183,9 @@ function normalize(def){
       patrol: normPatrol(b.patrol),
       pin: normPin(b.pin), motor: normMotor(b.motor),
       att: normPin(b.att), attMotor: normMotor(b.attMotor),
+      cost: normCost(b.cost),
     })),
-    circles: (def.circles||[]).map(c=>({x:c.x, y:c.y, r:c.r||0.45})),
+    circles: (def.circles||[]).map(c=>({x:c.x, y:c.y, r:c.r||0.45, cost: normCost(c.cost)})),
     portals: (def.portals||[]).map(q=>({a:{x:q.a.x, y:q.a.y}, b:{x:q.b.x, y:q.b.y}})),
     coins: (def.coins||[]).map(c=>({
       x:c.x, y:c.y, type: c.type==='wind' ? 'wind' : 'red',
@@ -294,6 +307,7 @@ function buildDOM(){
         <button id="sdPublish" class="half">${icon('upload')} Publish</button>
       </div>
       <div id="sdPublishMsg" style="display:none;font-size:11px;margin-top:4px"></div>
+      <div id="sdGateMsg" style="display:none;font-size:11px;margin-top:4px;color:#ffb066"></div>
       <div class="duo">
         <span style="flex:1"><label>Width (m)</label><input id="sdW" type="number" min="9.6" max="96" step="0.1"></span>
         <span style="flex:1"><label>Height (m)</label><input id="sdH" type="number" min="16" max="96" step="0.1"></span>
@@ -343,6 +357,10 @@ function buildDOM(){
         <div id="sdBallWrap" style="display:none">
           <label>Ball radius (m)</label>
           <input id="sdBallR" type="number" min="0.2" max="3" step="0.05">
+        </div>
+        <div id="sdGateWrap" style="display:none">
+          <label>Unlock gate — vanishes at this 🍎 score (0 = never)</label>
+          <input id="sdGateCost" type="number" min="0" max="99" step="1">
         </div>
         <div id="sdPinWrap" style="display:none">
           <label>Spinner (dynamic only) — drag the ⊙ axle anywhere, even outside the shape</label>
@@ -496,6 +514,15 @@ function buildDOM(){
       updateProps();
     };
   });
+  // unlock-gate cost — shared by polygons, material balls, and enemy balls
+  root.querySelector('#sdGateCost').onchange = (e)=>{
+    const v = clampf(Math.round(parseFloat(e.target.value)||0), 0, 99);
+    e.target.value = v;
+    const sel = st.sel.filter(s=>s.type==='poly'||s.type==='ball'||s.type==='circle');
+    if(!sel.length) return;
+    history.beginChange();
+    sel.forEach(s=>{ gateOf(s).cost = v > 0 ? v : null; });
+  };
   // coin type + motion buttons
   root.querySelectorAll('#sdCoinType button').forEach(b=>{
     b.onclick = ()=>{
@@ -633,6 +660,14 @@ function buildDOM(){
     b.textContent = 'Saved ✓'; setTimeout(()=>b.textContent = o, 900);
     saveDraft();
     updatePublishBtn();      // a fresh save resets the win-gate
+    // solvability heads-up: a gate priced above the level's total points can
+    // never open — warn, don't block (it may be intentional decoration)
+    const pts = totalPoints(st.lvl);
+    const over = [...st.lvl.polys, ...(st.lvl.balls||[]), ...(st.lvl.circles||[])]
+      .some(o=>o.cost && o.cost > pts);
+    const gm = root.querySelector('#sdGateMsg');
+    gm.style.display = over ? '' : 'none';
+    if(over) gm.textContent = `⚠ A gate needs more points than the level has (${pts})`;
   };
   root.querySelector('#sdPublish').onclick = ()=> onPublishClick();
   nameInp.addEventListener('input', updatePublishBtn);
@@ -1014,7 +1049,7 @@ function duplicateSelected(){
   });
   circSel.forEach(s=>{
     const c = st.lvl.circles[s.i];
-    st.lvl.circles.push({x:c.x+1, y:c.y+1, r:c.r});
+    st.lvl.circles.push({x:c.x+1, y:c.y+1, r:c.r, cost:c.cost||null});
     newSel.push({type:'circle', i:st.lvl.circles.length-1});
   });
   st.sel = newSel;
@@ -1140,6 +1175,13 @@ function updateProps(){
         }
       }
     }
+  }
+  // unlock-gate cost (shapes + enemy balls)
+  {
+    const gateSel = [...shapeSel, ...circSel];
+    root.querySelector('#sdGateWrap').style.display = gateSel.length ? '' : 'none';
+    if(gateSel.length)
+      root.querySelector('#sdGateCost').value = gateOf(gateSel[0]).cost || 0;
   }
   root.querySelector('#sdCircleWrap').style.display = circSel.length ? '' : 'none';
   if(circSel.length)
@@ -1267,6 +1309,7 @@ function contextAt(cx, cy, world){
           hp.patrol.pts.push({dx:l.dx+1.5, dy:l.dy});
         }});
       if(hp.body==='dynamic') pushPinItems(items, hp);
+      items.push(gateItem(hp));
     } else if(hit.type==='ball'){
       items.push({label:'Duplicate', action:duplicateSelected});
       items.push({label:'Delete', action:deleteSelected});
@@ -1293,9 +1336,11 @@ function contextAt(cx, cy, world){
           hb.patrol.pts.push({dx:l.dx+1.5, dy:l.dy});
         }});
       if(hb.body==='dynamic') pushPinItems(items, hb);
+      items.push(gateItem(hb));
     } else if(hit.type==='circle'){
       items.push({label:'Duplicate', action:duplicateSelected});
       items.push({label:'Delete', action:deleteSelected});
+      items.push(gateItem(st.lvl.circles[hit.i]));
     } else if(hit.type==='portal'){
       items.push({label:'Delete portal pair', action:deleteSelected});
     } else if(hit.type==='peg'){
@@ -1366,6 +1411,17 @@ function contextAt(cx, cy, world){
     ];
   }
   if(items.length) showCtx(cx, cy, items);
+}
+// unlock-gate toggle for a poly/ball/circle: on = vanishes at 1 point (tune the
+// threshold in the panel input); off = a normal permanent element
+function gateItem(o){
+  return o.cost
+    ? {label:'Remove unlock gate', action:()=>{
+        history.beginChange(); o.cost = null; updateProps();
+      }}
+    : {label:'Make unlock gate 🍎', action:()=>{
+        history.beginChange(); o.cost = 1; updateProps();
+      }};
 }
 // spinner items for a dynamic poly/ball: pin toggle, then motor toggle when pinned
 function pushPinItems(items, o){
@@ -1760,6 +1816,15 @@ function draw(now){
   (L.circles||[]).forEach((c)=>{
     drawEnemyBall(ctx, c.x*sc, c.y*sc, c.r*sc);
   });
+
+  // unlock-gate badges — same art as in-game, at each gated element's centre
+  const badge = (x, y, n)=> drawGateBadge(ctx, x*sc, y*sc, Math.max(sc*0.2, 8), n);
+  L.polys.forEach(pl=>{
+    if(pl.cost){ const c = centroidOf(pl.verts); badge(c.x, c.y, pl.cost); }
+  });
+  (L.balls||[]).forEach(b=>{ if(b.cost) badge(b.x, b.y, b.cost); });
+  // enemy balls have a face — the badge floats above it, same as in-game
+  (L.circles||[]).forEach(c=>{ if(c.cost) badge(c.x, c.y - c.r - 0.4, c.cost); });
 
   // portal pairs — matching rings + a faint link line so pairing is obvious
   (L.portals||[]).forEach((pr, i)=>{

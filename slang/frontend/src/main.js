@@ -533,6 +533,7 @@ function finalizeLevel(lvl){
       patrol: keepPatrol(pl.patrol),
       pin: keepPin(pl), motor: keepMotor(pl),
       att: keepAtt(pl), attMotor: keepAttMotor(pl),
+      cost: keepCost(pl),
     })),
     balls: (lvl.balls||[]).map(b=>({
       x:b.x, y:b.y, r:b.r||0.6,
@@ -540,8 +541,9 @@ function finalizeLevel(lvl){
       patrol: keepPatrol(b.patrol),
       pin: keepPin(b), motor: keepMotor(b),
       att: keepAtt(b), attMotor: keepAttMotor(b),
+      cost: keepCost(b),
     })),
-    circles: (lvl.circles||[]).map(c=>({x:c.x, y:c.y, r:c.r||0.45})),
+    circles: (lvl.circles||[]).map(c=>({x:c.x, y:c.y, r:c.r||0.45, cost: keepCost(c)})),
     portals: (lvl.portals||[]).map(q=>({a:{x:q.a.x, y:q.a.y}, b:{x:q.b.x, y:q.b.y}})),
     coins: (lvl.coins||[]).map(c=>({
       x:c.x, y:c.y,
@@ -549,6 +551,11 @@ function finalizeLevel(lvl){
       patrol: keepPatrol(c.patrol),
     })),
   };
+}
+// an unlock-gate cost only means anything as a positive whole number
+function keepCost(o){
+  const c = Math.round(o.cost || 0);
+  return c > 0 ? c : undefined;
 }
 // keep a patrol if it actually goes anywhere (waypoint list or legacy dx/dy)
 function keepPatrol(p){

@@ -287,7 +287,7 @@ export function reset(){
       G.camX = G.camTargetX = 0; G.camY = G.camTarget = 0;
       makeWorld(); G.pegs[0].lit = true; attach(G.pegs[0], true);
       G.cooldown = 0; G.stallFrames = 0; G.aim = null; G.aimPrev = null; G.headLock.p = null;
-      G.autoPlan = null; G.autoWait = -1; G.trail = []; G.particles = []; G.winds = []; G.puffs = 0;
+      G.autoPlan = null; G.autoWait = -1; G.trail = []; G.particles = []; G.winds = []; G.shards = []; G.rings = []; G.puffs = 0;
       G.outro = null;
       updateHud();
       document.getElementById('msg').style.display = 'none';
@@ -318,6 +318,7 @@ export function reset(){
   G.cooldown = 0; G.stallFrames = 0; G.aim = null; G.aimPrev = null; G.headLock.p = null;
   G.autoPlan = null; G.autoWait = -1;
   G.trail = []; G.particles = []; G.winds = [];
+  G.shards = []; G.rings = [];
   G.puffs = 0;
   G.outro = null;
   G.camParked = false;                 // a fresh attempt re-centres on the axolotl

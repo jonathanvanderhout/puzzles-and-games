@@ -63,6 +63,7 @@ export const G = {
   cooldown: 0, stallFrames: 0,
   auto: false, autoWait: -1, autoPlan: null,   // auto-climb AI
   trail: [], particles: [], winds: [],
+  shards: [], rings: [],      // gate-burst debris + shockwaves
   ticks: 0,
   outro: null,                // {kind:'win'|'ko', t, dur, reveal} — the end-of-run
                               // canvas beat that plays before the end screen shows

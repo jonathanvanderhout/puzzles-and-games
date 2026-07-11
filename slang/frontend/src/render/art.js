@@ -999,9 +999,40 @@ function drawDoor(ctx, ex, ey, R, t, open){
   ctx.restore();
 }
 
+// Unlock-gate badge: a flat pill pinned on a gated shape showing how many
+// points it still needs before it vanishes. Screen-space (x,y,px in pixels)
+// and shared by the game and the designer so a gate reads the same in both.
+function drawGateBadge(ctx, x, y, px, n){
+  const txt = String(n);
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.font = `700 ${Math.round(px*1.3)}px system-ui,sans-serif`;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const tw = ctx.measureText(txt).width;
+  const ar = px*0.5;                          // mini-apple radius
+  const cw = ar*2 + px*0.35 + tw;             // apple + gap + count
+  const hw = cw/2 + px*0.75, hh = px*0.95;
+  ctx.fillStyle = 'rgba(16,20,32,.85)';
+  ctx.strokeStyle = 'rgba(255,143,116,.8)';
+  ctx.lineWidth = Math.max(1, px*0.12);
+  ctx.beginPath();
+  if(ctx.roundRect) ctx.roundRect(-hw, -hh, hw*2, hh*2, hh);
+  else ctx.rect(-hw, -hh, hw*2, hh*2);
+  ctx.fill(); ctx.stroke();
+  // tiny flat apple — badge scale is too small for the sprite's shading
+  const ax = -cw/2 + ar;
+  ctx.fillStyle = '#ee4b4b';
+  ctx.beginPath(); ctx.arc(ax, px*0.1, ar, 0, TAU); ctx.fill();
+  ctx.fillStyle = '#4e9e57';
+  ctx.beginPath(); ctx.ellipse(ax + ar*0.4, -ar*0.95, ar*0.5, ar*0.28, -0.5, 0, TAU); ctx.fill();
+  ctx.fillStyle = '#ffe6da';
+  ctx.fillText(txt, cw/2 - tw/2, px*0.1);
+  ctx.restore();
+}
+
 export {
   MATERIALS, PORTAL_COLS, paintMaterial,
   drawSpikeFringe, drawAxolotl, drawWoodPeg, drawWindApple,
   drawCoin, drawWindCoin, drawPortalRing, drawEnemyBall, drawAppleSprite,
-  drawMaterialBall, drawPinJoint, drawDoor,
+  drawMaterialBall, drawPinJoint, drawDoor, drawGateBadge,
 };

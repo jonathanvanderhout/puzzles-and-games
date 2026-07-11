@@ -11,9 +11,10 @@ import {
   PORTAL_COLS, paintMaterial,
   drawSpikeFringe, drawAxolotl, drawWoodPeg, drawWindApple,
   drawCoin, drawWindCoin, drawPortalRing, drawEnemyBall, drawAppleSprite,
-  drawMaterialBall, drawPinJoint, drawDoor,
+  drawMaterialBall, drawPinJoint, drawDoor, drawGateBadge,
 } from './art.js';
 import { clampAim } from '../game/mechanics.js';
+import { levelScore } from '../ui/hud.js';
 
 // fly-mode spike block: a dark slab fringed with thorns on every side, matching
 // the ground-thorn palette so it reads instantly as "deadly, don't touch"
@@ -151,6 +152,25 @@ export function draw(now){
     drawEnemyBall(ctx, bt.x*S, bt.y*S, (cb.def.r||0.45)*S, {angle: cb.body.rotation()});
   }
 
+  // unlock-gate badges: points still needed before the shape vanishes,
+  // pinned at the body's live centre so they ride patrols and spins
+  {
+    const gated = [
+      ...G.polyBodies.map(b=>({b, dy:0})),
+      ...G.ballBodies.map(b=>({b, dy:0})),
+      // enemy balls have a face — float the badge just above it, not over it
+      ...G.circleBodies.map(b=>({b, dy: -(b.def.r||0.45) - 0.4})),
+    ].filter(g=>g.b.def.cost);
+    if(gated.length){
+      const got = levelScore().got;
+      for(const {b, dy} of gated){
+        const bt = b.body.translation();
+        drawGateBadge(ctx, bt.x*S, (bt.y+dy)*S, Math.max(S*0.2, 8),
+                      Math.max(b.def.cost - got, 1));
+      }
+    }
+  }
+
   // teleport portals — warm rings, one colour per pair
   for(let i=0;i<G.portals.length;i++){
     const col = PORTAL_COLS[i%PORTAL_COLS.length];
@@ -216,6 +236,28 @@ export function draw(now){
     ctx.fillStyle = p.color; ctx.fill();
   }
   ctx.globalAlpha = 1;
+
+  // gate-burst shards — flat spinning fragments in the gate's material colour
+  for(const s of G.shards){
+    ctx.save();
+    ctx.translate(s.x*S, s.y*S);
+    ctx.rotate(s.rot);
+    ctx.globalAlpha = Math.min(1, s.life*1.6);
+    const r = s.size*S;
+    ctx.fillStyle = s.color;
+    ctx.beginPath();
+    ctx.moveTo(r, 0); ctx.lineTo(-r*0.7, r*0.8); ctx.lineTo(-r*0.7, -r*0.8);
+    ctx.closePath(); ctx.fill();
+    ctx.restore();
+  }
+  ctx.globalAlpha = 1;
+  // …and the shockwave rings they ride out on
+  for(const r of G.rings){
+    ctx.beginPath(); ctx.arc(r.x*S, r.y*S, r.r*S, 0, 7);
+    ctx.strokeStyle = `rgba(255,224,138,${Math.max(r.life, 0)*0.7})`;
+    ctx.lineWidth = Math.max(1.5, r.life*6);
+    ctx.stroke();
+  }
 
   const t = G.head.translation();
   const hx=t.x*S, hy=t.y*S;
