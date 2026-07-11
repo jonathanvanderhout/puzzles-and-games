@@ -937,9 +937,10 @@ function duplicateSelected(){
   st.sel = newSel;
   updateProps();
 }
-function transformSelectedPolys(fn){
+function transformSelectedShapes(fn){
   const polySel = st.sel.filter(s=>s.type==='poly');
-  if(!polySel.length) return;
+  const ballSel = st.sel.filter(s=>s.type==='ball');
+  if(!polySel.length && !ballSel.length) return;
   history.beginChange();
   // one shared pivot (bounding-box centre of the whole selection) so a
   // multi-select flips/rotates as a group, not each piece in place
@@ -948,22 +949,35 @@ function transformSelectedPolys(fn){
     minX=Math.min(minX,v.x); maxX=Math.max(maxX,v.x);
     minY=Math.min(minY,v.y); maxY=Math.max(maxY,v.y);
   }));
+  ballSel.forEach(s=>{
+    const b = st.lvl.balls[s.i];
+    minX=Math.min(minX,b.x-b.r); maxX=Math.max(maxX,b.x+b.r);
+    minY=Math.min(minY,b.y-b.r); maxY=Math.max(maxY,b.y+b.r);
+  });
   const c = {x:(minX+maxX)/2, y:(minY+maxY)/2};
+  const transformExtras = o => {
+    if(o.pin) fn(o.pin, c);
+    if(o.att) fn(o.att, c);
+    if(o.patrol) for(const q of o.patrol.pts){
+      const p = {x:c.x+q.dx, y:c.y+q.dy};
+      fn(p, c);
+      q.dx = p.x-c.x; q.dy = p.y-c.y;
+    }
+  };
   polySel.forEach(s=>{
     const pl = st.lvl.polys[s.i];
     pl.verts.forEach(v=> fn(v, c));
-    if(pl.pin) fn(pl.pin, c);
-    if(pl.att) fn(pl.att, c);
-    if(pl.patrol) for(const q of pl.patrol.pts){
-      const o = {x:c.x+q.dx, y:c.y+q.dy};
-      fn(o, c);
-      q.dx = o.x-c.x; q.dy = o.y-c.y;
-    }
+    transformExtras(pl);
+  });
+  ballSel.forEach(s=>{
+    const b = st.lvl.balls[s.i];
+    fn(b, c);
+    transformExtras(b);
   });
 }
-const flipH = ()=> transformSelectedPolys((v,c)=>{ v.x = 2*c.x - v.x; });
-const flipV = ()=> transformSelectedPolys((v,c)=>{ v.y = 2*c.y - v.y; });
-const rot45 = ()=> transformSelectedPolys((v,c)=>{
+const flipH = ()=> transformSelectedShapes((v,c)=>{ v.x = 2*c.x - v.x; });
+const flipV = ()=> transformSelectedShapes((v,c)=>{ v.y = 2*c.y - v.y; });
+const rot45 = ()=> transformSelectedShapes((v,c)=>{
   const dx=v.x-c.x, dy=v.y-c.y, a=Math.PI/4;
   v.x = c.x + dx*Math.cos(a) - dy*Math.sin(a);
   v.y = c.y + dx*Math.sin(a) + dy*Math.cos(a);
@@ -1173,6 +1187,10 @@ function contextAt(cx, cy, world){
     } else if(hit.type==='ball'){
       items.push({label:'Duplicate', action:duplicateSelected});
       items.push({label:'Delete', action:deleteSelected});
+      items.push('---');
+      items.push({label:'Flip horizontal (H)', action:flipH});
+      items.push({label:'Flip vertical (V)', action:flipV});
+      items.push({label:'Rotate 45° (R)', action:rot45});
       items.push('---');
       for(const b of ['static','dynamic','kinematic'])
         items.push({label:`Make ${b}`, action:()=>{
