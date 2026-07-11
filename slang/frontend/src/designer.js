@@ -11,7 +11,7 @@
 //   onTest(lvl)         → play this (unsaved) level now
 //   onExit()            → user closed the designer
 import {
-  MATERIALS, PORTAL_COLS,
+  MATERIALS, PORTAL_COLS, paintMaterial,
   drawSpikeFringe, drawEnemyBall, drawPortalRing,
   drawAppleSprite, drawCoin, drawWindApple, drawWindCoin, drawWoodPeg,
   drawMaterialBall, drawPinJoint, drawDoor,
@@ -1511,15 +1511,26 @@ function onKeyDown(e){
 
 // ---------------- rendering ----------------
 function drawPolyShape(pl, alpha){
-  const M = MATERIALS[pl.mat] || MATERIALS.stone;
   const sc = st.cam.scale;
   ctx.globalAlpha = alpha;
-  ctx.beginPath();
-  pl.verts.forEach((v,i)=> ctx[i?'lineTo':'moveTo'](v.x*sc, v.y*sc));
-  ctx.closePath();
-  ctx.fillStyle = M.fill; ctx.fill();
-  ctx.strokeStyle = M.stroke; ctx.lineWidth = 1.5; ctx.stroke();
-  if(pl.mat==='bouncy'){ ctx.strokeStyle='rgba(255,127,168,.5)'; ctx.lineWidth=3.5; ctx.stroke(); }
+  // path + texture in shape-local space (origin at the bounds corner), seeded
+  // by size only — dragging the shape must not reshuffle its pattern
+  let x0=1e9, y0=1e9, x1=-1e9, y1=-1e9;
+  for(const v of pl.verts){
+    x0=Math.min(x0,v.x); y0=Math.min(y0,v.y);
+    x1=Math.max(x1,v.x); y1=Math.max(y1,v.y);
+  }
+  const path = new Path2D();
+  pl.verts.forEach((v,i)=>{
+    const X = (v.x-x0)*sc, Y = (v.y-y0)*sc;
+    i ? path.lineTo(X, Y) : path.moveTo(X, Y);
+  });
+  path.closePath();
+  ctx.save();
+  ctx.translate(x0*sc, y0*sc);
+  paintMaterial(ctx, pl.mat, path, {x0:0, y0:0, x1:(x1-x0)*sc, y1:(y1-y0)*sc}, sc,
+                {seed: (x1-x0)*57.3 + (y1-y0)*91.7});
+  ctx.restore();
   if(pl.mat==='thorns'){
     const c = centroidOf(pl.verts);
     drawSpikeFringe(ctx, pl.verts.map(v=>({x:v.x*sc, y:v.y*sc})), c.x*sc, c.y*sc, sc);

@@ -59,6 +59,195 @@ function drawSpikeFringe(ctx, pts, cx, cy, S){
   }
 }
 
+// deterministic per-shape RNG — textures are re-drawn every frame, so they
+// must come out identical each time or the surface shimmers
+function texRng(seed){
+  let s = (Math.imul(seed|0, 2654435761) >>> 0) || 1;
+  return ()=>{ s ^= s<<13; s ^= s>>>17; s ^= s<<5; s >>>= 0; return s/4294967296; };
+}
+
+// ====================================================================
+// paintMaterial(ctx, mat, path, b, S, o) — the one shared look for every
+// material surface: blocks, designer polygons and material balls all call
+// this so the game and the editor render identically.
+//   path  Path2D of the shape, in the ctx's current coordinate space
+//   b     {x0,y0,x1,y1} the path's bounds (px) — drives gradients + texture
+//   S     px per metre, so texture features keep their world size
+//   o.round  the shape is a disc (wood switches to end-grain rings)
+//   o.seed   texture variation seed; defaults to one derived from the bounds
+// Flat fill → clipped texture → outline stroke. Deliberately no lighting
+// (no gradients, bevels or sheens) — the game's look is flat + textured.
+// ====================================================================
+function paintMaterial(ctx, mat, path, b, S, o={}){
+  const M = MATERIALS[mat] || MATERIALS.stone;
+  const w = b.x1-b.x0, h = b.y1-b.y0;
+  if(!(w > 0 && h > 0)) return;
+  const R = texRng(o.seed !== undefined
+    ? Math.round(o.seed*97.7)
+    : Math.round(b.x0*7.13 + b.y0*13.7 + w*29.3 + h*31.7));
+
+  ctx.fillStyle = M.fill; ctx.fill(path);
+
+  ctx.save();
+  ctx.clip(path);
+  ctx.lineCap = 'round';
+
+  if(mat === 'stone'){
+    // mineral speckle, light and dark
+    const n = Math.min(26, Math.max(6, Math.round(w*h/(S*S)*2.5)));
+    for(let i=0;i<n;i++){
+      const x = b.x0 + R()*w, y = b.y0 + R()*h, r = S*(0.02 + R()*0.035);
+      ctx.fillStyle = R() < 0.45 ? 'rgba(190,210,245,.07)' : 'rgba(8,12,26,.18)';
+      ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill();
+    }
+    // a few hairline cracks wandering downward
+    ctx.strokeStyle = 'rgba(8,12,26,.35)'; ctx.lineWidth = 1;
+    const cracks = Math.min(4, Math.max(1, Math.round(w*h/(S*S*2.5))));
+    for(let i=0;i<cracks;i++){
+      let x = b.x0 + (0.15 + R()*0.7)*w, y = b.y0 + (0.05 + R()*0.4)*h;
+      let a = Math.PI*(0.3 + R()*0.4);
+      ctx.beginPath(); ctx.moveTo(x, y);
+      const segs = 3 + Math.floor(R()*3);
+      for(let j=0;j<segs;j++){
+        a += (R()-0.5)*1.1;
+        x += Math.cos(a)*S*(0.15 + R()*0.3);
+        y += Math.abs(Math.sin(a))*S*(0.15 + R()*0.3);
+        ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+  }
+  else if(mat === 'wood' && o.round){
+    // end grain: growth rings + radial shakes + an off-centre knot, so a
+    // rolling log's spin stays readable
+    const cx = (b.x0+b.x1)/2, cy = (b.y0+b.y1)/2, r = Math.min(w, h)/2;
+    ctx.strokeStyle = 'rgba(20,12,8,.4)'; ctx.lineWidth = 1.2;
+    for(const f of [0.78, 0.55, 0.33]){
+      ctx.beginPath(); ctx.arc(cx, cy, r*f, 0, TAU); ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(20,12,8,.28)'; ctx.lineWidth = 1;
+    for(let i=0;i<3;i++){
+      const a = R()*TAU;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a)*r*0.15, cy + Math.sin(a)*r*0.15);
+      ctx.lineTo(cx + Math.cos(a)*r*0.95, cy + Math.sin(a)*r*0.95);
+      ctx.stroke();
+    }
+    ctx.fillStyle = 'rgba(20,12,8,.5)';
+    ctx.beginPath(); ctx.arc(cx + r*0.3, cy - r*0.12, r*0.1, 0, TAU); ctx.fill();
+  }
+  else if(mat === 'wood'){
+    const along = w >= h;                        // planks run the long way
+    const span  = along ? w : h, thick = along ? h : w;
+    // wavering grain lines running with the planks
+    ctx.strokeStyle = 'rgba(20,12,8,.28)'; ctx.lineWidth = 1;
+    const rows = Math.min(10, Math.max(2, Math.round(thick/(0.22*S))));
+    for(let i=0;i<rows;i++){
+      const c0  = (along ? b.y0 : b.x0) + (i+0.5)/rows*thick + (R()-0.5)*0.08*S;
+      const amp = (0.5 + R())*0.03*S, ph = R()*TAU, fr = (2 + R()*3)*TAU/span;
+      const steps = Math.min(20, Math.max(6, Math.round(span/(0.35*S))));
+      ctx.beginPath();
+      for(let j=0;j<=steps;j++){
+        const u = (along ? b.x0 : b.y0) + j/steps*span;
+        const v = c0 + Math.sin(u*fr + ph)*amp;
+        if(along) j ? ctx.lineTo(u, v) : ctx.moveTo(u, v);
+        else      j ? ctx.lineTo(v, u) : ctx.moveTo(v, u);
+      }
+      ctx.stroke();
+    }
+    // plank seams across, each with a light bevel edge (the door's trick)
+    const pitch = Math.max(0.55*S, span/10);
+    for(let p = (along?b.x0:b.y0) + pitch; p < (along?b.x1:b.y1) - 2; p += pitch){
+      ctx.strokeStyle = 'rgba(20,10,6,.5)'; ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      if(along){ ctx.moveTo(p, b.y0); ctx.lineTo(p, b.y1); }
+      else     { ctx.moveTo(b.x0, p); ctx.lineTo(b.x1, p); }
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,220,170,.10)'; ctx.lineWidth = 1;
+      ctx.beginPath();
+      if(along){ ctx.moveTo(p+1.2, b.y0); ctx.lineTo(p+1.2, b.y1); }
+      else     { ctx.moveTo(b.x0, p+1.2); ctx.lineTo(b.x1, p+1.2); }
+      ctx.stroke();
+    }
+    // the odd knot
+    const knots = Math.min(2, Math.max(0, Math.round(w*h/(S*S*1.2) * (0.4 + R()*0.6))));
+    for(let i=0;i<knots;i++){
+      const kx = b.x0 + (0.15 + R()*0.7)*w, ky = b.y0 + (0.2 + R()*0.6)*h;
+      const kr = S*(0.05 + R()*0.04);
+      ctx.strokeStyle = 'rgba(20,10,6,.5)'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.ellipse(kx, ky, kr*1.6, kr, 0.3, 0, TAU); ctx.stroke();
+      ctx.fillStyle = 'rgba(20,10,6,.45)';
+      ctx.beginPath(); ctx.ellipse(kx, ky, kr*0.8, kr*0.5, 0.3, 0, TAU); ctx.fill();
+    }
+  }
+  else if(mat === 'ice'){
+    // internal fractures — slanted streaks, some forked
+    ctx.strokeStyle = 'rgba(200,240,255,.3)'; ctx.lineWidth = 1.5;
+    const nst = Math.min(6, Math.max(2, Math.round(w/(1.1*S))));
+    for(let i=0;i<nst;i++){
+      const x = b.x0 + (i + 0.2 + R()*0.6)/nst*w, lean = h*0.35;
+      ctx.beginPath(); ctx.moveTo(x, b.y1); ctx.lineTo(x + lean, b.y0);
+      if(R() < 0.6){                            // a short branch off the middle
+        const u = 0.35 + R()*0.3;
+        ctx.moveTo(x + lean*u, b.y1 - h*u);
+        ctx.lineTo(x + lean*u - S*(0.12 + R()*0.15), b.y1 - h*u - S*(0.1 + R()*0.15));
+      }
+      ctx.stroke();
+    }
+    // frost sparkles
+    ctx.strokeStyle = 'rgba(255,255,255,.65)'; ctx.lineWidth = 1;
+    const ns = Math.min(6, Math.max(2, Math.round(w*h/(S*S*1.5))));
+    for(let i=0;i<ns;i++){
+      const x = b.x0 + R()*w, y = b.y0 + R()*h, sr = S*(0.028 + R()*0.03);
+      ctx.beginPath();
+      ctx.moveTo(x-sr, y); ctx.lineTo(x+sr, y);
+      ctx.moveTo(x, y-sr); ctx.lineTo(x, y+sr);
+      ctx.stroke();
+    }
+  }
+  else if(mat === 'bouncy'){
+    // soft candy stripes
+    ctx.strokeStyle = 'rgba(255,127,168,.10)';
+    ctx.lineWidth = Math.max(4, S*0.16);
+    const pitch = Math.max(S*0.5, (w+h)/30);
+    for(let x = b.x0 - h; x < b.x1; x += pitch){
+      ctx.beginPath(); ctx.moveTo(x, b.y1); ctx.lineTo(x + h, b.y0); ctx.stroke();
+    }
+  }
+  else if(mat === 'thorns'){
+    // dark mottling + curling bramble scratches with barbs — the surface
+    // itself should look unfriendly, not just the fringe
+    ctx.fillStyle = 'rgba(20,8,14,.18)';
+    const nm = Math.min(10, Math.max(3, Math.round(w*h/(S*S*1.2))));
+    for(let i=0;i<nm;i++){
+      ctx.beginPath();
+      ctx.ellipse(b.x0 + R()*w, b.y0 + R()*h, S*(0.08 + R()*0.1), S*(0.05 + R()*0.07), R()*TAU, 0, TAU);
+      ctx.fill();
+    }
+    ctx.strokeStyle = 'rgba(200,90,115,.25)'; ctx.lineWidth = 1;
+    const nt = Math.min(16, Math.max(4, Math.round(w*h/(S*S*0.8))));
+    for(let i=0;i<nt;i++){
+      const x = b.x0 + R()*w, y = b.y0 + R()*h, a = R()*TAU, len = S*(0.15 + R()*0.25);
+      ctx.beginPath(); ctx.moveTo(x, y);
+      ctx.quadraticCurveTo(x + Math.cos(a+0.6)*len*0.6, y + Math.sin(a+0.6)*len*0.6,
+                           x + Math.cos(a)*len,         y + Math.sin(a)*len);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(x + Math.cos(a)*len*0.6, y + Math.sin(a)*len*0.6);
+      ctx.lineTo(x + Math.cos(a)*len*0.6 + Math.cos(a+1.9)*len*0.25,
+                 y + Math.sin(a)*len*0.6 + Math.sin(a+1.9)*len*0.25);
+      ctx.stroke();
+    }
+  }
+
+  ctx.restore();
+
+  ctx.strokeStyle = M.stroke; ctx.lineWidth = 1.5; ctx.stroke(path);
+  if(mat === 'bouncy'){                          // springy inner glow
+    ctx.strokeStyle = 'rgba(255,127,168,.5)'; ctx.lineWidth = 3.5; ctx.stroke(path);
+  }
+}
+
 // ====================================================================
 // drawAxolotl(ctx, opts)
 //   x, y      px — centre of the physics ball
@@ -530,27 +719,10 @@ function drawMaterialBall(ctx, x, y, r, mat, o={}){
     for(let i=0;i<16;i++){ const a = i/16*TAU; pts.push({x:Math.cos(a)*r, y:Math.sin(a)*r}); }
     drawSpikeFringe(ctx, pts, 0, 0, S);
   }
-  ctx.beginPath(); ctx.arc(0,0,r,0,TAU);
-  ctx.fillStyle = M.fill; ctx.fill();
-  ctx.strokeStyle = M.stroke; ctx.lineWidth = 1.5; ctx.stroke();
-  if(mat === 'wood'){
-    // growth rings + an off-centre knot so the roll/spin is readable
-    ctx.strokeStyle = 'rgba(20,12,8,.4)'; ctx.lineWidth = 1;
-    for(const f of [0.62, 0.35]){ ctx.beginPath(); ctx.arc(0,0,r*f,0,TAU); ctx.stroke(); }
-    ctx.fillStyle = 'rgba(20,12,8,.5)';
-    ctx.beginPath(); ctx.arc(r*0.3,-r*0.12, r*0.1, 0, TAU); ctx.fill();
-  } else if(mat === 'ice'){
-    ctx.save();
-    ctx.beginPath(); ctx.arc(0,0,r,0,TAU); ctx.clip();
-    ctx.strokeStyle = 'rgba(200,240,255,.25)'; ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(-r*0.6, r); ctx.lineTo(r*0.1, -r);
-    ctx.moveTo(-r*0.1, r); ctx.lineTo(r*0.6, -r);
-    ctx.stroke(); ctx.restore();
-  } else if(mat === 'bouncy'){
-    ctx.beginPath(); ctx.arc(0,0,r,0,TAU);
-    ctx.strokeStyle = 'rgba(255,127,168,.5)'; ctx.lineWidth = 3.5; ctx.stroke();
-  }
+  // texture in body-local space so it rides the roll; seed only from r — the
+  // live translation can't feed the seed or the texture reshuffles every frame
+  const path = new Path2D(); path.arc(0, 0, r, 0, TAU);
+  paintMaterial(ctx, mat, path, {x0:-r, y0:-r, x1:r, y1:r}, S, {round:true, seed:r});
   if(mat !== 'wood' && mat !== 'thorns'){
     // a faint spoke so a spinning ball actually looks like it's spinning
     ctx.globalAlpha = 0.5;
@@ -828,7 +1000,7 @@ function drawDoor(ctx, ex, ey, R, t, open){
 }
 
 export {
-  MATERIALS, PORTAL_COLS,
+  MATERIALS, PORTAL_COLS, paintMaterial,
   drawSpikeFringe, drawAxolotl, drawWoodPeg, drawWindApple,
   drawCoin, drawWindCoin, drawPortalRing, drawEnemyBall, drawAppleSprite,
   drawMaterialBall, drawPinJoint, drawDoor,

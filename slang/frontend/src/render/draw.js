@@ -8,7 +8,7 @@ import { P } from '../config/params.js';
 import { ctx, W, H, S, mx, my, DT, SPIKE_H, PORTAL_R } from '../core.js';
 import { Tree } from './tree.js';
 import {
-  MATERIALS, PORTAL_COLS,
+  PORTAL_COLS, paintMaterial,
   drawSpikeFringe, drawAxolotl, drawWoodPeg, drawWindApple,
   drawCoin, drawWindCoin, drawPortalRing, drawEnemyBall, drawAppleSprite,
   drawMaterialBall, drawPinJoint, drawDoor,
@@ -36,69 +36,36 @@ export function drawFlySpike(s){
     ctx.moveTo(x+w, py);    ctx.lineTo(x+w+step*0.8, py+step/2);    ctx.lineTo(x+w, py+step);     // right
   }
   ctx.fillStyle = '#7a3448'; ctx.fill();
-  ctx.fillStyle = '#5a2436'; ctx.fillRect(x, y, w, h);
-  ctx.strokeStyle = 'rgba(255,140,160,.4)'; ctx.lineWidth = 1; ctx.strokeRect(x, y, w, h);
+  const slab = new Path2D(); slab.rect(x, y, w, h);
+  paintMaterial(ctx, 'thorns', slab, {x0:x, y0:y, x1:x+w, y1:y+h}, S, {seed: s.base ? s.base.x*57.3 + s.base.y*91.7 : undefined});
   ctx.restore();
 }
 
 export function drawBlock(b){
-  const M = MATERIALS[b.mat] || MATERIALS.stone;
   const x=(b.x-b.hw)*S, y=(b.y-b.hh)*S, w=b.hw*2*S, h=b.hh*2*S;
-  ctx.beginPath();
-  if(ctx.roundRect) ctx.roundRect(x, y, w, h, 5); else ctx.rect(x, y, w, h);
-  ctx.fillStyle = M.fill; ctx.fill();
-  ctx.strokeStyle = M.stroke; ctx.lineWidth = 1.5; ctx.stroke();
-  if(b.mat === 'ice'){                     // glassy streaks
-    ctx.save(); ctx.clip();
-    ctx.strokeStyle='rgba(200,240,255,.25)'; ctx.lineWidth=2;
-    ctx.beginPath();
-    ctx.moveTo(x+w*0.2, y+h); ctx.lineTo(x+w*0.2+h*0.6, y);
-    ctx.moveTo(x+w*0.5, y+h); ctx.lineTo(x+w*0.5+h*0.6, y);
-    ctx.stroke(); ctx.restore();
-  } else if(b.mat === 'bouncy'){           // springy top edge
-    ctx.strokeStyle='rgba(255,127,168,.8)'; ctx.lineWidth=3; ctx.lineCap='round';
-    ctx.beginPath(); ctx.moveTo(x+4, y+2.5); ctx.lineTo(x+w-4, y+2.5); ctx.stroke();
-  } else if(b.mat === 'wood'){             // plank lines
-    ctx.strokeStyle='rgba(20,12,8,.3)'; ctx.lineWidth=1;
-    ctx.save(); ctx.clip();
-    ctx.beginPath();
-    if(w >= h) for(let gx=x+w/4; gx<x+w; gx+=w/4){ ctx.moveTo(gx,y); ctx.lineTo(gx,y+h); }
-    else       for(let gy=y+h/4; gy<y+h; gy+=h/4){ ctx.moveTo(x,gy); ctx.lineTo(x+w,gy); }
-    ctx.stroke(); ctx.restore();
-  }
+  const path = new Path2D();
+  if(path.roundRect) path.roundRect(x, y, w, h, 5); else path.rect(x, y, w, h);
+  paintMaterial(ctx, b.mat, path, {x0:x, y0:y, x1:x+w, y1:y+h}, S);
 }
 
 export function drawPolyBody(pb){
-  const M = MATERIALS[pb.def.mat] || MATERIALS.stone;
   const t = pb.body.translation(), rot = pb.body.rotation();
   ctx.save();
   ctx.translate(t.x*S, t.y*S);
   ctx.rotate(rot);
-  ctx.beginPath();
-  pb.local.forEach((p,i)=> ctx[i?'lineTo':'moveTo'](p.x*S, p.y*S));
-  ctx.closePath();
-  ctx.fillStyle = M.fill; ctx.fill();
-  ctx.strokeStyle = M.stroke; ctx.lineWidth = 1.5; ctx.stroke();
-  if(pb.def.mat === 'ice' || pb.def.mat === 'wood'){
-    // texture streaks clipped to the shape
-    let x0=1e9, y0=1e9, x1=-1e9, y1=-1e9;
-    for(const p of pb.local){
-      x0=Math.min(x0,p.x); y0=Math.min(y0,p.y);
-      x1=Math.max(x1,p.x); y1=Math.max(y1,p.y);
-    }
-    ctx.save(); ctx.clip();
-    ctx.strokeStyle = pb.def.mat==='ice' ? 'rgba(200,240,255,.25)' : 'rgba(20,12,8,.3)';
-    ctx.lineWidth = pb.def.mat==='ice' ? 2 : 1;
-    ctx.beginPath();
-    const span = (x1-x0) + (y1-y0);
-    for(let o = x0 - (y1-y0); o < x1; o += Math.max(span/5, 0.4)){
-      ctx.moveTo(o*S, y1*S); ctx.lineTo((o + (y1-y0))*S, y0*S);
-    }
-    ctx.stroke(); ctx.restore();
-  } else if(pb.def.mat === 'bouncy'){
-    ctx.strokeStyle = 'rgba(255,127,168,.5)'; ctx.lineWidth = 3.5;
-    ctx.stroke();                              // thick inner glow on the outline
-  } else if(pb.def.mat === 'thorns'){
+  // shape + texture live in body-local space, so the surface rides the spin;
+  // seed from the rest pose so it's stable while the body moves
+  const path = new Path2D();
+  let x0=1e9, y0=1e9, x1=-1e9, y1=-1e9;
+  pb.local.forEach((p,i)=>{
+    const X = p.x*S, Y = p.y*S;
+    i ? path.lineTo(X, Y) : path.moveTo(X, Y);
+    x0=Math.min(x0,X); y0=Math.min(y0,Y); x1=Math.max(x1,X); y1=Math.max(y1,Y);
+  });
+  path.closePath();
+  paintMaterial(ctx, pb.def.mat, path, {x0, y0, x1, y1}, S,
+                {seed: pb.base.x*57.3 + pb.base.y*91.7});
+  if(pb.def.mat === 'thorns'){
     // local verts are centroid-centred, so spikes point away from (0,0)
     drawSpikeFringe(ctx, pb.local.map(p=>({x:p.x*S, y:p.y*S})), 0, 0, S);
   }
