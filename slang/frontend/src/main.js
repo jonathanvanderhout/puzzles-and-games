@@ -23,11 +23,12 @@ import { genPegsUpTo, genFlyUpTo, reset, manualReset } from './game/generate.js'
 import { startReplay } from './game/replay.js';
 import { exportReplayVideo, abortExport, videoSupported } from './game/videoExport.js';
 import { startAutoShot, setAuto, autoBtn } from './game/autoclimb.js';
+import { CONTINUOUS_MODES, continuousMode } from './game/modes.js';
 import { frame } from './game/loop.js';
 import { buildLevelSelect, registerBrowserRefresh, createLevelBrowser } from './ui/levelBrowser.js';
 import { registerWinButtons, setVideoSupported } from './ui/winScreen.js';
 import { hydrateIcons, icon } from './ui/icons.js';
-import { hydrateSprites } from './ui/sprites.js';
+import { hydrateSprites, spriteImg } from './ui/sprites.js';
 import './input/pointer.js';   // side-effect: pointer/keyboard/reset/again wiring
 await RAPIER.init();
 
@@ -63,7 +64,7 @@ await RAPIER.init();
 // The game loop pauses itself unless Play is showing (see frame() in
 // game/loop.js), so the world stays warm without simulating.
 // -------------------------------------------------------------------
-const VIEW_LABELS = { levels: 'Levels', settings: 'Settings' };
+const VIEW_LABELS = { levels: 'Levels', modes: 'Continuous', settings: 'Settings' };
 function setView(v){
   document.body.dataset.view = v;
   document.getElementById('barLabel').textContent = VIEW_LABELS[v] || '';
@@ -80,27 +81,27 @@ document.getElementById('barBack').onclick = ()=>{
 };
 document.addEventListener('keydown', e=>{
   const v = document.body.dataset.view;
-  if(e.key==='Escape' && (v==='levels' || v==='settings')) goHome();
+  if(e.key==='Escape' && (v==='levels' || v==='modes' || v==='settings')) goHome();
 });
 
-// the toggle's three keys map onto (gameMode, endlessKind)
+// A "mode key" is either 'levels' or one of the CONTINUOUS_MODES keys (which are
+// exactly the G.endlessKind values) — so setMode/pickMode take any mode uniformly.
 function modeKey(){ return G.gameMode==='levels' ? 'levels' : G.endlessKind; }
 function syncModeUI(){
   const lv = G.gameMode==='levels';
-  const key = modeKey();                       // 'fling' | 'fly' | 'levels'
-  // home mode cards reflect the CURRENT mode (harmless while Play is showing)
-  for(const b of document.querySelectorAll('#modeCards [data-mode]')){
-    const on = b.dataset.mode === key;
-    b.classList.toggle('on', on);
-  }
+  const key = modeKey();
+  // the Continuous selector cards reflect the CURRENT mode (harmless off-screen)
+  for(const b of document.querySelectorAll('#modeList [data-mode]'))
+    b.classList.toggle('on', b.dataset.mode === key);
   document.getElementById('pegBox').style.display = lv ? '' : 'none';
   document.getElementById('endlessBox').style.display = lv ? 'none' : '';
-  // the auto-climber only understands apple-fling; hide it in fly & levels
-  autoBtn.style.display = (!lv && G.endlessKind==='fling') ? '' : 'none';
+  // the auto-climber only applies to modes that opt into it (fling-style)
+  autoBtn.style.display = (!lv && continuousMode(G.endlessKind).auto) ? '' : 'none';
 }
 function setMode(mode){
   const nextGame = mode==='levels' ? 'levels' : 'endless';
-  const nextKind = mode==='fly' ? 'fly' : 'fling';
+  // for a continuous mode the key IS the endlessKind, so new modes need no mapping
+  const nextKind = mode==='levels' ? G.endlessKind : mode;
   // already exactly here (and nothing overriding) → no-op
   if(nextGame===G.gameMode && (nextGame==='levels' || nextKind===G.endlessKind)
      && !G.testing && !G.communityLevel) return;
@@ -109,22 +110,43 @@ function setMode(mode){
   G.testing = false;
   G.communityLevel = null;
   if(G.designing){ Designer.close(); G.designing = false; }
-  if(G.gameMode!=='endless' || G.endlessKind!=='fling') setAuto(false);   // auto is fling-only
+  if(G.gameMode!=='endless' || !continuousMode(G.endlessKind).auto) setAuto(false);
   syncModeUI();
   reset();
 }
-// Home mode cards: pick a mode and enter the Play screen. Picking the mode you
-// were already in restarts it fresh (setMode no-ops when the mode is unchanged),
-// so leaving and re-entering always begins a new attempt rather than resuming.
+// Pick a mode and enter the Play screen. Picking the mode you were already in
+// restarts it fresh (setMode no-ops when the mode is unchanged), so leaving and
+// re-entering always begins a new attempt rather than resuming.
 function pickMode(mode){
   const fresh = mode !== modeKey();
   setMode(mode);              // rebuilds the world when the mode actually changes
   if(!fresh) manualReset();   // same mode → force a clean restart
   goPlay();
 }
-for(const b of document.querySelectorAll('#modeCards [data-mode]'))
-  b.onclick = ()=> pickMode(b.dataset.mode);
-// the Levels card opens the browser; choosing a level enters Play (see playIndex)
+// Build the Continuous selector's cards from the mode registry, so adding a mode
+// in game/modes.js surfaces here automatically. Same .modeCard look as home.
+function buildModeCards(){
+  const list = document.getElementById('modeList');
+  list.innerHTML = '';
+  for(const m of CONTINUOUS_MODES){
+    const card = document.createElement('button');
+    card.className = 'modeCard';
+    card.dataset.mode = m.key;
+    card.setAttribute('aria-label', `Play ${m.name} — ${m.desc}`);
+    card.innerHTML =
+      `<span class="mcIcon">${spriteImg(m.sprite, 30)}</span>` +
+      `<span class="mcText"><span class="mcName">${m.name}</span>` +
+      `<span class="mcDesc">${m.desc}</span></span>` +
+      `<span class="mcGo" aria-hidden="true">▶</span>`;
+    card.onclick = ()=> pickMode(m.key);
+    list.appendChild(card);
+  }
+  syncModeUI();               // mark the active mode
+}
+buildModeCards();
+// Home cards open a selector; choosing an entry enters Play. Continuous lists the
+// endless modes; Levels opens the level browser (see playIndex).
+document.getElementById('continuousCard').onclick = ()=> setView('modes');
 document.getElementById('levelsCard').onclick = ()=> cmOpen();
 
 // Sound (sfx table + mute state) lives in audio/sfx.js.

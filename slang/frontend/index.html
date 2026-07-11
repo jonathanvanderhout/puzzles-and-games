@@ -130,6 +130,7 @@
   body[data-view="home"] #home,
   body[data-view="play"] #stage,
   body[data-view="levels"] #levels,
+  body[data-view="modes"] #modes,
   body[data-view="settings"] #settings{display:flex}
 
   /* =============================== HOME =================================== */
@@ -142,7 +143,12 @@
   .brand h1{margin:0;font-size:clamp(24px,7vw,32px);letter-spacing:.01em;color:var(--ink)}
   .brand .tag{margin:0;font-size:13.5px;color:var(--muted)}
   /* mode cards — the primary "what do you want to play" choice */
-  #modeCards{display:flex;flex-direction:column;gap:12px;width:100%}
+  #modeCards,#modeList{display:flex;flex-direction:column;gap:12px;width:100%}
+  /* the Continuous selector shares the level browser's centred column + the
+     home screen's mode-card look, so the two selectors feel like one family */
+  #modes{padding:14px 16px 16px;overflow:hidden}
+  #modes .cmInner{justify-content:flex-start}
+  .modeCard.on{border-color:var(--accent-line);background:#15251c}
   .modeCard{display:flex;align-items:center;gap:15px;text-align:left;width:100%;
     padding:16px 18px;border-radius:var(--card-radius);background:var(--card-bg);
     border:var(--card-bw) solid var(--card-border);color:var(--ink);cursor:pointer;font-family:inherit;
@@ -375,17 +381,11 @@
         <p class="tag">Sling, climb, and don't let go.</p>
       </div>
       <div id="modeCards">
-        <button class="modeCard" data-mode="fling">
+        <button class="modeCard" id="continuousCard">
           <span class="mcIcon" data-sprite="fling" data-sprite-size="30"></span>
-          <span class="mcText"><span class="mcName">Fling</span>
-            <span class="mcDesc">Sling apple to apple, climb forever</span></span>
-          <span class="mcGo" aria-hidden="true">▶</span>
-        </button>
-        <button class="modeCard" data-mode="fly">
-          <span class="mcIcon" data-sprite="fly" data-sprite-size="30"></span>
-          <span class="mcText"><span class="mcName">Fly</span>
-            <span class="mcDesc">Wall-climb through spikes, grab coins</span></span>
-          <span class="mcGo" aria-hidden="true">▶</span>
+          <span class="mcText"><span class="mcName">Continuous</span>
+            <span class="mcDesc">Endless climbs · Fling, Fly &amp; more</span></span>
+          <span class="mcGo" aria-hidden="true">☰</span>
         </button>
         <button class="modeCard" id="levelsCard">
           <span class="mcIcon" data-sprite="apple" data-sprite-size="28"></span>
@@ -437,6 +437,14 @@
       </div>
       <div id="cmList"></div>
       <div id="cmMsg" style="display:none"></div>
+    </div>
+  </div>
+
+  <!-- ===================== CONTINUOUS (endless modes) ===================== -->
+  <!-- cards are built from CONTINUOUS_MODES (game/modes.js) at boot -->
+  <div id="modes" class="view">
+    <div class="cmInner">
+      <div id="modeList"></div>
     </div>
   </div>
 
