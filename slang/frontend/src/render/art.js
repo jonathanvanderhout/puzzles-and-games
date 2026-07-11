@@ -668,9 +668,168 @@ function drawAppleSprite(ctx, x, y, r, o={}){
   ctx.restore();
 }
 
+// The level exit: a round burrow door set into the world — the frog going home.
+// Closed, it breathes a soft warm seam-glow so it still reads as "get here"; on a
+// win it swings open on a left hinge and pours friendly yellow light out. `open`
+// runs 0→1 over the win beat; `t` drives the idle beacon pulse. Everything is
+// screen-space (ex,ey,R already in px), so both the game and the designer can
+// share it — the designer just passes its own camera scale.
+function drawDoor(ctx, ex, ey, R, t, open){
+  ctx.save();
+
+  // warm light — an always-on beacon that swells into a friendly yellow flood as
+  // the door opens (this is the win celebration; replaces the old confetti burst)
+  const beacon = 0.14 + Math.sin(t*0.05)*0.05;
+  const glow = beacon + open*0.9;
+  const gr = R*(1.4 + open*1.8);
+  const g = ctx.createRadialGradient(ex, ey, 0, ex, ey, gr);
+  g.addColorStop(0,   `rgba(255,226,140,${Math.min(glow,0.95)})`);
+  g.addColorStop(0.5, `rgba(255,208,92,${glow*0.5})`);
+  g.addColorStop(1,   'rgba(255,208,92,0)');
+  ctx.fillStyle=g;
+  ctx.beginPath(); ctx.arc(ex,ey,gr,0,7); ctx.fill();
+
+  // soft ground shadow so the doorway sits *in* the bank instead of floating on it
+  ctx.beginPath(); ctx.ellipse(ex, ey+R*1.02, R*1.25, R*0.32, 0, 0, 7);
+  ctx.fillStyle='rgba(20,14,6,0.28)'; ctx.fill();
+
+  // earthy frame — now a lit ring: sun from upper-left, shade at lower-right
+  const fw = R*0.18;
+  const fg = ctx.createLinearGradient(ex-R, ey-R, ex+R, ey+R);
+  fg.addColorStop(0,'#6b5733'); fg.addColorStop(0.5,'#4a3b24'); fg.addColorStop(1,'#2e2413');
+  ctx.beginPath(); ctx.arc(ex,ey,R*1.05,0,7);
+  ctx.lineWidth=fw; ctx.strokeStyle=fg; ctx.stroke();
+
+  // rough fieldstones set around the frame (deterministic, no per-frame jitter)
+  for(let i=0;i<9;i++){
+    const a = i*0.698 + 0.3;
+    const sr = R*(0.10 + ((i*7)%3)*0.02);
+    const sx = ex + Math.cos(a)*R*1.05, sy = ey + Math.sin(a)*R*1.05;
+    const lit = 0.5 - Math.cos(a - 2.35)*0.35; // brighter toward upper-left
+    ctx.beginPath(); ctx.ellipse(sx, sy, sr*1.25, sr, a, 0, 7);
+    ctx.fillStyle=`rgba(${96+lit*70|0},${80+lit*58|0},${52+lit*36|0},0.95)`;
+    ctx.fill();
+    ctx.strokeStyle='rgba(30,22,10,0.5)'; ctx.lineWidth=1; ctx.stroke();
+  }
+
+  // the doorway mouth — a dark recess with real depth falloff
+  const mouth = ctx.createRadialGradient(ex, ey, R*0.2, ex, ey, R);
+  mouth.addColorStop(0,'#1a140d'); mouth.addColorStop(0.8,'#241c14'); mouth.addColorStop(1,'#0f0b06');
+  ctx.beginPath(); ctx.arc(ex,ey,R,0,7);
+  ctx.fillStyle=mouth; ctx.fill();
+
+  // warm interior glimpsed through the opening
+  ctx.save();
+  ctx.beginPath(); ctx.arc(ex,ey,R*0.94,0,7); ctx.clip();
+  const ig=ctx.createRadialGradient(ex-R*0.25, ey-R*0.2, 0, ex, ey, R);
+  ig.addColorStop(0, `rgba(255,238,175,${0.3+open*0.65})`);
+  ig.addColorStop(1, 'rgba(110,82,38,0.12)');
+  ctx.fillStyle=ig; ctx.fillRect(ex-R,ey-R,R*2,R*2);
+  // faint light rays fanning out as it opens
+  if(open>0.05){
+    ctx.globalAlpha = open*0.35;
+    for(let i=-2;i<=2;i++){
+      const ra = i*0.35 + Math.sin(t*0.02)*0.04;
+      ctx.save(); ctx.translate(ex,ey); ctx.rotate(ra);
+      const rg = ctx.createLinearGradient(0,0,R,0);
+      rg.addColorStop(0,'rgba(255,240,180,0.5)'); rg.addColorStop(1,'rgba(255,240,180,0)');
+      ctx.fillStyle=rg;
+      ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(R, -R*0.09); ctx.lineTo(R, R*0.09);
+      ctx.closePath(); ctx.fill();
+      ctx.restore();
+    }
+    ctx.globalAlpha = 1;
+  }
+  ctx.restore();
+
+  // the round wooden door, swinging open on a left hinge (x-scale toward the jamb)
+  const swing = 1 - open*0.92;
+  if(swing > 0.02){
+    ctx.save();
+    ctx.translate(ex-R, ey); ctx.scale(swing, 1); ctx.translate(R, 0);
+    const dr = R*0.94;
+
+    // cast shadow of the door onto the recess as it swings inward
+    ctx.beginPath(); ctx.arc(dr*0.12, dr*0.05, dr, 0, 7);
+    ctx.fillStyle=`rgba(10,7,3,${0.25+open*0.3})`; ctx.fill();
+
+    ctx.save();
+    ctx.beginPath(); ctx.arc(0,0,dr,0,7); ctx.clip();
+    // woody planks with a mossy green wash — reads across every biome
+    const wg = ctx.createLinearGradient(-dr,-dr,dr,dr);
+    wg.addColorStop(0,'#7a663c'); wg.addColorStop(0.45,'#6d5a34'); wg.addColorStop(1,'#443719');
+    ctx.fillStyle=wg; ctx.fillRect(-dr,-dr,dr*2,dr*2);
+    ctx.fillStyle='rgba(92,120,58,0.14)'; ctx.fillRect(-dr,-dr,dr*2,dr*2);
+
+    // subtle wood grain — wavering vertical strokes between the seams
+    ctx.strokeStyle='rgba(46,36,18,0.28)'; ctx.lineWidth=1;
+    for(let gx=-dr*0.85; gx<dr; gx+=dr*0.14){
+      ctx.beginPath();
+      for(let gy=-dr; gy<=dr; gy+=dr*0.2){
+        const wob = Math.sin(gy*0.05 + gx*0.7)*dr*0.02;
+        gy===-dr ? ctx.moveTo(gx+wob,gy) : ctx.lineTo(gx+wob,gy);
+      }
+      ctx.stroke();
+    }
+    // vertical plank seams, each with a light edge so planks read as bevelled
+    for(let px=-dr*0.6; px<dr; px+=dr*0.5){
+      ctx.strokeStyle='rgba(38,28,14,0.5)'; ctx.lineWidth=1.5;
+      ctx.beginPath(); ctx.moveTo(px,-dr); ctx.lineTo(px,dr); ctx.stroke();
+      ctx.strokeStyle='rgba(255,230,170,0.12)'; ctx.lineWidth=1;
+      ctx.beginPath(); ctx.moveTo(px+1.5,-dr); ctx.lineTo(px+1.5,dr); ctx.stroke();
+    }
+    // two horizontal ledger bands with highlight + iron studs
+    for(const by of [-dr*0.45, dr*0.45]){
+      ctx.strokeStyle='rgba(28,20,9,0.55)'; ctx.lineWidth=4;
+      ctx.beginPath(); ctx.moveTo(-dr,by); ctx.lineTo(dr,by); ctx.stroke();
+      ctx.strokeStyle='rgba(255,230,170,0.1)'; ctx.lineWidth=1;
+      ctx.beginPath(); ctx.moveTo(-dr,by-2.5); ctx.lineTo(dr,by-2.5); ctx.stroke();
+      for(let sx=-dr*0.55; sx<dr; sx+=dr*0.55){
+        ctx.beginPath(); ctx.arc(sx,by,dr*0.035,0,7);
+        ctx.fillStyle='#2b241a'; ctx.fill();
+        ctx.beginPath(); ctx.arc(sx-dr*0.01,by-dr*0.01,dr*0.015,0,7);
+        ctx.fillStyle='rgba(255,225,160,0.35)'; ctx.fill();
+      }
+    }
+    // top-left sheen + bottom-right shade to curve the door surface
+    const sh = ctx.createRadialGradient(-dr*0.35,-dr*0.4,0,-dr*0.35,-dr*0.4,dr*1.6);
+    sh.addColorStop(0,'rgba(255,240,190,0.18)'); sh.addColorStop(0.5,'rgba(255,240,190,0)');
+    sh.addColorStop(1,'rgba(15,10,4,0.35)');
+    ctx.fillStyle=sh; ctx.fillRect(-dr,-dr,dr*2,dr*2);
+    ctx.restore();
+
+    // door rim: dark outer line + inner bevel highlight
+    ctx.beginPath(); ctx.arc(0,0,dr,0,7);
+    ctx.strokeStyle='#2c2312'; ctx.lineWidth=2.5; ctx.stroke();
+    ctx.beginPath(); ctx.arc(0,0,dr-2.5,0,7);
+    ctx.strokeStyle='rgba(255,230,170,0.15)'; ctx.lineWidth=1; ctx.stroke();
+
+    // brass knob, centred hobbit-style — now with backplate, shading and a glint
+    ctx.beginPath(); ctx.arc(0,0,R*0.15,0,7);
+    ctx.fillStyle='rgba(20,14,6,0.35)'; ctx.fill();          // backplate shadow
+    const kg = ctx.createRadialGradient(-R*0.03,-R*0.035,0, 0,0, R*0.11);
+    kg.addColorStop(0,'#ffe9a0'); kg.addColorStop(0.5,'#e8c15a'); kg.addColorStop(1,'#9a7524');
+    ctx.beginPath(); ctx.arc(0,0,R*0.1,0,7);
+    ctx.fillStyle=kg; ctx.fill();
+    ctx.strokeStyle='#8a6a1e'; ctx.lineWidth=1; ctx.stroke();
+    ctx.beginPath(); ctx.arc(-R*0.035,-R*0.04,R*0.02,0,7);   // specular glint
+    ctx.fillStyle='rgba(255,255,235,0.85)'; ctx.fill();
+
+    // hinge straps on the left jamb, selling the swing direction
+    ctx.fillStyle='#33291a';
+    for(const hy of [-dr*0.45, dr*0.45]){
+      ctx.beginPath();
+      ctx.moveTo(-dr,hy-dr*0.05); ctx.lineTo(-dr*0.55,hy);
+      ctx.lineTo(-dr,hy+dr*0.05); ctx.closePath(); ctx.fill();
+    }
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
 export {
   MATERIALS, PORTAL_COLS,
   drawSpikeFringe, drawAxolotl, drawWoodPeg, drawWindApple,
   drawCoin, drawWindCoin, drawPortalRing, drawEnemyBall, drawAppleSprite,
-  drawMaterialBall, drawPinJoint,
+  drawMaterialBall, drawPinJoint, drawDoor,
 };

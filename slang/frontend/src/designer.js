@@ -14,7 +14,7 @@ import {
   MATERIALS, PORTAL_COLS,
   drawSpikeFringe, drawEnemyBall, drawPortalRing,
   drawAppleSprite, drawCoin, drawWindApple, drawWindCoin, drawWoodPeg,
-  drawMaterialBall, drawPinJoint,
+  drawMaterialBall, drawPinJoint, drawDoor,
 } from './render/art.js';
 import { Tree, BIOMES } from './render/tree.js';
 import { icon } from './ui/icons.js';
@@ -1660,31 +1660,9 @@ function draw(now){
       drawPortalRing(ctx, end.x*sc, end.y*sc, 0.55*sc, col, now*0.002);
   });
 
-  // exit: round burrow door (static glyph — swings open + glows in play)
-  {
-    const ex = L.exit.x*sc, ey = L.exit.y*sc, R = 0.7*sc;
-    ctx.save();
-    // soft warm beacon
-    const g = ctx.createRadialGradient(ex, ey, 0, ex, ey, R*1.5);
-    g.addColorStop(0, 'rgba(255,220,130,0.35)');
-    g.addColorStop(1, 'rgba(255,208,92,0)');
-    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(ex, ey, R*1.5, 0, TAU); ctx.fill();
-    // frame + door face
-    ctx.beginPath(); ctx.arc(ex, ey, R*1.05, 0, TAU);
-    ctx.lineWidth = R*0.16; ctx.strokeStyle = '#4a3b24'; ctx.stroke();
-    ctx.beginPath(); ctx.arc(ex, ey, R*0.94, 0, TAU);
-    ctx.fillStyle = '#6d5a34'; ctx.fill();
-    ctx.strokeStyle = '#3a2f1a'; ctx.lineWidth = 2; ctx.stroke();
-    // ledger bands + centred brass knob
-    ctx.strokeStyle = 'rgba(28,20,9,0.5)'; ctx.lineWidth = 3;
-    for(const by of [-R*0.42, R*0.42]){
-      ctx.beginPath(); ctx.moveTo(ex-R*0.9, ey+by); ctx.lineTo(ex+R*0.9, ey+by); ctx.stroke();
-    }
-    ctx.beginPath(); ctx.arc(ex, ey, R*0.1, 0, TAU);
-    ctx.fillStyle = '#e8c15a'; ctx.fill();
-    ctx.strokeStyle = '#8a6a1e'; ctx.lineWidth = 1; ctx.stroke();
-    ctx.restore();
-  }
+  // exit: round burrow door — shared with the game runtime (art.js) so the two
+  // never drift. Static in the editor (open=0); the beacon breathes off `now`.
+  drawDoor(ctx, L.exit.x*sc, L.exit.y*sc, 0.7*sc, now*0.06, 0);
 
   // pegs (apples + wood stubs)
   const drawPegSprite = (x, y, p)=>{
