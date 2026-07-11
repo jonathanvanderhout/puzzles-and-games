@@ -682,10 +682,14 @@ function currentEditableLevel(){
 editBtn.onclick = ()=>{
   if(G.designing){ Designer.close(); G.designing = false; syncModeUI(); return; }
   const current = currentEditableLevel();   // capture before clearing community-play
+  // returning from a playtest resumes the live editor session, keeping its undo
+  // history and camera intact — reloading the level would wipe both
+  const resuming = G.testing;
   G.designing = true;
   G.communityLevel = null;   // leave community-play when opening the editor
   Designer.open({
-    level: current || undefined,   // load the selected level straight into the editor
+    // omit `level` when resuming so open() keeps the in-memory st.lvl/history/cam
+    level: resuming ? undefined : (current || undefined),
     getCurrent: ()=> current,
     store: {
       list: ()=> G.customLevels,

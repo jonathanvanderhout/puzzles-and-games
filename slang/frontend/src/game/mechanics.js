@@ -366,7 +366,7 @@ export function win(){
   }
 
   G.head.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
-  burst(G.exit.x, G.exit.y, '#78b4ff', 30);
+  burst(G.exit.x, G.exit.y, '#ffe08a', 30);   // warm poof as the door opens
   sfx.win();
   updateHud();
   G.state = {mode:'done', result:'win'};

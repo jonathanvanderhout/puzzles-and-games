@@ -1000,7 +1000,7 @@ function updateProps(){
   if(circSel.length) bits.push(`${circSel.length} enemy ball${circSel.length>1?'s':''}`);
   const portSel = st.sel.filter(s=>s.type==='portal');
   if(portSel.length) bits.push(`${portSel.length} portal end${portSel.length>1?'s':''}`);
-  if(st.sel.some(s=>s.type==='exit')) bits.push('exit vortex');
+  if(st.sel.some(s=>s.type==='exit')) bits.push('exit door');
   root.querySelector('#sdSelInfo').textContent = bits.join(' · ');
 
   const bodyWrap = root.querySelector('#sdBodyWrap');
@@ -1660,14 +1660,30 @@ function draw(now){
       drawPortalRing(ctx, end.x*sc, end.y*sc, 0.55*sc, col, now*0.002);
   });
 
-  // exit vortex
+  // exit: round burrow door (static glyph — swings open + glows in play)
   {
-    const ex = L.exit.x*sc, ey = L.exit.y*sc, spin = now*0.0018;
-    for(let i=3;i>=0;i--){
-      ctx.beginPath();
-      ctx.arc(ex, ey, (0.2+i*0.14)*sc, spin*(i+1)*0.4, spin*(i+1)*0.4 + Math.PI*1.6);
-      ctx.strokeStyle = `rgba(120,180,255,${0.15+i*0.12})`; ctx.lineWidth = 3; ctx.stroke();
+    const ex = L.exit.x*sc, ey = L.exit.y*sc, R = 0.7*sc;
+    ctx.save();
+    // soft warm beacon
+    const g = ctx.createRadialGradient(ex, ey, 0, ex, ey, R*1.5);
+    g.addColorStop(0, 'rgba(255,220,130,0.35)');
+    g.addColorStop(1, 'rgba(255,208,92,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(ex, ey, R*1.5, 0, TAU); ctx.fill();
+    // frame + door face
+    ctx.beginPath(); ctx.arc(ex, ey, R*1.05, 0, TAU);
+    ctx.lineWidth = R*0.16; ctx.strokeStyle = '#4a3b24'; ctx.stroke();
+    ctx.beginPath(); ctx.arc(ex, ey, R*0.94, 0, TAU);
+    ctx.fillStyle = '#6d5a34'; ctx.fill();
+    ctx.strokeStyle = '#3a2f1a'; ctx.lineWidth = 2; ctx.stroke();
+    // ledger bands + centred brass knob
+    ctx.strokeStyle = 'rgba(28,20,9,0.5)'; ctx.lineWidth = 3;
+    for(const by of [-R*0.42, R*0.42]){
+      ctx.beginPath(); ctx.moveTo(ex-R*0.9, ey+by); ctx.lineTo(ex+R*0.9, ey+by); ctx.stroke();
     }
+    ctx.beginPath(); ctx.arc(ex, ey, R*0.1, 0, TAU);
+    ctx.fillStyle = '#e8c15a'; ctx.fill();
+    ctx.strokeStyle = '#8a6a1e'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.restore();
   }
 
   // pegs (apples + wood stubs)

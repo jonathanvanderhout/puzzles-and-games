@@ -340,24 +340,12 @@ export function scheduleOutro(kind, reveal){
   G.outro = {kind, t:0, dur: OUTRO_DUR, reveal};
 }
 
-const CONFETTI_COLS = ['#ffd45e', '#78b4ff', '#ff7fa8', '#8ef0a0', '#c9a0ff'];
 function advanceOutro(){
   const o = G.outro;
   if(!o) return;
   o.t++;
-  // a winning run fountains confetti out of the vortex for the first stretch of
-  // the beat, then lets it rain down under the particle system's own gravity
-  if(o.kind === 'win' && o.t < o.dur*0.7 && o.t % 4 === 0){
-    const e = G.exit || G.head.translation();
-    for(let i=0;i<12;i++){
-      const a = Math.random()*Math.PI*2, sp = 2+Math.random()*4;
-      G.particles.push({
-        x: e.x + (Math.random()-0.5)*0.6, y: e.y,
-        vx: Math.cos(a)*sp, vy: Math.sin(a)*sp - 3.5, life: 1,
-        color: CONFETTI_COLS[(Math.random()*CONFETTI_COLS.length)|0],
-      });
-    }
-  }
+  // a winning run's celebration is the burrow door swinging open and flooding
+  // friendly yellow light out (drawn in draw.js) — no confetti
   if(o.t >= o.dur){
     const reveal = o.reveal;
     G.outro = null;

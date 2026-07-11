@@ -105,15 +105,77 @@ export function drawPolyBody(pb){
   ctx.restore();
 }
 
-export function drawVortex(wx, wy, spin){
-  const ex=wx*S, ey=wy*S;
-  for(let i=3;i>=0;i--){
-    ctx.beginPath();
-    ctx.arc(ex,ey,10+i*7,spin*(i+1)*0.4, spin*(i+1)*0.4 + Math.PI*1.6);
-    ctx.strokeStyle=`rgba(120,180,255,${0.15+i*0.12})`; ctx.lineWidth=3; ctx.stroke();
+// The level exit: a round burrow door set into the world — the frog going home.
+// Closed, it breathes a soft warm seam-glow so it still reads as "get here"; on a
+// win it swings open on a left hinge and pours friendly yellow light out. `open`
+// runs 0→1 over the win beat; `t` is G.ticks for the idle beacon pulse.
+export function drawDoor(wx, wy, t, open){
+  const ex=wx*S, ey=wy*S, R=P.exitRadius*S;
+  ctx.save();
+
+  // warm light — an always-on beacon that swells into a friendly yellow flood as
+  // the door opens (this is the win celebration; replaces the old confetti burst)
+  const beacon = 0.14 + Math.sin(t*0.05)*0.05;
+  const glow = beacon + open*0.9;
+  const gr = R*(1.4 + open*1.8);
+  const g = ctx.createRadialGradient(ex, ey, 0, ex, ey, gr);
+  g.addColorStop(0,   `rgba(255,226,140,${Math.min(glow,0.95)})`);
+  g.addColorStop(0.5, `rgba(255,208,92,${glow*0.5})`);
+  g.addColorStop(1,   'rgba(255,208,92,0)');
+  ctx.fillStyle=g;
+  ctx.beginPath(); ctx.arc(ex,ey,gr,0,7); ctx.fill();
+
+  // earthy frame seating the door in the bank
+  ctx.beginPath(); ctx.arc(ex,ey,R*1.05,0,7);
+  ctx.lineWidth=R*0.16; ctx.strokeStyle='#4a3b24'; ctx.stroke();
+
+  // the doorway mouth — a dark recess
+  ctx.beginPath(); ctx.arc(ex,ey,R,0,7);
+  ctx.fillStyle='#241c14'; ctx.fill();
+
+  // warm interior glimpsed through the opening
+  ctx.save();
+  ctx.beginPath(); ctx.arc(ex,ey,R*0.94,0,7); ctx.clip();
+  const ig=ctx.createRadialGradient(ex-R*0.25, ey-R*0.2, 0, ex, ey, R);
+  ig.addColorStop(0, `rgba(255,238,175,${0.3+open*0.65})`);
+  ig.addColorStop(1, 'rgba(110,82,38,0.12)');
+  ctx.fillStyle=ig; ctx.fillRect(ex-R,ey-R,R*2,R*2);
+  ctx.restore();
+
+  // the round wooden door, swinging open on a left hinge (x-scale toward the jamb)
+  const swing = 1 - open*0.92;
+  if(swing > 0.02){
+    ctx.save();
+    ctx.translate(ex-R, ey); ctx.scale(swing, 1); ctx.translate(R, 0);
+    const dr = R*0.94;
+    ctx.save();
+    ctx.beginPath(); ctx.arc(0,0,dr,0,7); ctx.clip();
+    // woody planks with a mossy green wash — reads across every biome
+    const wg = ctx.createLinearGradient(-dr,0,dr,0);
+    wg.addColorStop(0,'#4f4326'); wg.addColorStop(0.5,'#6d5a34'); wg.addColorStop(1,'#564829');
+    ctx.fillStyle=wg; ctx.fillRect(-dr,-dr,dr*2,dr*2);
+    ctx.fillStyle='rgba(92,120,58,0.14)'; ctx.fillRect(-dr,-dr,dr*2,dr*2);
+    // vertical plank seams
+    ctx.strokeStyle='rgba(38,28,14,0.5)'; ctx.lineWidth=1.5;
+    for(let px=-dr*0.6; px<dr; px+=dr*0.5){
+      ctx.beginPath(); ctx.moveTo(px,-dr); ctx.lineTo(px,dr); ctx.stroke();
+    }
+    // two horizontal ledger bands
+    ctx.strokeStyle='rgba(28,20,9,0.55)'; ctx.lineWidth=3;
+    for(const by of [-dr*0.45, dr*0.45]){
+      ctx.beginPath(); ctx.moveTo(-dr,by); ctx.lineTo(dr,by); ctx.stroke();
+    }
+    ctx.restore();
+    // door rim
+    ctx.beginPath(); ctx.arc(0,0,dr,0,7);
+    ctx.strokeStyle='#3a2f1a'; ctx.lineWidth=2; ctx.stroke();
+    // brass knob, centred hobbit-style
+    ctx.beginPath(); ctx.arc(0,0,R*0.1,0,7);
+    ctx.fillStyle='#e8c15a'; ctx.fill();
+    ctx.strokeStyle='#8a6a1e'; ctx.lineWidth=1; ctx.stroke();
+    ctx.restore();
   }
-  ctx.beginPath(); ctx.arc(ex,ey,P.exitRadius*S,0,7);
-  ctx.strokeStyle='rgba(120,180,255,.12)'; ctx.lineWidth=1; ctx.stroke();
+  ctx.restore();
 }
 
 export function draw(now){
@@ -202,8 +264,13 @@ export function draw(now){
       drawPortalRing(ctx, end.x*S, end.y*S, PORTAL_R*S, col, G.ticks*0.04);
   }
 
-  // exit vortex (levels)
-  if(G.exit) drawVortex(G.exit.x, G.exit.y, G.ticks*0.03);
+  // exit: round burrow door (levels) — swings open + shines yellow on a win
+  if(G.exit){
+    let doorOpen = 0;
+    if(G.outro && G.outro.kind==='win') doorOpen = Math.min(G.outro.t/(G.outro.dur*0.45), 1);
+    else if(G.state.mode==='done' && G.state.result==='win') doorOpen = 1;
+    drawDoor(G.exit.x, G.exit.y, G.ticks, doorOpen);
+  }
 
   // trail behind the flying axolotl
   for(const q of G.trail){
@@ -345,7 +412,7 @@ export function draw(now){
     ctx.globalAlpha = 1;
   }
 
-  // big levels: when the vortex is off-screen, point the way (screen space)
+  // big levels: when the door is off-screen, point the way (screen space)
   if(G.exit && G.state.mode!=='done'){
     const ex=(G.exit.x-G.camX)*S, ey=(G.exit.y-G.camY)*S;
     if(ex<-10 || ex>W+10 || ey<-10 || ey>H+10){
@@ -354,7 +421,7 @@ export function draw(now){
       const a = Math.atan2(ey-py, ex-px);
       ctx.save();
       ctx.translate(px, py); ctx.rotate(a);
-      ctx.fillStyle='rgba(120,180,255,.85)';
+      ctx.fillStyle='rgba(255,208,92,.85)';
       ctx.beginPath(); ctx.moveTo(13,0); ctx.lineTo(-3,-8); ctx.lineTo(-3,8); ctx.closePath(); ctx.fill();
       ctx.beginPath(); ctx.arc(-9,0,4.5,0,7); ctx.fill();
       ctx.restore();
