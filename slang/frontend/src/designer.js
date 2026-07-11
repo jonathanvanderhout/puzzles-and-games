@@ -4,12 +4,18 @@
 // static, dynamic (falls, pushable), or kinematic (patrols between two points).
 //
 // window.Designer.open(opts) with:
-//   getCurrent()        → level def currently being played (to remix), or null
-//   store.list()        → saved custom levels
-//   store.save(lvl)     → persist, returns saved name
-//   store.remove(name)  → delete a saved level
-//   onTest(lvl)         → play this (unsaved) level now
-//   onExit()            → user closed the designer
+//   store.list()         → saved custom levels
+//   store.save(lvl)      → persist, returns saved name
+//   store.remove(name)   → delete a saved level
+//   browse.campaign()    → [{title, data}] shipped campaign levels
+//   browse.community(s)  → Promise<[{id, title, by, stats}]> published levels
+//   browse.communityData(id) → Promise<level_data> for a community card
+//   onTest(lvl)          → play this (unsaved) level now
+//   onExit()             → user closed the designer
+//
+// open() takes no `level`: it always resumes the in-memory draft (or the
+// localStorage draft on a cold start). Loading a different level is explicit —
+// the user picks one from the level importer (openImport) or hits "New level".
 import {
   MATERIALS, PORTAL_COLS, paintMaterial,
   drawSpikeFringe, drawEnemyBall, drawPortalRing,
@@ -104,7 +110,7 @@ class History{
 
 // ---------------- state ----------------
 let opts = null, active = false, rafId = 0, built = false;
-let root, canvas, ctx, propBox, savedSel, nameInp, wInp, hInp, snapChk, biomeSel;
+let root, canvas, ctx, propBox, nameInp, wInp, hInp, snapChk, biomeSel;
 const st = {
   lvl: null,
   cam: {x:9.6, y:12, scale:42},
@@ -233,6 +239,41 @@ const CSS = `
 #sdCtx .it{padding:7px 14px;cursor:pointer}
 #sdCtx .it:hover{background:var(--blue-bg)}
 #sdCtx .div{height:1px;background:var(--line);margin:4px 0}
+
+/* level importer modal — mirrors the main level selector's three sources */
+#sdImportModal{position:absolute;inset:0;z-index:140;display:none;
+  background:color-mix(in srgb, var(--bg) 62%, transparent);
+  align-items:center;justify-content:center;padding:20px;box-sizing:border-box}
+#sdImportModal.on{display:flex}
+#sdImWrap{width:min(560px,100%);max-height:calc(100vh - 40px);display:flex;flex-direction:column;
+  background:var(--card-bg);border:var(--card-bw) solid var(--card-border);
+  border-radius:var(--card-radius);padding:16px 18px;box-sizing:border-box;font-size:13px}
+#sdImWrap h3{margin:0;font-size:15px}
+#sdImHead{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+#sdImHead button{width:auto;margin:0;padding:4px 10px;background:var(--btn-bg);color:var(--btn-fg);
+  border:var(--btn-bw) solid var(--btn-border);border-radius:var(--btn-radius);cursor:pointer;font-family:inherit}
+#sdImTabs{display:flex;gap:6px;margin-bottom:10px}
+#sdImTabs button{flex:1;padding:8px;font-size:12.5px;background:var(--btn-bg);color:var(--btn-fg);
+  border:var(--btn-bw) solid var(--btn-border);border-radius:var(--btn-radius);cursor:pointer;font-family:inherit}
+#sdImTabs button.on{background:var(--accent-bg);border-color:var(--accent-line);color:var(--accent);font-weight:600}
+#sdImSorts{display:flex;gap:5px;flex-wrap:wrap;margin-bottom:10px}
+#sdImSorts button{width:auto;margin:0;padding:5px 10px;font-size:12px;background:var(--btn-bg);color:var(--btn-fg);
+  border:var(--btn-bw) solid var(--btn-border);border-radius:var(--btn-radius);cursor:pointer;font-family:inherit}
+#sdImSorts button.on{background:var(--accent-bg);border-color:var(--accent-line);color:var(--accent)}
+#sdImMsg{padding:20px 4px;opacity:.6;text-align:center}
+#sdImList{overflow-y:auto;display:flex;flex-direction:column;gap:6px}
+.sdImCard{display:flex;align-items:center;gap:10px;width:100%;text-align:left;margin:0;padding:10px 12px;
+  background:var(--btn-bg);color:var(--btn-fg);border:var(--btn-bw) solid var(--btn-border);
+  border-radius:var(--btn-radius);cursor:pointer;font-family:inherit}
+.sdImCard:hover{background:var(--btn-bg-hi)}
+.sdImCard .grow{flex:1;min-width:0}
+.sdImCard .ttl{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sdImCard .by{font-size:11px;opacity:.6;margin-top:2px}
+.sdImCard .st{font-size:11px;opacity:.7;white-space:nowrap}
+.sdImCard .badge{font-size:10px;padding:2px 6px;border-radius:var(--r-sm);background:var(--bg2);opacity:.85}
+.sdImDel{flex:none;width:auto;margin:0;padding:6px 8px;background:var(--btn-bg);color:var(--btn-fg);
+  border:var(--btn-bw) solid var(--btn-border);border-radius:var(--btn-radius);cursor:pointer;font-family:inherit}
+.sdImDel:hover{color:var(--c-danger,#e5484d)}
 `;
 
 function buildDOM(){
@@ -357,14 +398,30 @@ function buildDOM(){
         </div>
       </div>
       <div class="sec">
-        <label style="margin-top:0">Saved levels</label>
-        <select id="sdSaved"><option value="">— choose —</option></select>
-        <div class="duo" style="margin-top:4px">
-          <button id="sdLoad" class="half">Load</button>
-          <button id="sdDelete" class="half">${icon('trash-2')} Delete</button>
-        </div>
-        <button id="sdImport">${icon('download')} Load playing level</button>
+        <label style="margin-top:0">Levels</label>
+        <button id="sdImport">${icon('download')} Load a level…</button>
         <button id="sdNew">${icon('plus')} New level</button>
+      </div>
+    </div>
+    <div id="sdImportModal">
+      <div id="sdImWrap">
+        <div id="sdImHead">
+          <h3>${icon('download')} Load a level</h3>
+          <button id="sdImClose">${icon('x')}</button>
+        </div>
+        <div id="sdImTabs">
+          <button data-src="campaign" class="on">${icon('target')} Campaign</button>
+          <button data-src="community">${icon('globe')} Community</button>
+          <button data-src="mine">${icon('star')} Yours</button>
+        </div>
+        <div id="sdImSorts" style="display:none">
+          <button data-sort="new" class="on">Recent</button>
+          <button data-sort="played">Most played</button>
+          <button data-sort="completed">Most beaten</button>
+          <button data-sort="hardest">Hardest</button>
+        </div>
+        <div id="sdImMsg" style="display:none"></div>
+        <div id="sdImList"></div>
       </div>
     </div>
     <div id="sdCtx"></div>`;
@@ -373,7 +430,6 @@ function buildDOM(){
   canvas = root.querySelector('#sdCanvas');
   ctx = canvas.getContext('2d');
   propBox = root.querySelector('#sdProps');
-  savedSel = root.querySelector('#sdSaved');
   nameInp = root.querySelector('#sdName');
   wInp = root.querySelector('#sdW');
   hInp = root.querySelector('#sdH');
@@ -578,7 +634,6 @@ function buildDOM(){
     st.lvl.name = nameInp.value;
     const name = opts.store.save(deep(st.lvl));
     st.lvl.name = name; nameInp.value = name;
-    refreshSaved();
     const b = root.querySelector('#sdSave'), o = b.textContent;
     b.textContent = 'Saved ✓'; setTimeout(()=>b.textContent = o, 900);
     saveDraft();
@@ -586,24 +641,15 @@ function buildDOM(){
   };
   root.querySelector('#sdPublish').onclick = ()=> onPublishClick();
   nameInp.addEventListener('input', updatePublishBtn);
-  root.querySelector('#sdLoad').onclick = ()=>{
-    if(savedSel.value==='') return;
-    const L = opts.store.list()[+savedSel.value];
-    if(!L) return;
-    loadLevel(normalize(deep(L)));
-  };
-  root.querySelector('#sdDelete').onclick = ()=>{
-    if(savedSel.value==='') return;
-    const L = opts.store.list()[+savedSel.value];
-    if(L && confirm(`Delete "${L.name}"?`)){
-      opts.store.remove(L.name);
-      refreshSaved();
-    }
-  };
-  root.querySelector('#sdImport').onclick = ()=>{
-    const cur = opts.getCurrent && opts.getCurrent();
-    if(cur) loadLevel(normalize(deep(cur)));
-  };
+  root.querySelector('#sdImport').onclick = openImport;
+  root.querySelector('#sdImClose').onclick = closeImport;
+  root.querySelector('#sdImportModal').addEventListener('click', e=>{
+    if(e.target.id === 'sdImportModal') closeImport();   // click the backdrop to dismiss
+  });
+  for(const b of root.querySelectorAll('#sdImTabs button'))
+    b.onclick = ()=> selectImportSrc(b.dataset.src);
+  for(const b of root.querySelectorAll('#sdImSorts button'))
+    b.onclick = ()=> loadCommunityList(b.dataset.sort);
   root.querySelector('#sdNew').onclick = ()=> loadLevel(defaultLevel());
 
   // canvas input
@@ -698,13 +744,109 @@ function syncInputs(){
   hInp.value = st.lvl.h;
   biomeSel.value = BIOMES[st.lvl.biome] ? st.lvl.biome : 'orchard';
 }
-function refreshSaved(){
-  savedSel.innerHTML = '<option value="">— choose —</option>';
-  opts.store.list().forEach((L,i)=>{
-    const o = document.createElement('option');
-    o.value = i; o.textContent = L.name;
-    savedSel.appendChild(o);
+// ---------------- level importer ----------------
+// A modal that loads a level into the editor from the same three sources as the
+// main menu's level selector (Campaign / Community / Yours). Picking a level is
+// always an explicit action, so replacing the current draft here is expected.
+let importSrc = 'campaign', importSort = 'new', importToken = 0;
+
+function esc(s){
+  return String(s==null ? '' : s).replace(/[&<>"']/g,
+    c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function openImport(){
+  root.querySelector('#sdImportModal').classList.add('on');
+  selectImportSrc(importSrc);
+}
+function closeImport(){
+  importToken++;                                   // cancel any in-flight fetch
+  root.querySelector('#sdImportModal').classList.remove('on');
+}
+function importMsg(text){
+  const m = root.querySelector('#sdImMsg');
+  m.textContent = text || '';
+  m.style.display = text ? '' : 'none';
+  if(text) root.querySelector('#sdImList').innerHTML = '';
+}
+function selectImportSrc(src){
+  importSrc = src;
+  for(const b of root.querySelectorAll('#sdImTabs button'))
+    b.classList.toggle('on', b.dataset.src===src);
+  root.querySelector('#sdImSorts').style.display = src==='community' ? 'flex' : 'none';
+  importToken++;                                   // supersede any prior render/fetch
+  if(src==='campaign') renderImportCards(opts.browse.campaign(), 'campaign');
+  else if(src==='mine') renderImportCards(opts.store.list(), 'mine');
+  else loadCommunityList(importSort);
+}
+async function loadCommunityList(sort){
+  importSort = sort;
+  for(const b of root.querySelectorAll('#sdImSorts button'))
+    b.classList.toggle('on', b.dataset.sort===sort);
+  importMsg('Loading…');
+  const token = ++importToken;
+  try{
+    const list = await opts.browse.community(sort);
+    if(token!==importToken) return;                // tab switched / modal closed meanwhile
+    if(!list.length){ importMsg('No published levels yet.'); return; }
+    renderImportCards(list, 'community');
+  }catch(e){
+    if(token!==importToken) return;
+    importMsg('Could not reach the server — try again later.');
+  }
+}
+// drop the chosen level into the editor, replacing the current draft
+function chooseImport(lvl){
+  loadLevel(normalize(deep(lvl)));
+  saveDraft();
+  closeImport();
+}
+function renderImportCards(items, kind){
+  importMsg('');
+  const list = root.querySelector('#sdImList');
+  list.innerHTML = '';
+  if(kind==='mine' && !items.length){
+    importMsg('You haven’t saved any levels yet — build one and hit Save.');
+    return;
+  }
+  items.forEach(it=>{
+    const card = document.createElement('button');
+    card.className = 'sdImCard';
+    if(kind==='campaign'){
+      card.innerHTML = `<div class="grow"><div class="ttl">${esc(it.title)}</div></div>`;
+      card.onclick = ()=> chooseImport(it.data);
+    } else if(kind==='mine'){
+      card.innerHTML = `<div class="grow"><div class="ttl">${esc(it.name||'Untitled')}</div></div>`
+        + `<span class="badge">${it.published ? 'Published' : 'Draft'}</span>`
+        + `<button class="sdImDel" title="Delete">${icon('trash-2')}</button>`;
+      card.onclick = ()=> chooseImport(it);
+      card.querySelector('.sdImDel').onclick = (e)=>{
+        e.stopPropagation();                        // don't also load the level
+        if(confirm(`Delete "${it.name}"?`)){
+          opts.store.remove(it.name);
+          selectImportSrc('mine');                  // re-render the now-shorter list
+        }
+      };
+    } else {   // community — card holds only metadata; fetch data on click
+      card.innerHTML = `<div class="grow"><div class="ttl">${esc(it.title)}</div>`
+        + `<div class="by">by ${esc(it.by)}</div></div>`
+        + `<div class="st">${it.stats.plays} plays · ${it.stats.win} win</div>`;
+      card.onclick = ()=> chooseCommunity(it, card);
+    }
+    list.appendChild(card);
   });
+}
+async function chooseCommunity(it, card){
+  const token = ++importToken;
+  const statEl = card.querySelector('.st');
+  statEl.textContent = 'Loading…';
+  try{
+    const data = await opts.browse.communityData(it.id);
+    if(token!==importToken) return;
+    chooseImport(data);
+  }catch(e){
+    if(token!==importToken) return;
+    statEl.textContent = 'Failed — retry';
+  }
 }
 function loadLevel(lvl){
   st.lvl = lvl;
@@ -1842,15 +1984,16 @@ function hide(){
 function open(o){
   opts = o;
   if(!built) buildDOM();
-  if(o.level){
-    loadLevel(normalize(deep(o.level)));
-  } else if(!st.lvl){
+  // Always resume the working draft. On a cold start (no in-memory st.lvl) fall
+  // back to the localStorage draft, then to a blank level. We never load some
+  // other level here — that only happens when the user picks one from the
+  // importer or starts a New level, so opening the editor can't clobber work.
+  if(!st.lvl){
     st.lvl = loadDraft() || defaultLevel();
     syncInputs(); fitCamera();
   } else {
     syncInputs();
   }
-  refreshSaved();
   updateProps();
   updatePublishBtn();
   root.style.display = 'block';

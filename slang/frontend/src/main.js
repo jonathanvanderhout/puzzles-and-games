@@ -671,26 +671,15 @@ function keepAttMotor(o){
     ? {speed:o.attMotor.speed} : undefined;
 }
 const editBtn = document.getElementById('editBtn');
-// the level currently on screen, ready to load into the editor. A community
-// level opens as a local remix; endless mode has nothing to edit (null).
-function currentEditableLevel(){
-  if(G.gameMode!=='levels') return null;
-  if(G.testing) return G.testLevel;
-  if(G.communityLevel) return G.communityLevel.data;
-  return ALL()[G.level] || null;
-}
 editBtn.onclick = ()=>{
   if(G.designing){ Designer.close(); G.designing = false; syncModeUI(); return; }
-  const current = currentEditableLevel();   // capture before clearing community-play
-  // returning from a playtest resumes the live editor session, keeping its undo
-  // history and camera intact — reloading the level would wipe both
-  const resuming = G.testing;
   G.designing = true;
   G.communityLevel = null;   // leave community-play when opening the editor
   Designer.open({
-    // omit `level` when resuming so open() keeps the in-memory st.lvl/history/cam
-    level: resuming ? undefined : (current || undefined),
-    getCurrent: ()=> current,
+    // No `level` is passed: opening the editor always resumes your in-progress
+    // draft (kept in-memory and mirrored to localStorage). Pulling in a
+    // different level is an explicit choice made through the editor's own level
+    // importer (see `browse` below) — playing a level no longer clobbers your work.
     store: {
       list: ()=> G.customLevels,
       save(lvl){
@@ -725,6 +714,26 @@ editBtn.onclick = ()=>{
           G.level = Math.min(G.level, ALL().length-1);
           buildLevelSelect();
         }
+      },
+    },
+    // Feeds the editor's level importer — the same three sources as the main
+    // level selector (Campaign / Community / Yours). "Yours" reuses store.list()
+    // above; these expose the two that live outside the local custom store.
+    browse: {
+      campaign: ()=> G.LEVELS.map((L,i)=>({ title:`${i+1}. ${L.name||'Level'}`, data:L })),
+      // list published community levels for the given sort ('new'|'played'|…)
+      async community(sort){
+        if(!SlangAPI) throw new Error('offline');
+        const r = await SlangAPI.getLevels({ sort, limit:50 });
+        return (r.levels||[]).map(lv=>({
+          id: lv.level_id, title: lv.title||'Untitled', by: lv.creator_name||'Unknown',
+          stats: { plays: lv.plays||0, win: cmPct(lv.win_rate), fail: lv.failures||0 },
+        }));
+      },
+      // community cards carry only metadata; fetch the full level_data on click
+      async communityData(id){
+        const full = await SlangAPI.getLevel(id);
+        return full.level_data;
       },
     },
     onTest(lvl){
