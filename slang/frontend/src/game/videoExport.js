@@ -3,8 +3,9 @@
 // export steps the sim tick by tick as fast as the machine will go and builds
 // both tracks from the same tick clock:
 //
-//   video — after each tick, the canvas (raised to a fixed 2× backing store,
-//     960×1600) becomes one VideoFrame stamped exactly tick/60 s, fed to a
+//   video — after each tick, the canvas (backing store raised to the export
+//     resolution) is composited into a 9:16 short-form frame that becomes
+//     one VideoFrame stamped exactly tick/60 s, fed to a
 //     WebCodecs VideoEncoder. Every tick is a frame: no compositor timing, no
 //     dropped frames, no realtime jitter — perfectly smooth 60 fps regardless
 //     of how the machine performs during the export.
@@ -30,7 +31,6 @@ const readyRow = document.getElementById('videoReady');
 const shareBtn = document.getElementById('videoShareBtn');
 const saveBtn  = document.getElementById('videoSaveBtn');
 
-const SCALE = 2;                    // export at 960×1600 whatever the screen's DPR
 const FPS = 60;                     // one sim tick = one video frame
 const TAIL_TICKS = 96;              // run past the ending: outro beat + jingle tail
 const SR = 48000;                   // offline audio sample rate
@@ -40,15 +40,38 @@ export function videoSupported(){
       && typeof OfflineAudioContext !== 'undefined';
 }
 
-// h.264 High/Main at level 4.2 (covers 960×1600@60); vp9-in-mp4 as a fallback
-// where the browser can't encode avc
+// The game world is 3:5 (nav chrome owns the rest of a phone screen), but
+// short-form sites want full-bleed 9:16 — so the encoded frame is 9:16 with
+// a black title band on top and the game render filling the rest.
+//
+// Prefer a 3× render (1440×2400 in a 1440×2560 frame) — the flat art is all
+// hard colour edges, and 4:2:0 chroma subsampling smears colour across 2×2
+// blocks at those edges; more luma pixels shrinks that smear below visibility.
+// 3× needs h.264/vp9 level 5.1, so fall back to 2.25× (1080×1800 in exactly
+// 1080×1920) at level 4.2 where the encoder can't go there.
+// Bitrates hold ~0.11–0.15 bits/pixel so hard edges don't macroblock.
+// contentHint 'detail' asks the encoder to spend bits on sharpness over motion.
+const frameSize = (scale) => {
+  const fw = W*scale, fh = Math.round(fw*16/9);
+  return {fw, fh, pad: fh - H*scale};   // pad = the title band's height
+};
+const LADDER = [
+  {scale: 3, bitrate: 22_000_000,
+   codecs: [['avc1.640033','avc'], ['avc1.4d4033','avc'], ['vp09.00.51.08','vp9']]},
+  {scale: 2.25, bitrate: 16_000_000,
+   codecs: [['avc1.64002a','avc'], ['avc1.4d402a','avc'], ['vp09.00.41.08','vp9']]},
+];
 async function pickVideoConfig(){
-  const base = {width: W*SCALE, height: H*SCALE, bitrate: 10_000_000, framerate: FPS};
-  for(const [codec, mux] of [['avc1.64002a','avc'], ['avc1.4d402a','avc'], ['vp09.00.41.08','vp9']]){
-    try{
-      if((await VideoEncoder.isConfigSupported({...base, codec})).supported)
-        return {cfg: {...base, codec}, mux};
-    }catch(e){/* malformed for this browser — try the next */}
+  for(const {scale, bitrate, codecs} of LADDER){
+    const {fw, fh} = frameSize(scale);
+    const base = {width: fw, height: fh, bitrate, framerate: FPS,
+                  contentHint: 'detail'};
+    for(const [codec, mux] of codecs){
+      try{
+        if((await VideoEncoder.isConfigSupported({...base, codec})).supported)
+          return {cfg: {...base, codec}, mux, scale};
+      }catch(e){/* malformed for this browser — try the next */}
+    }
   }
   return null;
 }
@@ -95,10 +118,11 @@ async function render(){
   const [vc, ac] = await Promise.all([pickVideoConfig(), pickAudioConfig()]);
   if(!vc || !ac) return null;
 
+  const {fw, fh, pad} = frameSize(vc.scale);
   const target = new ArrayBufferTarget();
   const muxer = new Muxer({
     target,
-    video: {codec: vc.mux, width: W*SCALE, height: H*SCALE},
+    video: {codec: vc.mux, width: fw, height: fh},
     audio: {codec: ac.mux, numberOfChannels: 1, sampleRate: SR},
     fastStart: 'in-memory',
   });
@@ -121,8 +145,21 @@ async function render(){
   // raise the backing store to the export resolution (CSS owns the on-screen
   // size, so the player just sees a sharper canvas during the render)
   const liveW = cv.width, liveH = cv.height, liveScale = cv.width / W;
-  cv.width = W*SCALE; cv.height = H*SCALE;
-  ctx.setTransform(SCALE, 0, 0, SCALE, 0, 0);
+  cv.width = W*vc.scale; cv.height = H*vc.scale;
+  ctx.setTransform(vc.scale, 0, 0, vc.scale, 0, 0);
+
+  // the 9:16 frame the encoder actually sees: a black title band across the
+  // top (game title in white, like the app's own chrome), game render below
+  const fc = new OffscreenCanvas(fw, fh);
+  const fctx = fc.getContext('2d', {alpha: false});
+  fctx.fillStyle = '#000';
+  fctx.fillRect(0, 0, fw, pad);
+  fctx.fillStyle = '#fff';
+  fctx.font = `700 ${Math.round(pad*0.38)}px system-ui,Segoe UI,Roboto,sans-serif`;
+  fctx.textAlign = 'center';
+  fctx.textBaseline = 'middle';
+  fctx.fillText('Axolotl Apple Climb', fw/2, pad/2 + pad*0.03);
+  const composite = () => fctx.drawImage(cv, 0, pad);
 
   // a bail (R / reset) or divergence ends the replay without reaching 'done' —
   // nothing worth sharing on that tape
@@ -138,11 +175,14 @@ async function render(){
     for(let t = 0; t < total && !job.aborted; t++){
       tick();
       draw(t * 1000/FPS);   // deterministic cosmetic clock, one frame per tick
-      const vf = new VideoFrame(cv, {
+      composite();
+      const vf = new VideoFrame(fc, {
         timestamp: Math.round(t * 1e6/FPS),
         duration: Math.round(1e6/FPS),
       });
-      venc.encode(vf, {keyFrame: t % 120 === 0});
+      // sparse keyframes: intra frames cost ~10× a predicted frame, and these
+      // clips are watched start-to-finish, so spend the bits on quality instead
+      venc.encode(vf, {keyFrame: t % 300 === 0});
       vf.close();
       if(encErr) throw encErr;
       // keep the page breathing and the badge honest; also lets the encoder

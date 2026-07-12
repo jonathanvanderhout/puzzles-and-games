@@ -441,10 +441,10 @@ export function gameOver(){
     const h = Math.max(0, Math.round(G.baseY - G.minY));
     G.bestH = Math.max(G.bestH, h);
     localStorage.setItem('slingBestH', G.bestH);
-    deathInfo = {text: `Thorned! ${h} m · ${G.apples} · Best: ${G.bestH} m`,
+    deathInfo = {text: `Ouch! ${h} m · ${G.apples} · Best: ${G.bestH} m`,
                  againLabel: 'Climb again'};
   } else {
-    deathInfo = {text: 'Thorned!', againLabel: 'Try again'};
+    deathInfo = {text: 'Ouch! That stings.', againLabel: 'Try again'};
   }
   updateHud();
   // stay ragdoll during the outro beat: a little death-hop, then physics keeps

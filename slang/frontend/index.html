@@ -239,9 +239,14 @@
   /* "video ready" row — appears under the actions once a recording lands */
   #videoReady{display:flex;gap:9px;align-items:center;flex-wrap:wrap;justify-content:center;width:100%}
   #videoReady .vrLabel{font-size:13px;color:var(--ink-dim);display:inline-flex;align-items:center;gap:5px}
-  /* action row — one clear primary, the rest secondary */
-  #msgbtns{display:flex;gap:9px;align-items:center;flex-wrap:wrap;justify-content:center;
+  /* action rows — big primary actions on top, compact secondaries beneath.
+     flex:1 + a max-width makes every visible button in a row the same width */
+  #msgbtns{display:flex;flex-direction:column;gap:10px;align-items:center;
     width:100%;margin-top:2px}
+  .msgPri, .msgSec{display:flex;gap:9px;justify-content:center;flex-wrap:wrap;width:100%}
+  .msgPri button{flex:1 1 0;min-width:150px;max-width:240px;
+    padding:13px 18px;font-size:15px;font-weight:600}
+  .msgSec button{flex:1 1 0;min-width:112px;max-width:170px;white-space:nowrap}
   /* end-screen buttons inherit the global button system above; here we only add
      the press animation and the colour roles (secondary → primary → publish) */
   #msgbtns button{color:var(--ink-dim);
@@ -412,7 +417,10 @@
         <div id="msg"><div class="msgCard"><div id="msgtext"></div>
           <div id="winSub" style="display:none"></div>
           <div id="winStats" style="display:none"></div>
-          <div id="msgbtns"><button id="publishBtn" style="display:none"><span data-icon="upload"></span> Publish level</button><button id="nextBtn" style="display:none">Next level <span data-icon="chevron-right"></span></button><button id="again">Climb again</button><button id="replayBtn" style="display:none"><span data-icon="clapperboard"></span> Watch replay</button><button id="shareBtn" style="display:none"><span data-icon="video"></span> Share video</button><button id="winBrowse" style="display:none"><span data-icon="menu"></span> Levels</button><button id="editLevelBtn" style="display:none"><span data-icon="pencil"></span> Edit level</button></div>
+          <div id="msgbtns">
+            <div class="msgPri"><button id="nextBtn" style="display:none">Next level <span data-icon="chevron-right"></span></button><button id="again">Climb again</button><button id="publishBtn" style="display:none"><span data-icon="upload"></span> Publish level</button></div>
+            <div class="msgSec"><button id="replayBtn" style="display:none"><span data-icon="clapperboard"></span> Watch replay</button><button id="shareBtn" style="display:none"><span data-icon="video"></span> Share video</button><button id="winBrowse" style="display:none"><span data-icon="menu"></span> Levels</button><button id="editLevelBtn" style="display:none"><span data-icon="pencil"></span> Edit level</button></div>
+          </div>
           <div id="videoReady" style="display:none"><span class="vrLabel"><span data-icon="check"></span> Video ready</span><button id="videoShareBtn"><span data-icon="share-2"></span> Share</button><button id="videoSaveBtn"><span data-icon="download"></span> Save</button></div>
         </div></div>
       </div>

@@ -431,16 +431,16 @@ export function patrolOffset(pat, time){
 
 // teleport: a body whose centre enters one end pops out of the other with
 // its velocity intact. `holder[key]` remembers the exit portal so nothing
-// re-teleports until it has properly left that ring.
+// re-teleports until it has properly left that ring. The release radius must
+// equal the trigger radius: any gap between them is a dead band where a body
+// can come to rest still locked, then sink back into the ring and never hop.
 export function portalHop(body, holder, key){
   const t = body.translation();
   const lock = holder[key];
-  if(lock){
-    if(Math.hypot(t.x-lock.x, t.y-lock.y) > PORTAL_R*1.5) holder[key] = null;
-    else return;
-  }
+  if(lock && Math.hypot(t.x-lock.x, t.y-lock.y) > PORTAL_R) holder[key] = null;
   for(const pr of G.portals){
     for(const [from, to] of [[pr.a, pr.b], [pr.b, pr.a]]){
+      if(holder[key] === from) continue;   // still inside the ring it just exited
       if(Math.hypot(t.x-from.x, t.y-from.y) < PORTAL_R){
         body.setTranslation({x:to.x, y:to.y}, true);
         holder[key] = to;
