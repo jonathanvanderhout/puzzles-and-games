@@ -146,10 +146,19 @@ export function draw(now){
     }
   }
 
-  // enemy balls, tumbling at their live physics pose
+  // enemy balls at their live physics pose — kind picks the critter: ghosts
+  // waft (no spin, pupils on the player), jumpers telegraph their wind-up
   for(const cb of G.circleBodies){
     const bt = cb.body.translation();
-    drawEnemyBall(ctx, bt.x*S, bt.y*S, (cb.def.r||0.45)*S, {angle: cb.body.rotation()});
+    const kind = cb.def.kind || 'passive';
+    const o = {kind, angle: cb.body.rotation()};
+    if(kind==='ghost'){
+      o.angle = 0; o.t = G.ticks;
+      o.face = Math.sign(G.head.translation().x - bt.x);
+    } else if(kind==='jumper' && cb.jump && cb.jump.phase==='aim'){
+      o.aim = cb.jump.dir; o.charge = cb.jump.charge;
+    }
+    drawEnemyBall(ctx, bt.x*S, bt.y*S, (cb.def.r||0.45)*S, o);
   }
 
   // unlock-gate badges: points still needed before the shape vanishes,

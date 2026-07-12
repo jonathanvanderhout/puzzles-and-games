@@ -12,6 +12,7 @@ import {
   reachedExit, release, win, showPublishOnWin, solidHead,
 } from './mechanics.js';
 import { genFlyUpTo, genPegsUpTo } from './generate.js';
+import { enemyTick } from './enemies.js';
 import { startAutoShot } from './autoclimb.js';
 import { replayInject, finishRecording, hasReplay, endReplay } from './replay.js';
 import { draw } from '../render/draw.js';
@@ -128,6 +129,7 @@ export function tick(){
       if(off) pb.body.setNextKinematicTranslation({x:pb.base.x+off.x, y:pb.base.y+off.y});
     }
   }
+  enemyTick();      // ghost steering, rolly drive, jumper wind-ups — pre-step
   G.world.step();
 
   // teleport portals: the player mid-flight/roll, every enemy ball, and any

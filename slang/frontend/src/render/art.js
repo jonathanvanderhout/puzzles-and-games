@@ -774,9 +774,19 @@ function drawPinJoint(ctx, px, py, bx, by, S, o={}){
   ctx.beginPath(); ctx.arc(px, py, Math.max(1.5, r*0.3), 0, TAU); ctx.fill();
 }
 
-// drawEnemyBall — a grumpy rolling boulder-critter. Kept muted so it reads
-// as a hazard without out-shouting the apples and the player.
+// drawEnemyBall — the enemy critter family, dispatched on o.kind:
+//   passive (default) — the grumpy spiked boulder
+//   rolly   — same boulder plus an amber motor tread (amber = driven,
+//             matching the spinner-axle convention)
+//   ghost   — a translucent floater with a wavy skirt (o.t animates the
+//             waft, o.face aims the pupils at the player)
+//   jumper  — a spring-legged pouncer; o.charge (0→1) crouches it and
+//             o.aim {x,y} draws the wind-up telegraph toward the player
+// All kept muted so hazards don't out-shout the apples and the player.
 function drawEnemyBall(ctx, x, y, r, o={}){
+  const kind = o.kind || 'passive';
+  if(kind==='ghost') return drawGhostEnemy(ctx, x, y, r, o);
+  if(kind==='jumper') return drawJumperEnemy(ctx, x, y, r, o);
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(o.angle || 0);
@@ -801,6 +811,21 @@ function drawEnemyBall(ctx, x, y, r, o={}){
   ctx.fillStyle = g;
   ctx.beginPath(); ctx.arc(0,0,r,0,TAU); ctx.fill();
   ctx.strokeStyle = '#2a1420'; ctx.lineWidth = Math.max(1.5, r*0.1); ctx.stroke();
+  if(kind==='rolly'){
+    // amber tread lugs between the spikes — the game's "motor-driven" colour,
+    // sweeping with the roll so the drive reads at a glance
+    ctx.strokeStyle = '#ffd75c'; ctx.lineCap = 'butt';
+    ctx.lineWidth = Math.max(1.5, r*0.09);
+    for(let i=0;i<N;i++){
+      const a = (i+0.5)/N*TAU;
+      ctx.beginPath(); ctx.arc(0, 0, r*0.88, a-0.13, a+0.13); ctx.stroke();
+    }
+    // and a hub ring low on the face (clear of the eyes) — the axle
+    ctx.lineWidth = Math.max(1.2, r*0.07);
+    ctx.globalAlpha = 0.8;
+    ctx.beginPath(); ctx.arc(0, r*0.55, r*0.24, 0, TAU); ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
   // off-centre dimple so the spin is readable while it rolls
   ctx.fillStyle = 'rgba(0,0,0,.25)';
   ctx.beginPath(); ctx.arc(0, r*0.55, r*0.16, 0, TAU); ctx.fill();
@@ -817,6 +842,118 @@ function drawEnemyBall(ctx, x, y, r, o={}){
   // grumpy mouth
   ctx.strokeStyle = '#241420'; ctx.lineWidth = Math.max(1.2, r*0.09);
   ctx.beginPath(); ctx.arc(0, r*0.42, r*0.22, Math.PI+0.5, TAU-0.5); ctx.stroke();
+  ctx.restore();
+}
+
+// ghost enemy: a pale translucent floater — dome top, wavy skirt below,
+// hollow eyes tracking the player. o.t (ticks) drives the waft; o.face
+// (−1/0/1) slides the pupils toward the player.
+function drawGhostEnemy(ctx, x, y, r, o={}){
+  const t = o.t || 0;
+  ctx.save();
+  ctx.translate(x, y + Math.sin(t*0.05)*r*0.1);   // idle bob
+  ctx.globalAlpha *= 0.82;
+  // body: half-disc dome + a skirt whose hem ripples with t
+  ctx.beginPath();
+  ctx.arc(0, 0, r, Math.PI, TAU);
+  const scallops = 3, w = 2*r/scallops;
+  for(let i=0;i<scallops;i++){
+    const x0 = r - i*w;
+    const dip = r*(0.9 + Math.sin(t*0.08 + i*2.4)*0.08);
+    ctx.quadraticCurveTo(x0 - w*0.25, dip, x0 - w*0.5, r*0.6);
+    ctx.quadraticCurveTo(x0 - w*0.75, r*0.42, x0 - w, r*0.6);
+  }
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(178,197,235,0.85)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(225,235,255,0.75)';
+  ctx.lineWidth = Math.max(1.2, r*0.07);
+  ctx.stroke();
+  // hollow eyes, pupils drifting toward the player
+  const px = (o.face || 0) * r * 0.09;
+  ctx.fillStyle = '#2a3050';
+  for(const s of [-1,1]){
+    ctx.beginPath(); ctx.ellipse(s*r*0.34, -r*0.12, r*0.17, r*0.22, 0, 0, TAU); ctx.fill();
+  }
+  ctx.fillStyle = '#dfe8ff';
+  for(const s of [-1,1]){
+    ctx.beginPath(); ctx.arc(s*r*0.34 + px, -r*0.08, r*0.06, 0, TAU); ctx.fill();
+  }
+  // a small "oooo" mouth
+  ctx.strokeStyle = '#2a3050'; ctx.lineWidth = Math.max(1.2, r*0.08);
+  ctx.beginPath(); ctx.arc(0, r*0.28, r*0.12, 0, TAU); ctx.stroke();
+  ctx.restore();
+}
+
+// jumper enemy: the boulder-critter on spring legs. o.charge (0→1) crouches
+// the body onto compressing springs; o.aim {x,y} (unit vector) draws the
+// wind-up telegraph — a line of dots toward the player that brightens as
+// the launch nears. Telegraph is drawn before the body rotation so it always
+// points at the player in world space.
+function drawJumperEnemy(ctx, x, y, r, o={}){
+  const ch = Math.max(0, Math.min(o.charge || 0, 1));
+  ctx.save();
+  ctx.translate(x, y);
+  if(o.aim && ch > 0){
+    ctx.save();
+    ctx.rotate(Math.atan2(o.aim.y, o.aim.x));
+    ctx.fillStyle = `rgba(255,176,102,${0.2 + ch*0.6})`;
+    for(let i=0;i<4;i++){
+      ctx.beginPath();
+      ctx.arc(r*1.6 + i*r*0.8, 0, r*(0.08 + ch*0.05), 0, TAU);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+  // spring legs: zigzags that compress as the crouch deepens. Drawn before
+  // the body rotation so the feet always plant downward while the boulder-body
+  // still rolls — otherwise the feet would spin up over the head.
+  const legTop = r*0.55, legLen = r*(0.75 - ch*0.4);
+  ctx.strokeStyle = '#8a94ad'; ctx.lineWidth = Math.max(1.5, r*0.11);
+  ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  for(const s of [-1,1]){
+    const lx = s*r*0.48;
+    ctx.beginPath();
+    ctx.moveTo(lx, legTop);
+    ctx.lineTo(lx + s*r*0.18, legTop + legLen*0.33);
+    ctx.lineTo(lx - s*r*0.10, legTop + legLen*0.66);
+    ctx.lineTo(lx + s*r*0.12, legTop + legLen);
+    ctx.stroke();
+    // foot pad
+    ctx.fillStyle = '#39415a';
+    ctx.beginPath();
+    ctx.ellipse(lx + s*r*0.12, legTop + legLen, r*0.2, r*0.1, 0, 0, TAU);
+    ctx.fill();
+  }
+  ctx.rotate(o.angle || 0);
+  // body squashes into the crouch
+  ctx.translate(0, r*0.22*ch);
+  ctx.scale(1 + 0.16*ch, 1 - 0.24*ch);
+  const g = ctx.createRadialGradient(-r*0.3,-r*0.35, r*0.2, 0,0, r*1.1);
+  g.addColorStop(0,'#8a4a5c'); g.addColorStop(.6,'#5e2f42'); g.addColorStop(1,'#3c1d2c');
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.arc(0,0,r,0,TAU); ctx.fill();
+  ctx.strokeStyle = '#2a1420'; ctx.lineWidth = Math.max(1.5, r*0.1); ctx.stroke();
+  // lighter belly so the pounce-crouch reads
+  ctx.fillStyle = 'rgba(244,230,216,0.25)';
+  ctx.beginPath(); ctx.ellipse(0, r*0.5, r*0.45, r*0.28, 0, 0, TAU); ctx.fill();
+  // eyes: wide and locked on while aiming, pupils leading along the aim
+  const ax = o.aim ? o.aim.x*r*0.07 : 0, ay = o.aim ? o.aim.y*r*0.05 : 0;
+  for(const s of [-1,1]){
+    ctx.fillStyle = '#f4e6d8';
+    ctx.beginPath();
+    ctx.ellipse(s*r*0.32, -r*0.15, r*0.2, r*(0.24 + ch*0.06), 0, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = '#241420';
+    ctx.beginPath(); ctx.arc(s*r*0.28 + ax, -r*0.1 + ay, r*0.1, 0, TAU); ctx.fill();
+    ctx.strokeStyle = '#241420'; ctx.lineWidth = Math.max(1.2, r*0.09);
+    ctx.beginPath();
+    ctx.moveTo(s*r*0.1, -r*(0.48 - ch*0.06)); ctx.lineTo(s*r*0.5, -r*(0.32 + ch*0.06));
+    ctx.stroke();
+  }
+  // tight little mouth — it's concentrating
+  ctx.strokeStyle = '#241420'; ctx.lineWidth = Math.max(1.2, r*0.09);
+  ctx.beginPath(); ctx.moveTo(-r*0.14, r*0.4); ctx.lineTo(r*0.14, r*0.4); ctx.stroke();
   ctx.restore();
 }
 

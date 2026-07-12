@@ -23,6 +23,7 @@ import {
   drawMaterialBall, drawPinJoint, drawDoor, drawGateBadge,
 } from './render/art.js';
 import { Tree, BIOMES } from './render/tree.js';
+import { ENEMY, ENEMY_KINDS } from './game/enemies.js';
 import { icon } from './ui/icons.js';
 import { spriteImg } from './ui/sprites.js';
 import { createLevelBrowser } from './ui/levelBrowser.js';
@@ -185,7 +186,8 @@ function normalize(def){
       att: normPin(b.att), attMotor: normMotor(b.attMotor),
       cost: normCost(b.cost),
     })),
-    circles: (def.circles||[]).map(c=>({x:c.x, y:c.y, r:c.r||0.45, cost: normCost(c.cost)})),
+    circles: (def.circles||[]).map(c=>({x:c.x, y:c.y, r:c.r||0.45,
+      kind: ENEMY_KINDS.includes(c.kind) ? c.kind : 'passive', cost: normCost(c.cost)})),
     portals: (def.portals||[]).map(q=>({a:{x:q.a.x, y:q.a.y}, b:{x:q.b.x, y:q.b.y}})),
     coins: (def.coins||[]).map(c=>({
       x:c.x, y:c.y, type: c.type==='wind' ? 'wind' : 'red',
@@ -248,6 +250,9 @@ const CSS = `
 #sdBody,#sdPegType,#sdPegBody,#sdCoinType,#sdCoinBody{display:flex;gap:5px;margin-top:4px}
 #sdBody button,#sdPegType button,#sdPegBody button,#sdCoinType button,#sdCoinBody button{margin:0;padding:6px 4px;font-size:11.5px}
 #sdBody button.on,#sdPegType button.on,#sdPegBody button.on,#sdCoinType button.on,#sdCoinBody button.on{background:var(--accent-bg);border-color:var(--accent-line);color:var(--accent)}
+#sdEnemyKind{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-top:4px}
+#sdEnemyKind button{margin:0;padding:6px 4px;font-size:11.5px}
+#sdEnemyKind button.on{background:var(--accent-bg);border-color:var(--accent-line);color:var(--accent)}
 #sdCtx{position:fixed;display:none;z-index:120;min-width:170px;background:var(--card-bg);
   border:var(--card-bw) solid var(--card-border);border-radius:var(--r-sm);padding:4px 0;font-size:12.5px}
 #sdCtx .it{padding:7px 14px;cursor:pointer}
@@ -335,7 +340,7 @@ function buildDOM(){
         </div>
         <button id="sdAddPortal">${spriteImg('portal')} Portal pair</button>
       </div>
-      <div class="sec">
+      <div class="sec" id="sdMatSec">
         <label style="margin-top:0">Material (new + selected)</label>
         <div id="sdMats"></div>
       </div>
@@ -351,6 +356,14 @@ function buildDOM(){
           </div>
         </div>
         <div id="sdCircleWrap" style="display:none">
+          <label>Enemy type</label>
+          <div id="sdEnemyKind">
+            <button data-kind="passive">${spriteImg('enemy')} Passive</button>
+            <button data-kind="ghost">${spriteImg('ghost')} Ghost</button>
+            <button data-kind="rolly">${spriteImg('rolly')} Rolly</button>
+            <button data-kind="jumper">${spriteImg('jumper')} Jumper</button>
+          </div>
+          <div id="sdEnemyHint" style="font-size:11px;opacity:.55;margin-top:4px"></div>
           <label>Enemy ball radius (m)</label>
           <input id="sdCircleR" type="number" min="0.2" max="2" step="0.05">
         </div>
@@ -570,6 +583,16 @@ function buildDOM(){
       o.patrol.pts.push({dx:l.dx+1.5, dy:l.dy});
     });
   };
+  // enemy kind — replaces the material palette while enemies are selected
+  root.querySelectorAll('#sdEnemyKind button').forEach(b=>{
+    b.onclick = ()=>{
+      const circSel = st.sel.filter(s=>s.type==='circle');
+      if(!circSel.length) return;
+      history.beginChange();
+      circSel.forEach(s=>{ st.lvl.circles[s.i].kind = b.dataset.kind; });
+      updateProps();
+    };
+  });
   root.querySelector('#sdCircleR').onchange = (e)=>{
     const v = clampf(parseFloat(e.target.value)||0.45, 0.2, 2);
     e.target.value = v;
@@ -964,7 +987,7 @@ function addCircleAt(pos){
   history.beginChange();
   const c = pos || {x:st.cam.x, y:st.cam.y};
   if(!st.lvl.circles) st.lvl.circles = [];
-  st.lvl.circles.push({x:snap(c.x), y:snap(c.y), r:0.45});
+  st.lvl.circles.push({x:snap(c.x), y:snap(c.y), r:0.45, kind:'passive'});
   st.sel = [{type:'circle', i:st.lvl.circles.length-1}];
   updateProps();
 }
@@ -1049,7 +1072,7 @@ function duplicateSelected(){
   });
   circSel.forEach(s=>{
     const c = st.lvl.circles[s.i];
-    st.lvl.circles.push({x:c.x+1, y:c.y+1, r:c.r, cost:c.cost||null});
+    st.lvl.circles.push({x:c.x+1, y:c.y+1, r:c.r, kind:c.kind||'passive', cost:c.cost||null});
     newSel.push({type:'circle', i:st.lvl.circles.length-1});
   });
   st.sel = newSel;
@@ -1122,6 +1145,10 @@ function updateProps(){
   const pegSel = st.sel.filter(s=>s.type==='peg');
   const coinSel = st.sel.filter(s=>s.type==='coin');
   const circSel = st.sel.filter(s=>s.type==='circle');
+  // enemies have no material — while the selection is enemies only, the
+  // material palette gives way to the enemy options (in sdCircleWrap below)
+  root.querySelector('#sdMatSec').style.display =
+    (circSel.length && !shapeSel.length) ? 'none' : '';
   if(!st.sel.length){ propBox.style.display = 'none'; return; }
   propBox.style.display = '';
   const bits = [];
@@ -1184,8 +1211,20 @@ function updateProps(){
       root.querySelector('#sdGateCost').value = gateOf(gateSel[0]).cost || 0;
   }
   root.querySelector('#sdCircleWrap').style.display = circSel.length ? '' : 'none';
-  if(circSel.length)
+  if(circSel.length){
     root.querySelector('#sdCircleR').value = st.lvl.circles[circSel[0].i].r;
+    root.querySelectorAll('#sdEnemyKind button').forEach(b=>
+      b.classList.toggle('on', circSel.every(s=>
+        (st.lvl.circles[s.i].kind||'passive')===b.dataset.kind)));
+    const HINTS = {
+      passive: 'Rolls free under gravity. Deadly on touch.',
+      ghost:   'Floats through walls, drifting toward the player.',
+      rolly:   'Motor-driven — rolls toward the player on any surface.',
+      jumper:  'Waits in ambush; winds up and pounces when the player is near.',
+    };
+    root.querySelector('#sdEnemyHint').textContent =
+      HINTS[st.lvl.circles[circSel[0].i].kind || 'passive'];
+  }
   root.querySelector('#sdBallWrap').style.display = ballSel.length ? '' : 'none';
   if(ballSel.length)
     root.querySelector('#sdBallR').value = st.lvl.balls[ballSel[0].i].r;
@@ -1812,9 +1851,9 @@ function draw(now){
     }
   }
 
-  // enemy balls
+  // enemy balls — drawn as their kind so the level reads at a glance
   (L.circles||[]).forEach((c)=>{
-    drawEnemyBall(ctx, c.x*sc, c.y*sc, c.r*sc);
+    drawEnemyBall(ctx, c.x*sc, c.y*sc, c.r*sc, {kind:c.kind, t:now*0.06});
   });
 
   // unlock-gate badges — same art as in-game, at each gated element's centre
@@ -1910,6 +1949,13 @@ function draw(now){
     } else if(s.type==='circle' && st.lvl.circles[s.i]){
       const c = st.lvl.circles[s.i];
       ctx.beginPath(); ctx.arc(c.x*sc, c.y*sc, (c.r+0.15)*sc, 0, TAU); ctx.stroke();
+      if(c.kind==='jumper'){
+        // the pounce trigger range, so ambushes can be placed deliberately
+        ctx.save();
+        ctx.strokeStyle = 'rgba(255,176,102,.5)';
+        ctx.beginPath(); ctx.arc(c.x*sc, c.y*sc, ENEMY.jumpRange*sc, 0, TAU); ctx.stroke();
+        ctx.restore();
+      }
     } else if(s.type==='ball' && st.lvl.balls[s.i]){
       const b = st.lvl.balls[s.i];
       ctx.beginPath(); ctx.arc(b.x*sc, b.y*sc, (b.r+0.15)*sc, 0, TAU); ctx.stroke();

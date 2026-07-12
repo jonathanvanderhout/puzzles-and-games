@@ -543,7 +543,9 @@ function finalizeLevel(lvl){
       att: keepAtt(b), attMotor: keepAttMotor(b),
       cost: keepCost(b),
     })),
-    circles: (lvl.circles||[]).map(c=>({x:c.x, y:c.y, r:c.r||0.45, cost: keepCost(c)})),
+    circles: (lvl.circles||[]).map(c=>({x:c.x, y:c.y, r:c.r||0.45,
+      kind: (c.kind && c.kind!=='passive') ? c.kind : undefined,   // passive is the default
+      cost: keepCost(c)})),
     portals: (lvl.portals||[]).map(q=>({a:{x:q.a.x, y:q.a.y}, b:{x:q.b.x, y:q.b.y}})),
     coins: (lvl.coins||[]).map(c=>({
       x:c.x, y:c.y,

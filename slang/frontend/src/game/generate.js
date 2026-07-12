@@ -146,15 +146,22 @@ export function makeWorld(){
   for(const bb of G.ballBodies)
     if(bb.def.body==='dynamic' && bb.def.pin) pinJoint(bb.body, bb.base, bb.def);
 
-  // enemy balls: free-rolling dynamic circles
+  // enemy balls: dynamic circles, tuned per kind (behaviours in enemies.js).
+  // Ghosts float (no gravity) and collide with nothing — they pass through
+  // walls and the player alike; the kill check is distance-based anyway.
+  // Jumpers get heavy damping so they sit and wait instead of rolling off.
   G.circleBodies = [];
   for(const cd of G.circles){
-    const body = G.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic()
-      .setTranslation(cd.x, cd.y).setLinearDamping(0.05).setAngularDamping(0.05));
+    const kind = cd.kind || 'passive';
+    const bd = RAPIER.RigidBodyDesc.dynamic().setTranslation(cd.x, cd.y);
+    if(kind==='ghost') bd.setGravityScale(0);
+    else bd.setLinearDamping(kind==='jumper' ? 0.2 : 0.05)
+           .setAngularDamping(kind==='jumper' ? 2.0 : 0.05);
+    const body = G.world.createRigidBody(bd);
     G.world.createCollider(RAPIER.ColliderDesc.ball(cd.r || 0.45)
-      .setCollisionGroups(GROUPS.enemy)
+      .setCollisionGroups(kind==='ghost' ? 0 : GROUPS.enemy)
       .setRestitution(0.35).setFriction(1.1).setDensity(1.3), body);
-    G.circleBodies.push({body, def:cd, portLock:null});
+    G.circleBodies.push({body, def:cd, portLock:null, jump:null});
   }
 
   // wood pegs get an enemy-only collider so rolling balls can be blocked,
