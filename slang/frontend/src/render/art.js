@@ -619,20 +619,24 @@ function coinFace(ctx, x, y, r, o, c){
   // edge peeking out to one side is what actually reads as a turning coin.
   const spin  = o.spin || 0;
   const cf    = Math.cos(spin);
-  const sx    = Math.max(0.14, Math.abs(cf));   // disc narrows as it turns edge-on
   const front = cf >= 0;
-  const shift = r * 0.20 * Math.sin(spin);      // the milled side peeks out here
+  const sx    = Math.max(0.06, Math.abs(cf));   // disc narrows as it turns edge-on
+  // the faces sit half the coin's thickness in front of its axis, so the one
+  // we see slides sideways as it turns — enters one side, exits the other.
+  // That sweep is what makes the spin read as a full turn instead of a rock.
+  const ex    = r * 0.14 * Math.sin(spin);
+  const faceX = front ? ex : -ex;
 
   // --- coin thickness: the milled edge showing behind the face ---
   ctx.save();
-  ctx.translate(shift, 0);
-  ctx.scale(sx, 1);
+  ctx.scale(sx + Math.abs(ex)/r, 1);            // wide enough to trail the face
   ctx.fillStyle = c.edge;
   ctx.beginPath(); ctx.arc(0,0,r,0,TAU); ctx.fill();
   ctx.restore();
 
   // --- the face we're looking at ---
   ctx.save();
+  ctx.translate(faceX, 0);
   ctx.scale(sx, 1);
   ctx.fillStyle = c.rim;                                  // milled rim
   ctx.beginPath(); ctx.arc(0,0,r,0,TAU); ctx.fill();

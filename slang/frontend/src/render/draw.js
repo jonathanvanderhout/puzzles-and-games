@@ -15,6 +15,17 @@ import {
 } from './art.js';
 import { clampAim } from '../game/mechanics.js';
 import { levelScore } from '../ui/hud.js';
+import { makeSprite } from './sprites.js';
+
+// pre-rendered sprites for anything a level can hold dozens of — the coins'
+// spin bakes to a 48-cell loop, the rest are a single cell each
+const SPR = {
+  coin:      makeSprite((c,r,ph)=>drawCoin(c,0,0,r,{spin:ph}),     {r:10, pad:1.35, frames:48}),
+  windCoin:  makeSprite((c,r,ph)=>drawWindCoin(c,0,0,r,{spin:ph}), {r:10, pad:1.35, frames:48}),
+  apple:     makeSprite((c,r)=>drawAppleSprite(c,0,0,r),           {r:10, pad:1.8}),
+  windApple: makeSprite((c,r)=>drawWindApple(c,0,0,r),             {r:10, pad:1.8}),
+  woodPeg:   makeSprite((c,r)=>drawWoodPeg(c,0,0,r),               {r:9,  pad:1.4}),
+};
 
 // fly-mode spike block: a dark slab fringed with thorns on every side, matching
 // the ground-thorn palette so it reads instantly as "deadly, don't touch"
@@ -80,6 +91,12 @@ export function draw(now){
   ctx.save();
   ctx.translate(-G.camX*S, -G.camY*S);    // camera (x scrolls only in big levels)
 
+  // viewport bounds (metres, small margin) — anything static that sits fully
+  // outside is skipped, which is what keeps big scrolling levels cheap
+  const vx0 = G.camX - 1, vx1 = G.camX + mx() + 1;
+  const vy0 = G.camY - 1, vy1 = G.camY + my() + 1;
+  const onScreen = (x, y, m=0) => x > vx0-m && x < vx1+m && y > vy0-m && y < vy1+m;
+
   // the support structures — trunks/spires/kelp climb the world, one branch per peg
   Tree.draw(ctx, {camX: G.camX, camY: G.camY, viewW:mx(), viewH:my(), groundY:G.lvlH,
                   trunks:G.TRUNKS, S, branches: G.branches, biome: G.biome, t:now});
@@ -110,10 +127,10 @@ export function draw(now){
   }
 
   // obstacle blocks (levels)
-  for(const b of G.blocks) drawBlock(b);
+  for(const b of G.blocks) if(onScreen(b.x, b.y, Math.max(b.hw, b.hh))) drawBlock(b);
 
   // fly-mode spike blocks (drawn before coins so a coin in the gap reads clearly)
-  for(const s of G.spikes) drawFlySpike(s);
+  for(const s of G.spikes) if(onScreen(s.x, s.y, Math.max(s.hw, s.hh)+1)) drawFlySpike(s);
 
   // designer polygons — drawn at their live physics pose
   for(const pb of G.polyBodies) drawPolyBody(pb);
@@ -203,13 +220,14 @@ export function draw(now){
 
   // apples (the pegs)
   for(const p of G.pegs){
-    const sprite = p.type==='wind' ? drawWindApple : drawAppleSprite;
+    if(!onScreen(p.x, p.y)) continue;
+    const sprite = p.type==='wind' ? SPR.windApple : SPR.apple;
     if(p.dead){
-      if(p.fade > 0) sprite(ctx, p.x*S, p.y*S, 10, {fade:p.fade, angle:(1-p.fade)*3});
+      if(p.fade > 0) sprite.draw(ctx, p.x*S, p.y*S, {fade:p.fade, angle:(1-p.fade)*3});
       continue;
     }
-    if(p.type === 'wood') drawWoodPeg(ctx, p.x*S, p.y*S, 9);
-    else sprite(ctx, p.x*S, p.y*S, 10);
+    if(p.type === 'wood') SPR.woodPeg.draw(ctx, p.x*S, p.y*S);
+    else sprite.draw(ctx, p.x*S, p.y*S);
     if(p===G.state.peg && (G.state.mode==='resting' || G.state.mode==='aiming')){
       const pulse = 15 + Math.sin(G.ticks*0.06)*1.5;
       ctx.beginPath(); ctx.arc(p.x*S, p.y*S, pulse, 0, 7);
@@ -219,11 +237,12 @@ export function draw(now){
 
   // coins — grabbed by flying through, so they spin to read as "pick me up"
   for(const c of G.coins){
-    const sprite = c.type==='wind' ? drawWindCoin : drawCoin;
+    if(!onScreen(c.x, c.y)) continue;
+    const sprite = c.type==='wind' ? SPR.windCoin : SPR.coin;
     if(c.dead){
-      if(c.fade > 0) sprite(ctx, c.x*S, c.y*S, 10, {fade:c.fade, angle:(1-c.fade)*4});
+      if(c.fade > 0) sprite.draw(ctx, c.x*S, c.y*S, {fade:c.fade, angle:(1-c.fade)*4});
     } else {
-      sprite(ctx, c.x*S, c.y*S, 10, {spin: G.ticks*0.05 + c.x});
+      sprite.draw(ctx, c.x*S, c.y*S, {spin: G.ticks*0.05 + c.x});
     }
   }
 
