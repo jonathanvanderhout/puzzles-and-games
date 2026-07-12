@@ -373,7 +373,7 @@ function buildDOM(){
         </div>
         <div id="sdGateWrap" style="display:none">
           <label>Unlock gate — vanishes at this 🍎 score (0 = never)</label>
-          <input id="sdGateCost" type="number" min="0" max="99" step="1">
+          <input id="sdGateCost" type="number" min="0" max="1000" step="1">
         </div>
         <div id="sdPinWrap" style="display:none">
           <label>Spinner (dynamic only) — drag the ⊙ axle anywhere, even outside the shape</label>
@@ -529,7 +529,7 @@ function buildDOM(){
   });
   // unlock-gate cost — shared by polygons, material balls, and enemy balls
   root.querySelector('#sdGateCost').onchange = (e)=>{
-    const v = clampf(Math.round(parseFloat(e.target.value)||0), 0, 99);
+    const v = clampf(Math.round(parseFloat(e.target.value)||0), 0, 1000);
     e.target.value = v;
     const sel = st.sel.filter(s=>s.type==='poly'||s.type==='ball'||s.type==='circle');
     if(!sel.length) return;
@@ -1508,6 +1508,13 @@ function objPos(s){
 // portal selections carry an `end` — two ends of one pair are distinct
 const sameSel = (s, o)=> s.type===o.type && s.i===o.i && s.end===o.end;
 function onDown(e){
+  // A canvas click runs before the browser moves focus off a panel field, and
+  // the selection it makes calls updateProps(), which rewrites every input from
+  // the model — that write clears the field's dirty flag, so the blur that
+  // follows fires no `change` and a half-typed value is lost. Blur first: the
+  // field's `change` handler commits, and only then does the click take effect.
+  const el = document.activeElement;
+  if(el && (el.tagName==='INPUT' || el.tagName==='SELECT')) el.blur();
   const world = screenToWorld(e.clientX, e.clientY);
   if(e.button === 2){
     st.mode = 'rightPending';
