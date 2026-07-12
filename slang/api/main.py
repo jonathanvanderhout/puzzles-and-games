@@ -112,9 +112,13 @@ def now_iso() -> str:
 # --- Database -------------------------------------------------------------
 @contextmanager
 def get_db():
-    conn = sqlite3.connect(DB_NAME)
+    # busy timeout + WAL: interaction logging writes constantly, so readers
+    # (level browsing) must not block behind writers or error out "locked"
+    conn = sqlite3.connect(DB_NAME, timeout=10)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA journal_mode = WAL")
+    conn.execute("PRAGMA synchronous = NORMAL")
     try:
         yield conn
     finally:
@@ -171,6 +175,34 @@ def init_db():
                 FOREIGN KEY (user_id) REFERENCES users (id)
             )
         """)
+
+        # Per-level outcome counters, bumped in the same transaction as each
+        # interaction insert. The interactions table stays the append-only
+        # source of truth; this is the read model, so browsing never has to
+        # aggregate the (ever-growing) interactions table.
+        had_stats = cur.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='level_stats'"
+        ).fetchone()
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS level_stats (
+                level_id TEXT NOT NULL,
+                level_type TEXT NOT NULL,
+                deaths INTEGER NOT NULL DEFAULT 0,
+                resets INTEGER NOT NULL DEFAULT 0,
+                completes INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (level_id, level_type)
+            )
+        """)
+        if not had_stats:
+            # one-time backfill from the existing interaction history
+            cur.execute("""
+                INSERT INTO level_stats (level_id, level_type, deaths, resets, completes)
+                SELECT level_id, level_type,
+                       SUM(event = 'death'), SUM(event = 'reset'), SUM(event = 'complete')
+                FROM interactions
+                WHERE event IN ('death', 'reset', 'complete')
+                GROUP BY level_id, level_type
+            """)
 
         cur.execute("CREATE INDEX IF NOT EXISTS idx_levels_creator ON levels (creator_id)")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_levels_created ON levels (created_at)")
@@ -232,6 +264,35 @@ def _read_game_level(slug: str) -> dict:
         raise HTTPException(status_code=500, detail=f"Corrupt game level file: {e}")
 
 
+# Every client fetches the full campaign at startup, so don't re-read and
+# re-parse every file per request — cache the parsed docs, keyed on a cheap
+# stat() snapshot of the directory so the offline tool's edits show up.
+_game_levels_cache = {"snap": None, "docs": []}
+
+
+def _game_level_docs() -> list[dict]:
+    paths = sorted(GAME_LEVELS_DIR.glob("*.json"))
+    snap = tuple((p.name, p.stat().st_mtime_ns, p.stat().st_size) for p in paths)
+    if snap != _game_levels_cache["snap"]:
+        docs = []
+        for path in paths:
+            try:
+                doc = json.loads(path.read_text())
+            except (json.JSONDecodeError, OSError):
+                continue
+            docs.append({
+                "slug": path.stem,
+                "title": doc.get("title"),
+                "order": doc.get("order", 0),
+                "updated_at": doc.get("updated_at"),
+                "level_data": doc.get("level_data"),
+            })
+        docs.sort(key=lambda d: (d["order"], d["slug"]))
+        _game_levels_cache["snap"] = snap
+        _game_levels_cache["docs"] = docs
+    return _game_levels_cache["docs"]
+
+
 # --- Interaction aggregation ---------------------------------------------
 def level_stats(level_id: str, level_type: str) -> dict:
     """Counts per outcome for one level, plus a win rate.
@@ -243,16 +304,14 @@ def level_stats(level_id: str, level_type: str) -> dict:
     with get_db() as conn:
         cur = conn.cursor()
         cur.execute(
-            "SELECT event, COUNT(*) AS n FROM interactions "
-            "WHERE level_id = ? AND level_type = ? GROUP BY event",
+            "SELECT deaths, resets, completes FROM level_stats "
+            "WHERE level_id = ? AND level_type = ?",
             (level_id, level_type),
         )
-        counts = {e: 0 for e in INTERACTION_EVENTS}
-        for row in cur.fetchall():
-            counts[row["event"]] = row["n"]
-    deaths = counts["death"]
-    resets = counts["reset"]
-    completes = counts["complete"]
+        row = cur.fetchone()
+    deaths = row["deaths"] if row else 0
+    resets = row["resets"] if row else 0
+    completes = row["completes"] if row else 0
     failures = deaths + resets
     plays = failures + completes
     return {
@@ -345,14 +404,37 @@ def get_user_levels(secret_id: str):
     with get_db() as conn:
         cur = conn.cursor()
         cur.execute(
-            "SELECT level_id, title, published, created_at, updated_at "
-            "FROM levels WHERE creator_id = ? ORDER BY created_at DESC",
+            "SELECT l.level_id, l.title, l.published, l.created_at, l.updated_at, "
+            "       COALESCE(s.deaths, 0)    AS deaths, "
+            "       COALESCE(s.resets, 0)    AS resets, "
+            "       COALESCE(s.completes, 0) AS completes "
+            "FROM levels l "
+            "LEFT JOIN level_stats s ON s.level_id = l.level_id AND s.level_type = 'user' "
+            "WHERE l.creator_id = ? ORDER BY l.created_at DESC",
             (user["id"],),
         )
-        levels = [dict(row) for row in cur.fetchall()]
-    for lv in levels:
-        lv["published"] = bool(lv["published"])
-        lv["stats"] = level_stats(lv["level_id"], "user")
+        rows = cur.fetchall()
+    levels = []
+    for row in rows:
+        failures = row["deaths"] + row["resets"]
+        plays = failures + row["completes"]
+        levels.append({
+            "level_id": row["level_id"],
+            "title": row["title"],
+            "published": bool(row["published"]),
+            "created_at": row["created_at"],
+            "updated_at": row["updated_at"],
+            "stats": {
+                "level_id": row["level_id"],
+                "level_type": "user",
+                "deaths": row["deaths"],
+                "resets": row["resets"],
+                "completes": row["completes"],
+                "failures": failures,
+                "plays": plays,
+                "win_rate": round(row["completes"] / plays, 3) if plays else None,
+            },
+        })
     return {"levels": levels, "count": len(levels)}
 
 
@@ -364,22 +446,9 @@ def list_game_levels(full: bool = Query(False)):
     Pass ?full=true to include each level's `level_data` (what the game needs
     to actually build the level); the default lightweight listing omits it.
     """
-    out = []
-    for path in sorted(GAME_LEVELS_DIR.glob("*.json")):
-        try:
-            doc = json.loads(path.read_text())
-        except (json.JSONDecodeError, OSError):
-            continue
-        entry = {
-            "slug": path.stem,
-            "title": doc.get("title"),
-            "order": doc.get("order", 0),
-            "updated_at": doc.get("updated_at"),
-        }
-        if full:
-            entry["level_data"] = doc.get("level_data")
-        out.append(entry)
-    out.sort(key=lambda d: (d["order"], d["slug"]))
+    docs = _game_level_docs()
+    out = [d if full else {k: v for k, v in d.items() if k != "level_data"}
+           for d in docs]
     return {"levels": out, "count": len(out)}
 
 
@@ -470,49 +539,48 @@ def list_levels(
     sort: new (default) · played (most plays) · completed (most wins) ·
           hardest (lowest win rate).
     """
+    # sorting + pagination happen in SQL over the level_stats counters, so a
+    # page costs O(page), not O(all levels + all interactions ever logged)
+    order = {
+        "new": "q.created_at DESC",
+        "played": "q.plays DESC, q.created_at DESC",
+        "completed": "q.completes DESC, q.created_at DESC",
+        # lowest win rate first, but only among levels with enough plays to
+        # mean something; unplayed levels sink to the bottom
+        "hardest": "(q.plays >= 3) DESC, COALESCE(win_rate, 1) ASC, q.failures DESC",
+    }[sort]
     with get_db() as conn:
         cur = conn.cursor()
         # public browsing only shows PUBLISHED levels; drafts stay private to
         # their creator (see /users/{secret_id}/levels)
-        cur.execute("""
-            SELECT l.level_id, l.title, l.created_at, u.public_name AS creator_name,
-                   COALESCE(s.deaths, 0)    AS deaths,
-                   COALESCE(s.resets, 0)    AS resets,
-                   COALESCE(s.completes, 0) AS completes
-            FROM levels l
-            JOIN users u ON l.creator_id = u.id
-            LEFT JOIN (
-                SELECT level_id,
-                       SUM(event = 'death')    AS deaths,
-                       SUM(event = 'reset')    AS resets,
-                       SUM(event = 'complete') AS completes
-                FROM interactions
-                WHERE level_type = 'user'
-                GROUP BY level_id
-            ) s ON s.level_id = l.level_id
-            WHERE l.published = 1
-        """)
+        cur.execute(f"""
+            SELECT q.*,
+                   CASE WHEN q.plays > 0
+                        THEN ROUND(CAST(q.completes AS REAL) / q.plays, 3)
+                   END AS win_rate
+            FROM (
+                SELECT l.level_id, l.title, l.created_at, u.public_name AS creator_name,
+                       COALESCE(s.deaths, 0)    AS deaths,
+                       COALESCE(s.resets, 0)    AS resets,
+                       COALESCE(s.completes, 0) AS completes,
+                       COALESCE(s.deaths, 0) + COALESCE(s.resets, 0) AS failures,
+                       COALESCE(s.deaths, 0) + COALESCE(s.resets, 0)
+                         + COALESCE(s.completes, 0) AS plays
+                FROM levels l
+                JOIN users u ON l.creator_id = u.id
+                LEFT JOIN level_stats s
+                       ON s.level_id = l.level_id AND s.level_type = 'user'
+                WHERE l.published = 1
+            ) q
+            ORDER BY {order}
+            LIMIT ? OFFSET ?
+        """, (limit, offset))
         rows = [dict(r) for r in cur.fetchall()]
+        total = cur.execute(
+            "SELECT COUNT(*) FROM levels WHERE published = 1").fetchone()[0]
 
-    for r in rows:
-        r["failures"] = r["deaths"] + r["resets"]
-        r["plays"] = r["failures"] + r["completes"]
-        r["win_rate"] = round(r["completes"] / r["plays"], 3) if r["plays"] else None
-
-    if sort == "played":
-        rows.sort(key=lambda r: (r["plays"], r["created_at"]), reverse=True)
-    elif sort == "completed":
-        rows.sort(key=lambda r: (r["completes"], r["created_at"]), reverse=True)
-    elif sort == "hardest":
-        # lowest win rate first, but only among levels with enough plays to mean
-        # something; unplayed levels sink to the bottom
-        rows.sort(key=lambda r: (r["plays"] >= 3, -(r["win_rate"] if r["win_rate"] is not None else 1),
-                                 r["failures"]), reverse=True)
-    else:  # new
-        rows.sort(key=lambda r: r["created_at"], reverse=True)
-
-    return {"levels": rows[offset:offset + limit], "sort": sort,
-            "limit": limit, "offset": offset, "total": len(rows)}
+    return {"levels": rows, "sort": sort,
+            "limit": limit, "offset": offset, "total": total}
 
 
 @app.get("/levels/{level_id}")
@@ -577,6 +645,20 @@ def log_interaction(data: InteractionCreate):
             "VALUES (?, ?, ?, ?, ?)",
             (user["id"], data.level_id, data.level_type, data.event, created_at),
         )
+        # keep the per-level read-model counters in the same transaction;
+        # 'load' events are logged but don't count toward outcomes
+        if data.event in ("death", "reset", "complete"):
+            cur.execute(
+                "INSERT INTO level_stats (level_id, level_type, deaths, resets, completes) "
+                "VALUES (?, ?, ?, ?, ?) "
+                "ON CONFLICT (level_id, level_type) DO UPDATE SET "
+                "  deaths = deaths + excluded.deaths, "
+                "  resets = resets + excluded.resets, "
+                "  completes = completes + excluded.completes",
+                (data.level_id, data.level_type,
+                 int(data.event == "death"), int(data.event == "reset"),
+                 int(data.event == "complete")),
+            )
         conn.commit()
     return {"status": "success", "event": data.event, "level_id": data.level_id,
             "level_type": data.level_type, "created_at": created_at}

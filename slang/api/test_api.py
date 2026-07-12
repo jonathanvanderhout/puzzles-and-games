@@ -136,7 +136,7 @@ r = client.get(f"/levels/{level_id}")
 check(r.status_code == 200 and r.json()["creator_name"] == "SwiftAxolotl7", "fetch shows creator name")
 check(r.json()["level_data"]["name"] == "Test Level", "user level data round-trips")
 check(r.json()["published"] is False, "draft reports published=false")
-check(r.json()["stats"]["loads"] == 0, "fresh level has zero stats")
+check(r.json()["stats"]["plays"] == 0, "fresh level has zero stats")
 
 # a draft is private — not in public browsing
 r = client.get("/levels?sort=new")
@@ -198,15 +198,21 @@ check(r.status_code == 400, "invalid level_type rejected 400")
 
 r = client.get(f"/levels/{level_id}/stats")
 s = r.json()
-check(s["loads"] == 3 and s["deaths"] == 2 and s["resets"] == 1 and s["completes"] == 1,
+check(s["deaths"] == 2 and s["resets"] == 1 and s["completes"] == 1,
       "per-level stat counts correct")
-check(s["completion_rate"] == round(1 / 3, 3), "completion_rate computed")
+check(s["plays"] == 4 and s["failures"] == 3, "plays/failures derived from outcomes (loads don't count)")
+check(s["win_rate"] == round(1 / 4, 3), "win_rate computed")
 
 # game-level interactions are tracked independently
 log(USER_SECRET, "forest-1", "game", "load")
 log(USER_SECRET, "forest-1", "game", "complete")
 gs = client.get("/levels/forest-1/stats?level_type=game").json()
-check(gs["loads"] == 1 and gs["completes"] == 1, "game-level stats tracked separately")
+check(gs["completes"] == 1 and gs["plays"] == 1, "game-level stats tracked separately")
+
+# creator's own listing carries the same aggregates (single query, no N+1)
+mine = client.get(f"/users/{USER_SECRET}/levels").json()["levels"][0]
+check(mine["stats"]["plays"] == 4 and mine["stats"]["win_rate"] == 0.25,
+      "creator listing carries per-level stats")
 
 r = client.get(f"/stats/{USER_SECRET}")
 check(r.status_code == 200 and r.json()["total_events"] == 9, "user history count (7 user + 2 game)")
@@ -216,6 +222,18 @@ r = client.get("/levels?sort=played")
 check(r.json()["levels"][0]["level_id"] == level_id, "sort=played ranks busiest level first")
 r = client.get("/levels?sort=completed")
 check(r.json()["levels"][0]["completes"] == 1, "sort=completed surfaces completed level")
+
+# pagination is real: limit/offset slice in SQL, total reports the full count
+r2 = client.post("/levels", json={"secret_id": OTHER_SECRET, "title": "Second", "level_data": SAMPLE_LEVEL})
+second_id = r2.json()["level_id"]
+client.post(f"/levels/{second_id}/publish", json={"secret_id": OTHER_SECRET})
+page = client.get("/levels?sort=new&limit=1&offset=0").json()
+check(len(page["levels"]) == 1 and page["total"] == 2, "limit=1 returns one level, total counts all")
+check(page["levels"][0]["level_id"] == second_id, "sort=new page 1 is the newest level")
+page2 = client.get("/levels?sort=new&limit=1&offset=1").json()
+check(page2["levels"][0]["level_id"] == level_id, "offset=1 returns the next level")
+r = client.request("DELETE", f"/levels/{second_id}", json={"secret_id": OTHER_SECRET})
+check(r.status_code == 200, "cleanup: second level deleted")
 
 # --- delete authorization -------------------------------------------------
 section("Level deletion authz")
@@ -233,7 +251,14 @@ cur = conn.cursor()
 
 tables = {r["name"] for r in cur.execute(
     "SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
-check({"users", "levels", "interactions"}.issubset(tables), "all three tables exist")
+check({"users", "levels", "interactions", "level_stats"}.issubset(tables), "all four tables exist")
+
+# the counters must mirror the raw interaction outcomes exactly
+row = cur.execute(
+    "SELECT deaths, resets, completes FROM level_stats WHERE level_id = ? AND level_type = 'user'",
+    (level_id,)).fetchone()
+check(row and row["deaths"] == 2 and row["resets"] == 1 and row["completes"] == 1,
+      "level_stats counters match logged interactions")
 
 # no admin flag on the users table anymore
 user_cols = {r["name"] for r in cur.execute("PRAGMA table_info(users)").fetchall()}
@@ -254,6 +279,21 @@ for tbl in ("users", "levels", "interactions"):
 print("  interactions by event:")
 for row in cur.execute("SELECT event, COUNT(*) n FROM interactions GROUP BY event ORDER BY event"):
     print(f"    {row['event']:>9}: {row['n']}")
+
+# level_stats is a rebuildable read model: drop it and init_db must backfill
+# it from the append-only interactions table
+cur.execute("DROP TABLE level_stats")
+conn.commit()
+conn.close()
+main.init_db()
+conn = sqlite3.connect(DB_PATH)
+conn.row_factory = sqlite3.Row
+cur = conn.cursor()
+row = cur.execute(
+    "SELECT deaths, resets, completes FROM level_stats WHERE level_id = ? AND level_type = 'user'",
+    (level_id,)).fetchone()
+check(row and row["deaths"] == 2 and row["resets"] == 1 and row["completes"] == 1,
+      "level_stats backfilled from interaction history")
 conn.close()
 
 # --- summary --------------------------------------------------------------
