@@ -8,7 +8,8 @@ import { PORTAL_R, GROUPS } from '../core.js';
 import { sfx } from '../audio/sfx.js';
 import { MATERIALS } from '../render/art.js';
 import { pointInPoly, polyWorldVerts, distToSeg } from './geometry.js';
-import { trackEvent, ownedRecordForWin, apiPublishRecord } from '../net/tracking.js';
+import { trackEvent, currentLevelRef, ownedRecordForWin, apiPublishRecord } from '../net/tracking.js';
+import { recordWin } from './progress.js';
 import { updateHud } from '../ui/hud.js';
 import { showWin, showReplayButton, showEditButton, showShareLevelButton } from '../ui/winScreen.js';
 import { finishRecording, hasReplay, endReplay } from './replay.js';
@@ -322,21 +323,29 @@ export function win(){
   // structure, not part of the score
   const applePegs = G.pegs.filter(p=>p.type!=='wood');
   const lit = applePegs.filter(p=>p.lit).length;
-  const perfect = applePegs.every(p=>p.lit) ? 'Perfect! ' : '';
-  trackEvent('complete');
+  const star = applePegs.every(p=>p.lit);     // every apple collected
+  const perfect = star ? 'Perfect! ' : '';
+  const timeMs = performance.now() - G.startT;
+  // red coins are collected as they're flown through; the leftover live ones
+  // tell us how many were missed
+  const redGot = G.redCoinTotal - G.coins.filter(c=>c.type==='red' && !c.dead).length;
+  trackEvent('complete', {timeMs, stats: {
+    apples: lit, apples_total: applePegs.length,
+    ...(G.redCoinTotal ? {red_coins: redGot, red_coins_total: G.redCoinTotal} : {}),
+    shots: G.shots, winds: G.windsSent,
+  }});
+  // remember the win locally so the level browser can mark it (✓ / ★)
+  if(!G.replaying) recordWin(currentLevelRef(), {star, timeMs});
   // beating your own level unlocks publishing it
   const owned = ownedRecordForWin();
   if(owned){ owned.beaten = true; persistCustom(); }
 
-  // red coins are collected as they're flown through; the leftover live ones
-  // tell us how many were missed
-  const redGot = G.redCoinTotal - G.coins.filter(c=>c.type==='red' && !c.dead).length;
   const stats = {
     apples: {lit, total: applePegs.length},
     redCoins: G.redCoinTotal ? {got: redGot, total: G.redCoinTotal} : null,
     shots: G.shots,
     winds: G.windsSent,
-    timeMs: performance.now() - G.startT,
+    timeMs,
   };
 
   // Title/subtitle and "Next level" both depend on which list you're playing.

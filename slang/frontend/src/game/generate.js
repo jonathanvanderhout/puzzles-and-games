@@ -11,7 +11,8 @@ import { MATERIALS } from '../render/art.js';
 import { triangulate, polyCentroid } from './geometry.js';
 import { attach } from './mechanics.js';
 import { beginAttempt, endReplay } from './replay.js';
-import { trackEvent } from '../net/tracking.js';
+import { trackEvent, currentLevelRef } from '../net/tracking.js';
+import { recordPlay } from './progress.js';
 import { updateHud } from '../ui/hud.js';
 
 export function makeWorld(){
@@ -336,6 +337,8 @@ export function reset(){
 // explicit restart (button / R key): records a 'reset' outcome for the attempt
 export function manualReset(){
   if(G.replaying){ endReplay(); reset(); return; }   // just bail out of the replay
-  trackEvent('reset');
+  trackEvent('reset', {timeMs: performance.now() - G.startT,
+                       stats: {apples: G.apples, shots: G.shots, winds: G.windsSent}});
+  recordPlay(currentLevelRef());   // an abandoned attempt still marks it "played"
   reset();
 }

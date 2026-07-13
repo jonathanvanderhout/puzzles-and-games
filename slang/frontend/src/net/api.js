@@ -85,16 +85,23 @@ export const SlangAPI = (function () {
     }
 
     // --- interaction tracking (fire-and-forget) ---
-    logInteraction(levelId, levelType, event) {
+    // extra: { timeMs, stats } — attempt duration + a small free-form blob
+    // (apples collected, shots, endless height, …) stored alongside the event
+    logInteraction(levelId, levelType, event, extra) {
       if (!levelId) return;
+      const body = {
+        secret_id: this.secretId, level_id: levelId,
+        level_type: levelType, event,
+      };
+      if (extra && extra.timeMs != null) body.time_ms = Math.round(extra.timeMs);
+      if (extra && extra.stats) body.stats = extra.stats;
       this._fetch('/interactions', {
         method: 'POST',
-        body: JSON.stringify({
-          secret_id: this.secretId, level_id: levelId,
-          level_type: levelType, event,
-        }),
+        body: JSON.stringify(body),
       }).catch(() => { /* tracking is best-effort */ });
     }
+    // per-level played/star/best-time summary for this account
+    getProgress() { return this._fetch(`/users/${this.secretId}/progress`); }
 
     // --- levels ---
     // Save a new level as a DRAFT; returns { level_id, published:false }.

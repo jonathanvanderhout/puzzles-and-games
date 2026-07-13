@@ -54,6 +54,7 @@ export function createLevelBrowser(cfg){
   const hasApi = cfg.hasApi || (()=>true);
   const isCurrent = cfg.isCurrent || (()=>false);
   const decorateCard = cfg.decorateCard || (()=>{});
+  const progressFor = cfg.progressFor || (()=>null);   // player progress marks (✓ / ★)
   const onSelect = cfg.onSelect;
   const S = Object.assign({}, DEFAULT_STRINGS, cfg.strings||{});
 
@@ -66,14 +67,23 @@ export function createLevelBrowser(cfg){
     if(text) list.innerHTML = '';
   }
 
-  // a lightweight card: title + optional badge + a chevron (campaign / your levels)
-  function simpleCard({title, badge, current, onPlay, ariaLabel}){
+  // the player's history with a level, as a quiet static badge:
+  // ★ all apples collected · ✓ beaten · "played" tried but not yet beaten
+  function marksHtml(p){
+    if(!p || !p.plays) return '';
+    if(p.star)     return ' <span class="cmBadge star" title="All apples collected">★</span>';
+    if(p.wins > 0) return ' <span class="cmBadge done" title="Beaten">✓</span>';
+    return ' <span class="cmBadge tried" title="Played, not yet beaten">played</span>';
+  }
+
+  // a lightweight card: title + optional badges + a chevron (campaign / your levels)
+  function simpleCard({title, badge, marks, current, onPlay, ariaLabel}){
     const card = document.createElement('button');
     card.className = 'cmCard' + (current ? ' current' : '');
     card.setAttribute('aria-label', ariaLabel || (S.verb + ' ' + title));
     const badgeHtml = badge ? ` <span class="cmBadge ${badge.cls}">${escapeHtml(badge.text)}</span>` : '';
     card.innerHTML =
-      `<div class="meta"><div class="title">${escapeHtml(title)}${badgeHtml}</div></div>` +
+      `<div class="meta"><div class="title">${escapeHtml(title)}${badgeHtml}${marks||''}</div></div>` +
       `<div class="cmGo" aria-hidden="true">${icon('chevron-right')}</div>`;
     card.onclick = ()=> onPlay();
     return card;
@@ -92,6 +102,7 @@ export function createLevelBrowser(cfg){
       const card = simpleCard({
         title: `${i+1}. ${L.name || 'Level'}`,
         badge: current ? {cls:'now', text:'Now'} : null,
+        marks: marksHtml(progressFor('campaign', L, i)),
         current, onPlay: ()=> onSelect({kind:'campaign', index:i, level:L}),
       });
       decorateCard(card, {kind:'campaign', index:i, item:L});
@@ -109,6 +120,7 @@ export function createLevelBrowser(cfg){
       const card = simpleCard({
         title: L.name || 'Untitled',
         badge: L.published ? {cls:'pub', text:'Published'} : {cls:'draft', text:'Draft'},
+        marks: marksHtml(progressFor('mine', L, i)),
         current, onPlay: ()=> onSelect({kind:'mine', index:i, level:L}),
         ariaLabel: `${S.verb} your level ${L.name || 'Untitled'} (${L.published ? 'published' : 'draft'})`,
       });
@@ -130,7 +142,7 @@ export function createLevelBrowser(cfg){
         + `${lv.plays||0} plays, ${cmPct(lv.win_rate)} win rate`);
       card.innerHTML = `
         <div class="meta">
-          <div class="title">${escapeHtml(lv.title || 'Untitled')}</div>
+          <div class="title">${escapeHtml(lv.title || 'Untitled')}${marksHtml(progressFor('community', lv, i))}</div>
           <div class="by">by ${escapeHtml(lv.creator_name || 'Unknown')}</div>
         </div>
         <div class="stats">

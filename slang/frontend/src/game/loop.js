@@ -17,7 +17,8 @@ import { startAutoShot } from './autoclimb.js';
 import { replayInject, finishRecording, hasReplay, endReplay } from './replay.js';
 import { draw } from '../render/draw.js';
 import { sfx } from '../audio/sfx.js';
-import { trackEvent } from '../net/tracking.js';
+import { trackEvent, currentLevelRef } from '../net/tracking.js';
+import { recordPlay } from './progress.js';
 import { updateHud, levelScore } from '../ui/hud.js';
 import { showDeath, showReplayButton, showEditButton } from '../ui/winScreen.js';
 import { axolotlAtRest, peek } from '../input/pointer.js';
@@ -434,18 +435,24 @@ function advanceOutro(){
 
 export function gameOver(){
   finishRecording();              // freeze the attempt's input stream for replay
-  trackEvent('death');
+  const timeMs = performance.now() - G.startT;
   // the death overlay is deferred (scheduleOutro below), so build its reveal now
   let deathInfo;
   if(G.gameMode==='endless'){
     const h = Math.max(0, Math.round(G.baseY - G.minY));
+    // a continuous run has no 'complete' — the death event carries how it went
+    trackEvent('death', {timeMs, stats: {height: h, apples: G.apples,
+                                         shots: G.shots, winds: G.windsSent}});
     G.bestH = Math.max(G.bestH, h);
     localStorage.setItem('slingBestH', G.bestH);
     deathInfo = {text: `Ouch! ${h} m · ${G.apples} · Best: ${G.bestH} m`,
                  againLabel: 'Climb again'};
   } else {
+    trackEvent('death', {timeMs, stats: {apples: G.apples,
+                                         shots: G.shots, winds: G.windsSent}});
     deathInfo = {text: 'Ouch! That stings.', againLabel: 'Try again'};
   }
+  if(!G.replaying) recordPlay(currentLevelRef());   // "played" mark, even unwon
   updateHud();
   // stay ragdoll during the outro beat: a little death-hop, then physics keeps
   // it tumbling and flopping while the screen holds. Restore solid collisions in

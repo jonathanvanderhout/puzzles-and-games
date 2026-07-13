@@ -13,7 +13,8 @@ import { STYLE, PRESETS } from './config/theme.js';
 import { sfx, toggleMute } from './audio/sfx.js';
 import { G, persistCustom, ALL } from './state.js';
 import { cv, ctx, W, H, S, mx, my, DT, START, CAM_LINE, SPIKE_H, FLY, GROUPS, PORTAL_R, trunksFor } from './core.js';
-import { trackEvent, ownedRecordForWin, coreSig, cleanLevel, apiPublishRecord, syncLevelToApi } from './net/tracking.js';
+import { trackEvent, levelRefFor, ownedRecordForWin, coreSig, cleanLevel, apiPublishRecord, syncLevelToApi } from './net/tracking.js';
+import { progressFor, syncServerProgress } from './game/progress.js';
 import {
   cancelAim, surfaceAnchor, nearSurface, followAnchor, release, clampAim,
   puff, burst, attach, reachedExit, win, showPublishOnWin,
@@ -211,7 +212,12 @@ nameBtn.onclick = ()=>{
   SlangAPI.showNameChanger(()=> refreshNameBtn());
 };
 refreshNameBtn();
-if(SlangAPI) SlangAPI.initUser().then(refreshNameBtn).catch(()=>{});
+if(SlangAPI) SlangAPI.initUser().then(()=>{
+  refreshNameBtn();
+  // pull this account's played/★ history into the local store, then repaint
+  // the level browser in case it's already showing
+  syncServerProgress().then(buildLevelSelect);
+}).catch(()=>{});
 
 
 
@@ -481,6 +487,11 @@ const levelBrowser = createLevelBrowser({
   isCurrent: (kind, i)=>
     kind==='campaign' ? cmIsCurrent(i) :
     kind==='mine'     ? cmIsCurrent(G.LEVELS.length + i) : false,
+  // played/★ marks — local progress is keyed by the same refs tracking logs
+  // under (campaign slugs, custom-<name>, community server ids)
+  progressFor: (kind, item, i)=>
+    kind==='community' ? progressFor({id:item.level_id, type:'user'})
+                       : progressFor(levelRefFor(item, kind==='mine' ? G.LEVELS.length + i : i)),
   onSelect: (info)=>{
     if(info.kind==='campaign') playIndex(info.index);           // switches to Play
     else if(info.kind==='mine') playIndex(G.LEVELS.length + info.index);

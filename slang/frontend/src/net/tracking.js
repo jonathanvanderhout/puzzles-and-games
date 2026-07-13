@@ -8,24 +8,31 @@ import { buildLevelSelect } from '../ui/levelBrowser.js';
 export function slugify(s){
   return (s||'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'') || 'level';
 }
+// the tracking identity of one campaign/custom level record — shared with the
+// level browser so its played/★ marks key exactly like the events we log
+export function levelRefFor(L, index){
+  const name = slugify(L.name || ('level-'+((index??0)+1)));
+  return L.custom ? {id:'custom-'+name, type:'user'} : {id:L.slug || name, type:'game'};
+}
 // Identify the level being played. Campaign levels are 'game' levels (keyed by
 // their server slug); localStorage customs are 'user' levels; designer drafts
-// aren't tracked.
+// aren't tracked. Continuous modes are 'game' levels keyed by their mode
+// ('endless-fling' / 'endless-fly' — pre-Fly rows used the plain 'endless' id).
 export function currentLevelRef(){
-  if(G.gameMode==='endless') return {id:'endless', type:'game'};
+  if(G.gameMode==='endless') return {id:'endless-'+G.endlessKind, type:'game'};
   if(G.testing) return null;
   // someone else's published level — stats land on its server level_id so the
   // creator's win/loss numbers reflect everyone's plays
   if(G.communityLevel) return {id:G.communityLevel.apiId, type:'user'};
   const L = ALL()[G.level];
   if(!L) return null;
-  const name = slugify(L.name || ('level-'+(G.level+1)));
-  return L.custom ? {id:'custom-'+name, type:'user'} : {id:L.slug || name, type:'game'};
+  return levelRefFor(L, G.level);
 }
-export function trackEvent(event){
+// extra: { timeMs, stats } — outcome events report how the attempt went
+export function trackEvent(event, extra){
   if(G.replaying) return;   // a replay is not a fresh play — don't skew the stats
   const ref = currentLevelRef();
-  if(ref && SlangAPI) SlangAPI.logInteraction(ref.id, ref.type, event);
+  if(ref && SlangAPI) SlangAPI.logInteraction(ref.id, ref.type, event, extra);
 }
 
 // signature of a level's playable content (ignores API bookkeeping), so a

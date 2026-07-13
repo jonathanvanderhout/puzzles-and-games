@@ -48,6 +48,12 @@ SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 INTERACTION_EVENTS = {"load", "death", "reset", "complete"}
 LEVEL_TYPES = {"game", "user"}
 
+# sanity bounds on the optional per-event telemetry. Out-of-range values are
+# DROPPED (not 400d) — tracking is fire-and-forget on the client, so a bad
+# field must never cost us the whole event.
+MAX_TIME_MS = 24 * 60 * 60 * 1000          # nobody plays one attempt for a day
+MAX_STATS_JSON = 2000                      # serialized stats blob size cap
+
 app = FastAPI(title="Slang API")
 app.add_middleware(
     CORSMiddleware,
@@ -164,6 +170,12 @@ def init_db():
 
         # Every gameplay touch. level_id references a game slug OR a user
         # level_id; level_type disambiguates. Kept append-only on purpose.
+        #   time_ms — how long the attempt ran (all outcome events carry it)
+        #   star    — complete with every apple collected (denormalised from
+        #             stats at insert time so aggregates never parse JSON)
+        #   stats   — small free-form JSON blob per event (apples, shots,
+        #             endless height, …); schema-less so new modes can report
+        #             new numbers without a migration
         cur.execute("""
             CREATE TABLE IF NOT EXISTS interactions (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -171,10 +183,20 @@ def init_db():
                 level_id TEXT NOT NULL,
                 level_type TEXT NOT NULL,
                 event TEXT NOT NULL,
+                time_ms INTEGER,
+                star INTEGER NOT NULL DEFAULT 0,
+                stats TEXT,
                 created_at TEXT NOT NULL,
                 FOREIGN KEY (user_id) REFERENCES users (id)
             )
         """)
+        inter_cols = {r["name"] for r in cur.execute("PRAGMA table_info(interactions)").fetchall()}
+        if "time_ms" not in inter_cols:
+            cur.execute("ALTER TABLE interactions ADD COLUMN time_ms INTEGER")
+        if "star" not in inter_cols:
+            cur.execute("ALTER TABLE interactions ADD COLUMN star INTEGER NOT NULL DEFAULT 0")
+        if "stats" not in inter_cols:
+            cur.execute("ALTER TABLE interactions ADD COLUMN stats TEXT")
 
         # Per-level outcome counters, bumped in the same transaction as each
         # interaction insert. The interactions table stays the append-only
@@ -190,18 +212,72 @@ def init_db():
                 deaths INTEGER NOT NULL DEFAULT 0,
                 resets INTEGER NOT NULL DEFAULT 0,
                 completes INTEGER NOT NULL DEFAULT 0,
+                stars INTEGER NOT NULL DEFAULT 0,
+                timed_completes INTEGER NOT NULL DEFAULT 0,
+                sum_time_ms INTEGER NOT NULL DEFAULT 0,
+                best_time_ms INTEGER,
                 PRIMARY KEY (level_id, level_type)
             )
         """)
+        stat_cols = {r["name"] for r in cur.execute("PRAGMA table_info(level_stats)").fetchall()}
+        if "stars" not in stat_cols:
+            cur.execute("ALTER TABLE level_stats ADD COLUMN stars INTEGER NOT NULL DEFAULT 0")
+        if "timed_completes" not in stat_cols:
+            cur.execute("ALTER TABLE level_stats ADD COLUMN timed_completes INTEGER NOT NULL DEFAULT 0")
+        if "sum_time_ms" not in stat_cols:
+            cur.execute("ALTER TABLE level_stats ADD COLUMN sum_time_ms INTEGER NOT NULL DEFAULT 0")
+        if "best_time_ms" not in stat_cols:
+            cur.execute("ALTER TABLE level_stats ADD COLUMN best_time_ms INTEGER")
         if not had_stats:
             # one-time backfill from the existing interaction history
             cur.execute("""
-                INSERT INTO level_stats (level_id, level_type, deaths, resets, completes)
+                INSERT INTO level_stats (level_id, level_type, deaths, resets, completes,
+                                         stars, timed_completes, sum_time_ms, best_time_ms)
                 SELECT level_id, level_type,
-                       SUM(event = 'death'), SUM(event = 'reset'), SUM(event = 'complete')
+                       SUM(event = 'death'), SUM(event = 'reset'), SUM(event = 'complete'),
+                       SUM(event = 'complete' AND star = 1),
+                       SUM(event = 'complete' AND time_ms IS NOT NULL),
+                       COALESCE(SUM(CASE WHEN event = 'complete' THEN time_ms END), 0),
+                       MIN(CASE WHEN event = 'complete' THEN time_ms END)
                 FROM interactions
                 WHERE event IN ('death', 'reset', 'complete')
                 GROUP BY level_id, level_type
+            """)
+
+        # Per-player progress, the read model behind the level browser's
+        # played/star marks (GET /users/{secret_id}/progress). Upserted in the
+        # same transaction as each interaction insert, so reading a player's
+        # whole progress is O(levels they touched), never a history scan.
+        had_progress = cur.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='user_progress'"
+        ).fetchone()
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS user_progress (
+                user_id INTEGER NOT NULL,
+                level_id TEXT NOT NULL,
+                level_type TEXT NOT NULL,
+                plays INTEGER NOT NULL DEFAULT 0,
+                completes INTEGER NOT NULL DEFAULT 0,
+                stars INTEGER NOT NULL DEFAULT 0,
+                best_time_ms INTEGER,
+                last_played_at TEXT,
+                PRIMARY KEY (user_id, level_id, level_type),
+                FOREIGN KEY (user_id) REFERENCES users (id)
+            )
+        """)
+        if not had_progress:
+            # one-time backfill from the existing interaction history
+            cur.execute("""
+                INSERT INTO user_progress (user_id, level_id, level_type, plays,
+                                           completes, stars, best_time_ms, last_played_at)
+                SELECT user_id, level_id, level_type,
+                       SUM(event IN ('death', 'reset', 'complete')),
+                       SUM(event = 'complete'),
+                       SUM(event = 'complete' AND star = 1),
+                       MIN(CASE WHEN event = 'complete' THEN time_ms END),
+                       MAX(created_at)
+                FROM interactions
+                GROUP BY user_id, level_id, level_type
             """)
 
         cur.execute("CREATE INDEX IF NOT EXISTS idx_levels_creator ON levels (creator_id)")
@@ -304,7 +380,8 @@ def level_stats(level_id: str, level_type: str) -> dict:
     with get_db() as conn:
         cur = conn.cursor()
         cur.execute(
-            "SELECT deaths, resets, completes FROM level_stats "
+            "SELECT deaths, resets, completes, stars, timed_completes, "
+            "       sum_time_ms, best_time_ms FROM level_stats "
             "WHERE level_id = ? AND level_type = ?",
             (level_id, level_type),
         )
@@ -312,6 +389,8 @@ def level_stats(level_id: str, level_type: str) -> dict:
     deaths = row["deaths"] if row else 0
     resets = row["resets"] if row else 0
     completes = row["completes"] if row else 0
+    stars = row["stars"] if row else 0
+    timed = row["timed_completes"] if row else 0
     failures = deaths + resets
     plays = failures + completes
     return {
@@ -320,10 +399,14 @@ def level_stats(level_id: str, level_type: str) -> dict:
         "deaths": deaths,
         "resets": resets,
         "completes": completes,
+        "stars": stars,                    # wins with every apple collected
         "failures": failures,
         "plays": plays,
         # how often an attempt ends in a win — handy for ranking
         "win_rate": round(completes / plays, 3) if plays else None,
+        # completion-time aggregates (only completes that reported a time)
+        "avg_time_ms": round(row["sum_time_ms"] / timed) if row and timed else None,
+        "best_time_ms": row["best_time_ms"] if row else None,
     }
 
 
@@ -362,6 +445,8 @@ class InteractionCreate(BaseModel):
     level_id: str
     level_type: str
     event: str
+    time_ms: int | None = None    # attempt duration; outcome events carry it
+    stats: dict | None = None     # small free-form per-event blob (apples, height, …)
 
 
 # --- Routes: root ---------------------------------------------------------
@@ -407,7 +492,8 @@ def get_user_levels(secret_id: str):
             "SELECT l.level_id, l.title, l.published, l.created_at, l.updated_at, "
             "       COALESCE(s.deaths, 0)    AS deaths, "
             "       COALESCE(s.resets, 0)    AS resets, "
-            "       COALESCE(s.completes, 0) AS completes "
+            "       COALESCE(s.completes, 0) AS completes, "
+            "       COALESCE(s.stars, 0)     AS stars "
             "FROM levels l "
             "LEFT JOIN level_stats s ON s.level_id = l.level_id AND s.level_type = 'user' "
             "WHERE l.creator_id = ? ORDER BY l.created_at DESC",
@@ -430,6 +516,7 @@ def get_user_levels(secret_id: str):
                 "deaths": row["deaths"],
                 "resets": row["resets"],
                 "completes": row["completes"],
+                "stars": row["stars"],
                 "failures": failures,
                 "plays": plays,
                 "win_rate": round(row["completes"] / plays, 3) if plays else None,
@@ -563,6 +650,7 @@ def list_levels(
                        COALESCE(s.deaths, 0)    AS deaths,
                        COALESCE(s.resets, 0)    AS resets,
                        COALESCE(s.completes, 0) AS completes,
+                       COALESCE(s.stars, 0)     AS stars,
                        COALESCE(s.deaths, 0) + COALESCE(s.resets, 0) AS failures,
                        COALESCE(s.deaths, 0) + COALESCE(s.resets, 0)
                          + COALESCE(s.completes, 0) AS plays
@@ -629,7 +717,13 @@ def delete_level(level_id: str, data: LevelDelete):
 # --- Routes: interactions -------------------------------------------------
 @app.post("/interactions")
 def log_interaction(data: InteractionCreate):
-    """Record one gameplay event (load / death / reset / complete)."""
+    """Record one gameplay event (load / death / reset / complete).
+
+    Optional telemetry rides along: `time_ms` (attempt duration) and `stats`
+    (a small free-form blob — apples collected, shots, endless height, …).
+    Out-of-range telemetry is dropped rather than rejected: the client fires
+    and forgets, so a bad field must never lose the event itself.
+    """
     if data.event not in INTERACTION_EVENTS:
         raise HTTPException(status_code=400, detail=f"Unknown event: {data.event}")
     if data.level_type not in LEVEL_TYPES:
@@ -638,30 +732,76 @@ def log_interaction(data: InteractionCreate):
         raise HTTPException(status_code=400, detail="level_id is required")
     user = get_or_create_user(data.secret_id)
     created_at = now_iso()
+
+    time_ms = data.time_ms
+    if time_ms is not None and not (0 <= time_ms <= MAX_TIME_MS):
+        time_ms = None
+    stats_json = None
+    if data.stats:
+        blob = json.dumps(data.stats, separators=(",", ":"))
+        if len(blob) <= MAX_STATS_JSON:
+            stats_json = blob
+
+    # a "star" completion collected every apple — denormalised here so the
+    # counters (and the browser's ★ marks) never have to parse stats JSON
+    star = 0
+    if data.event == "complete" and data.stats:
+        apples, total = data.stats.get("apples"), data.stats.get("apples_total")
+        if isinstance(apples, int) and isinstance(total, int) and total > 0 and apples >= total:
+            star = 1
+
     with get_db() as conn:
         cur = conn.cursor()
         cur.execute(
-            "INSERT INTO interactions (user_id, level_id, level_type, event, created_at) "
-            "VALUES (?, ?, ?, ?, ?)",
-            (user["id"], data.level_id, data.level_type, data.event, created_at),
+            "INSERT INTO interactions (user_id, level_id, level_type, event, "
+            "                          time_ms, star, stats, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (user["id"], data.level_id, data.level_type, data.event,
+             time_ms, star, stats_json, created_at),
         )
-        # keep the per-level read-model counters in the same transaction;
+        # keep the read-model counters in the same transaction;
         # 'load' events are logged but don't count toward outcomes
         if data.event in ("death", "reset", "complete"):
+            complete_time = time_ms if data.event == "complete" else None
             cur.execute(
-                "INSERT INTO level_stats (level_id, level_type, deaths, resets, completes) "
-                "VALUES (?, ?, ?, ?, ?) "
+                "INSERT INTO level_stats (level_id, level_type, deaths, resets, completes, "
+                "                         stars, timed_completes, sum_time_ms, best_time_ms) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT (level_id, level_type) DO UPDATE SET "
                 "  deaths = deaths + excluded.deaths, "
                 "  resets = resets + excluded.resets, "
-                "  completes = completes + excluded.completes",
+                "  completes = completes + excluded.completes, "
+                "  stars = stars + excluded.stars, "
+                "  timed_completes = timed_completes + excluded.timed_completes, "
+                "  sum_time_ms = sum_time_ms + excluded.sum_time_ms, "
+                "  best_time_ms = CASE "
+                "    WHEN excluded.best_time_ms IS NULL THEN best_time_ms "
+                "    WHEN best_time_ms IS NULL THEN excluded.best_time_ms "
+                "    ELSE MIN(best_time_ms, excluded.best_time_ms) END",
                 (data.level_id, data.level_type,
                  int(data.event == "death"), int(data.event == "reset"),
-                 int(data.event == "complete")),
+                 int(data.event == "complete"), star,
+                 int(complete_time is not None), complete_time or 0, complete_time),
+            )
+            cur.execute(
+                "INSERT INTO user_progress (user_id, level_id, level_type, plays, "
+                "                           completes, stars, best_time_ms, last_played_at) "
+                "VALUES (?, ?, ?, 1, ?, ?, ?, ?) "
+                "ON CONFLICT (user_id, level_id, level_type) DO UPDATE SET "
+                "  plays = plays + 1, "
+                "  completes = completes + excluded.completes, "
+                "  stars = stars + excluded.stars, "
+                "  best_time_ms = CASE "
+                "    WHEN excluded.best_time_ms IS NULL THEN best_time_ms "
+                "    WHEN best_time_ms IS NULL THEN excluded.best_time_ms "
+                "    ELSE MIN(best_time_ms, excluded.best_time_ms) END, "
+                "  last_played_at = excluded.last_played_at",
+                (user["id"], data.level_id, data.level_type,
+                 int(data.event == "complete"), star, complete_time, created_at),
             )
         conn.commit()
     return {"status": "success", "event": data.event, "level_id": data.level_id,
-            "level_type": data.level_type, "created_at": created_at}
+            "level_type": data.level_type, "star": bool(star), "created_at": created_at}
 
 
 @app.get("/levels/{level_id}/stats")
@@ -669,21 +809,59 @@ def get_level_stats(level_id: str, level_type: str = Query("user", pattern="^(ga
     return level_stats(level_id, level_type)
 
 
-@app.get("/stats/{secret_id}")
-def get_user_stats(secret_id: str):
-    """A single player's interaction history (most recent first)."""
+@app.get("/users/{secret_id}/progress")
+def get_user_progress(secret_id: str):
+    """One row per level this player has finished an attempt on — the data
+    behind the level browser's played/★ marks. Reads the user_progress
+    read model, so the cost is O(levels touched), not O(history)."""
     user = get_user_by_secret(secret_id)
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
     with get_db() as conn:
         cur = conn.cursor()
         cur.execute(
-            "SELECT level_id, level_type, event, created_at FROM interactions "
-            "WHERE user_id = ? ORDER BY created_at DESC",
+            "SELECT level_id, level_type, plays, completes, stars, "
+            "       best_time_ms, last_played_at "
+            "FROM user_progress WHERE user_id = ?",
             (user["id"],),
         )
-        events = [dict(r) for r in cur.fetchall()]
-    return {"public_name": user["public_name"], "events": events, "total_events": len(events)}
+        rows = [dict(r) for r in cur.fetchall()]
+    for r in rows:
+        r["completed"] = r["completes"] > 0
+        r["star"] = r["stars"] > 0
+    return {"public_name": user["public_name"], "progress": rows, "count": len(rows)}
+
+
+@app.get("/stats/{secret_id}")
+def get_user_stats(
+    secret_id: str,
+    limit: int = Query(100, ge=1, le=1000),
+    offset: int = Query(0, ge=0),
+):
+    """A single player's interaction history (most recent first), paginated —
+    the raw history grows forever, so it must never be returned whole."""
+    user = get_user_by_secret(secret_id)
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    with get_db() as conn:
+        cur = conn.cursor()
+        cur.execute(
+            "SELECT level_id, level_type, event, time_ms, star, stats, created_at "
+            "FROM interactions WHERE user_id = ? "
+            "ORDER BY id DESC LIMIT ? OFFSET ?",
+            (user["id"], limit, offset),
+        )
+        events = []
+        for r in cur.fetchall():
+            e = dict(r)
+            e["star"] = bool(e["star"])
+            e["stats"] = json.loads(e["stats"]) if e["stats"] else None
+            events.append(e)
+        total = cur.execute(
+            "SELECT COUNT(*) FROM interactions WHERE user_id = ?", (user["id"],)
+        ).fetchone()[0]
+    return {"public_name": user["public_name"], "events": events,
+            "limit": limit, "offset": offset, "total_events": total}
 
 
 if __name__ == "__main__":

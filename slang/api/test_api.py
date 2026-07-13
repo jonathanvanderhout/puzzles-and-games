@@ -235,6 +235,51 @@ check(page2["levels"][0]["level_id"] == level_id, "offset=1 returns the next lev
 r = client.request("DELETE", f"/levels/{second_id}", json={"secret_id": OTHER_SECRET})
 check(r.status_code == 200, "cleanup: second level deleted")
 
+# --- interaction telemetry: time_ms, stats blob, star -----------------------
+section("Interaction telemetry (time / stats / star)")
+def log_full(event, extra):
+    return client.post("/interactions", json={
+        "secret_id": USER_SECRET, "level_id": "forest-2", "level_type": "game",
+        "event": event, **extra})
+
+r = log_full("complete", {"time_ms": 12345,
+                          "stats": {"apples": 5, "apples_total": 5, "shots": 7}})
+check(r.status_code == 200 and r.json()["star"] is True,
+      "complete with all apples earns a star")
+r = log_full("complete", {"time_ms": 20000, "stats": {"apples": 3, "apples_total": 5}})
+check(r.json()["star"] is False, "complete missing apples earns no star")
+r = log_full("death", {"time_ms": 5000, "stats": {"height": 42, "apples": 3}})
+check(r.status_code == 200, "death carries time + free-form stats")
+r = log_full("complete", {"time_ms": -5})
+check(r.status_code == 200, "absurd time_ms dropped, event still recorded")
+
+s = client.get("/levels/forest-2/stats?level_type=game").json()
+check(s["completes"] == 3 and s["stars"] == 1, "level stats count completes + stars")
+check(s["best_time_ms"] == 12345, "best completion time tracked")
+check(s["avg_time_ms"] == round((12345 + 20000) / 2),
+      "avg completion time over timed completes only")
+
+# per-player progress read model (drives the browser's played/star marks)
+r = client.get(f"/users/{USER_SECRET}/progress")
+check(r.status_code == 200 and r.json()["count"] == 3,
+      "progress has one row per level touched")
+prog = {p["level_id"]: p for p in r.json()["progress"]}
+f2 = prog["forest-2"]
+check(f2["plays"] == 4 and f2["completes"] == 3 and f2["star"] is True
+      and f2["best_time_ms"] == 12345, "progress row aggregates plays/stars/best time")
+check(prog[level_id]["completed"] is True, "user-level progress marks completion")
+r = client.get("/users/nobody/progress")
+check(r.status_code == 404, "progress for unknown user 404")
+
+# raw history is paginated and round-trips the stats blob
+h = client.get(f"/stats/{USER_SECRET}?limit=2").json()
+check(len(h["events"]) == 2 and h["total_events"] == 13, "history pagination + total")
+check(h["events"][0]["stats"] is None or isinstance(h["events"][0]["stats"], dict),
+      "history stats field decodes to JSON")
+newest = client.get(f"/stats/{USER_SECRET}?limit=1").json()["events"][0]
+check(newest["event"] == "complete" and newest["time_ms"] is None,
+      "newest event first; dropped time stays null")
+
 # --- delete authorization -------------------------------------------------
 section("Level deletion authz")
 r = client.request("DELETE", f"/levels/{level_id}", json={"secret_id": OTHER_SECRET})
@@ -251,7 +296,8 @@ cur = conn.cursor()
 
 tables = {r["name"] for r in cur.execute(
     "SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
-check({"users", "levels", "interactions", "level_stats"}.issubset(tables), "all four tables exist")
+check({"users", "levels", "interactions", "level_stats", "user_progress"}.issubset(tables),
+      "all five tables exist")
 
 # the counters must mirror the raw interaction outcomes exactly
 row = cur.execute(
@@ -265,7 +311,7 @@ user_cols = {r["name"] for r in cur.execute("PRAGMA table_info(users)").fetchall
 check("is_admin" not in user_cols, "users table has no is_admin column")
 
 n_inter = cur.execute("SELECT COUNT(*) FROM interactions").fetchone()[0]
-check(n_inter == 9, "interactions rows persisted (9)")
+check(n_inter == 13, "interactions rows persisted (13)")
 
 # interactions are append-only: deleting the level must NOT delete its history
 n_after_delete = cur.execute(
@@ -280,9 +326,10 @@ print("  interactions by event:")
 for row in cur.execute("SELECT event, COUNT(*) n FROM interactions GROUP BY event ORDER BY event"):
     print(f"    {row['event']:>9}: {row['n']}")
 
-# level_stats is a rebuildable read model: drop it and init_db must backfill
-# it from the append-only interactions table
+# level_stats and user_progress are rebuildable read models: drop them and
+# init_db must backfill both from the append-only interactions table
 cur.execute("DROP TABLE level_stats")
+cur.execute("DROP TABLE user_progress")
 conn.commit()
 conn.close()
 main.init_db()
@@ -294,6 +341,16 @@ row = cur.execute(
     (level_id,)).fetchone()
 check(row and row["deaths"] == 2 and row["resets"] == 1 and row["completes"] == 1,
       "level_stats backfilled from interaction history")
+row = cur.execute(
+    "SELECT stars, best_time_ms, timed_completes FROM level_stats "
+    "WHERE level_id = 'forest-2' AND level_type = 'game'").fetchone()
+check(row and row["stars"] == 1 and row["best_time_ms"] == 12345 and row["timed_completes"] == 2,
+      "level_stats backfill recovers stars + completion times")
+row = cur.execute(
+    "SELECT plays, completes, stars, best_time_ms FROM user_progress "
+    "WHERE level_id = 'forest-2' AND level_type = 'game'").fetchone()
+check(row and row["plays"] == 4 and row["completes"] == 3 and row["stars"] == 1
+      and row["best_time_ms"] == 12345, "user_progress backfilled from interaction history")
 conn.close()
 
 # --- summary --------------------------------------------------------------
