@@ -20,6 +20,7 @@ const browseBtn = document.getElementById('winBrowse');
 const editBtn   = document.getElementById('editLevelBtn');
 const replayBtn = document.getElementById('replayBtn');
 const shareBtn  = document.getElementById('shareBtn');
+const shareLevelBtn = document.getElementById('shareLevelBtn');
 // owned by game/videoExport.js; hidden here so fresh end screens never show a
 // stale "video ready" row (touching the element directly avoids an import cycle
 // through replay.js)
@@ -50,6 +51,35 @@ export function showReplayButton(on){
   replayBtn.style.display = on ? '' : 'none';
   shareBtn.style.display  = (on && videoOK) ? '' : 'none';
 }
+
+// Share level — a plain link (?level=<id>) anyone can open to play this level.
+// Callers pass the server level_id when the level is shareable (a published
+// community level, or your own once it's published), or null to hide it.
+let shareLevelId = null;
+export function showShareLevelButton(levelId){
+  shareLevelId = levelId || null;
+  shareLevelBtn.style.display = shareLevelId ? '' : 'none';
+  shareLevelBtn.innerHTML = icon('link') + ' Share level';
+}
+function levelUrl(){
+  return `${location.origin}${location.pathname}?level=${encodeURIComponent(shareLevelId)}`;
+}
+shareLevelBtn.onclick = async ()=>{
+  if(!shareLevelId) return;
+  const url = levelUrl();
+  // native share sheet where it exists (mobile); otherwise copy the link
+  if(navigator.share){
+    try{ await navigator.share({url}); return; }
+    catch(e){ if(e.name==='AbortError') return; /* else fall through to copy */ }
+  }
+  try{
+    await navigator.clipboard.writeText(url);
+    shareLevelBtn.innerHTML = icon('check') + ' Link copied';
+  }catch(e){
+    // clipboard blocked — as a last resort show the link so it can be copied by hand
+    prompt('Copy this link:', url);
+  }
+};
 
 // pretty-print a completion time: "12.4s" under a minute, "1:23" beyond
 function fmtTime(ms){
@@ -86,6 +116,7 @@ export function showWin(info){
   editBtn.style.display = 'none';            // callers re-show it via showEditButton
   replayBtn.style.display = 'none';          // callers re-show it via showReplayButton
   shareBtn.style.display = 'none';
+  showShareLevelButton(null);                // callers re-show it when shareable
   videoReady.style.display = 'none';
   againBtn.textContent = 'Try again';
   msg.classList.add('win');
@@ -101,6 +132,7 @@ export function showDeath(info){
   editBtn.style.display = 'none';            // callers re-show it via showEditButton
   replayBtn.style.display = 'none';          // callers re-show it via showReplayButton
   shareBtn.style.display = 'none';
+  showShareLevelButton(null);
   videoReady.style.display = 'none';
   msgtext.textContent = info.text;
   againBtn.textContent = info.againLabel;

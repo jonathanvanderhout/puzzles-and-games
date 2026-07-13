@@ -22,6 +22,7 @@ import { G } from '../state.js';
 import { cv, ctx, W, H } from '../core.js';
 import { setSfxTarget } from '../audio/sfx.js';
 import { startReplay, endReplay, hasReplay, onReplayEnd, replayTicks } from './replay.js';
+import { manualReset } from './generate.js';
 import { tick } from './loop.js';
 import { draw } from '../render/draw.js';
 
@@ -112,6 +113,10 @@ export async function exportReplayVideo(){
 
 // leaving the play view discards the export
 export function abortExport(){ if(job) job.aborted = true; }
+// clicking the RENDERING badge cancels in place: abort the job and hand the
+// player a fresh attempt (the replay bail inside manualReset ends the tape,
+// which the onReplayEnd hook below turns into job.aborted as well)
+recBadge.onclick = ()=> { abortExport(); if(G.replaying) manualReset(); };
 
 async function render(){
   const total = replayTicks() + TAIL_TICKS;

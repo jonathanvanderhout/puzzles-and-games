@@ -20,7 +20,7 @@ import {
   patrolOffset, portalHop,
 } from './game/mechanics.js';
 import { genPegsUpTo, genFlyUpTo, reset, manualReset } from './game/generate.js';
-import { startReplay } from './game/replay.js';
+import { startReplay, endReplay } from './game/replay.js';
 import { exportReplayVideo, abortExport, videoSupported } from './game/videoExport.js';
 import { startAutoShot, setAuto, autoBtn } from './game/autoclimb.js';
 import { CONTINUOUS_MODES, continuousMode } from './game/modes.js';
@@ -71,11 +71,15 @@ function setView(v){
   if(v === 'home') document.getElementById('homeBest').textContent = G.bestH;  // refresh the menu stat
 }
 function goPlay(){ setView('play'); }
-function goHome(){ abortExport(); setView('home'); }   // leaving Play discards an in-flight video
+// leaving Play discards an in-flight video and ends any running replay —
+// G.replaying must never outlive the run it belongs to, or the next level
+// (any mode) starts with the old replay still injecting input
+function goHome(){ abortExport(); endReplay(); setView('home'); }
 // Back returns to the front door — every non-home view sits one level in —
 // except while playtesting a level you're designing, where "back" means back
 // to the editor you came from (reopening it restores the level under test).
 document.getElementById('barBack').onclick = ()=>{
+  endReplay();   // backing out of a replayed test run must not leak replay mode
   if(G.testing){ editBtn.click(); return; }
   goHome();
 };
@@ -84,10 +88,22 @@ document.addEventListener('keydown', e=>{
   if(e.key==='Escape' && (v==='levels' || v==='modes' || v==='settings')) goHome();
 });
 
+// Keep the address bar shareable: while a server-hosted community level is
+// loaded the URL carries ?level=<id> — the exact link the win screen's Share
+// button hands out — so copying from the navbar works too. Cleared for every
+// other mode. replaceState, so none of this pollutes Back-button history.
+function syncLevelUrl(id){
+  const u = new URL(location.href);
+  if(id) u.searchParams.set('level', id);
+  else u.searchParams.delete('level');
+  history.replaceState(null, '', u);
+}
+
 // A "mode key" is either 'levels' or one of the CONTINUOUS_MODES keys (which are
 // exactly the G.endlessKind values) — so setMode/pickMode take any mode uniformly.
 function modeKey(){ return G.gameMode==='levels' ? 'levels' : G.endlessKind; }
 function syncModeUI(){
+  syncLevelUrl(G.communityLevel ? G.communityLevel.apiId : null);
   const lv = G.gameMode==='levels';
   const key = modeKey();
   // the Continuous selector cards reflect the CURRENT mode (harmless off-screen)
@@ -496,6 +512,20 @@ function cmOpen(){
   setView('levels');
   levelBrowser.selectSource(levelBrowser.source());   // re-render the last-used source
 }
+
+// Deep link: a shared ?level=<id> URL (the win screen's "Share level" button)
+// drops the visitor straight into that community level. Best-effort like the
+// rest of the API surface — a dead or unpublished link just leaves them on Home.
+async function loadSharedLevel(){
+  const id = new URLSearchParams(location.search).get('level');
+  if(!id || !SlangAPI) return;
+  try{
+    const full = await SlangAPI.getLevel(id);
+    playCommunityLevel({ apiId: full.level_id, data: full.level_data,
+      title: full.title, creator: full.creator_name });
+  }catch(e){ /* bad link or offline — stay on the Home screen */ }
+}
+loadSharedLevel();
 // Win-screen actions. "Next level" depends on which list you're playing: a
 // community level walks the browsed community list; campaign / your-own levels
 // advance by index through ALL(). win() only shows the button when a next exists.
@@ -586,6 +616,7 @@ editBtn.onclick = ()=>{
   if(G.designing){ Designer.close(); G.designing = false; syncModeUI(); return; }
   G.designing = true;
   G.communityLevel = null;   // leave community-play when opening the editor
+  syncLevelUrl(null);
   Designer.open({
     // No `level` is passed: opening the editor always resumes your in-progress
     // draft (kept in-memory and mirrored to localStorage). Pulling in a

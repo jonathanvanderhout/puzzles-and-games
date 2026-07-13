@@ -10,7 +10,7 @@ import { MATERIALS } from '../render/art.js';
 import { pointInPoly, polyWorldVerts, distToSeg } from './geometry.js';
 import { trackEvent, ownedRecordForWin, apiPublishRecord } from '../net/tracking.js';
 import { updateHud } from '../ui/hud.js';
-import { showWin, showReplayButton, showEditButton } from '../ui/winScreen.js';
+import { showWin, showReplayButton, showEditButton, showShareLevelButton } from '../ui/winScreen.js';
 import { finishRecording, hasReplay, endReplay } from './replay.js';
 import { scheduleOutro } from './loop.js';
 
@@ -376,11 +376,16 @@ export function win(){
   endReplay();   // if this was a replay, hand input back
   // hold on a beat of confetti at the vortex, then slide the end screen in
   const publishRec = owned && !owned.published ? owned : null;
+  // a beaten level is shareable by link when it lives on the server published:
+  // someone else's community level, or your own already-published one
+  const shareId = G.communityLevel ? G.communityLevel.apiId
+                : (owned && owned.published) ? owned.apiId : null;
   scheduleOutro('win', ()=>{
     showWin({title, subtitle, stats, hasNext, canBrowse});
     showReplayButton(hasReplay());
     showEditButton(G.testing);      // playtest → one-click back to the editor
     showPublishOnWin(publishRec);   // offer to publish a beaten unpublished draft
+    showShareLevelButton(shareId);
   });
 }
 
@@ -463,6 +468,7 @@ publishBtn.onclick = async ()=>{
   try{
     await apiPublishRecord(pendingPublishRec);
     publishBtn.textContent = 'Published!';
+    showShareLevelButton(pendingPublishRec.apiId);   // freshly live — offer its link
     pendingPublishRec = null;
   }catch(e){
     publishBtn.textContent = e.message || 'Failed';

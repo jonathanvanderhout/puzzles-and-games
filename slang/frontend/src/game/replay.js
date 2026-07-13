@@ -12,7 +12,7 @@ import { G } from '../state.js';
 import { P } from '../config/params.js';
 import { MATERIALS } from '../render/art.js';
 import { beginAim, release, puff, cancelAim } from './mechanics.js';
-import { reset } from './generate.js';
+import { reset, manualReset } from './generate.js';
 import { showDeath, showReplayButton, showEditButton } from '../ui/winScreen.js';
 
 let rec = null;     // in-flight recording for the current attempt
@@ -20,6 +20,9 @@ let saved = null;   // the finished attempt behind the "Watch replay" button
 let play = null;    // {events, idx, endTick} while a replay is running
 
 const badge = document.getElementById('replayBadge');
+// the badge is the on-screen way out of a replay: same bail as pressing R
+// (endReplay + a fresh attempt; during a video render it aborts the job too)
+badge.onclick = ()=> manualReset();
 
 // one event: {t, type, x, y, mul} — t is G.ticks at DOM-event time, so the
 // event replays just before the tick that increments past t
