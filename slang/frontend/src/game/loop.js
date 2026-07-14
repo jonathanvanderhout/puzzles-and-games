@@ -11,9 +11,9 @@ import {
   attach, burst, clampAim, followAnchor, patrolOffset, portalHop,
   reachedExit, release, win, showPublishOnWin, solidHead,
 } from './mechanics.js';
-import { genFlyUpTo, genPegsUpTo } from './generate.js';
+import { genFlyUpTo, genPegsUpTo, spawnGenerated } from './generate.js';
 import { enemyTick } from './enemies.js';
-import { startAutoShot } from './autoclimb.js';
+import { autoAct, autoAirPuff } from './autoclimb.js';
 import { replayInject, finishRecording, hasReplay, endReplay } from './replay.js';
 import { draw } from '../render/draw.js';
 import { sfx } from '../audio/sfx.js';
@@ -52,11 +52,13 @@ export function tick(){
   // celebration before the end screen slides in. reveal() shows the overlay.
   advanceOutro();
 
-  // auto climb: a beat of rest on each apple, an eased pull-back, then release
+  // auto climb: a beat of rest on each apple (or wherever it rolled to a
+  // stop), then a slingshot — or a wind puff when no peg is in sling reach or
+  // the thorns are closing in (autoAct decides)
   if(G.auto && G.gameMode==='endless' && G.state.mode!=='done'){
-    if(G.state.mode==='resting'){
+    if(G.state.mode==='resting' || G.state.mode==='grounded'){
       if(G.autoWait < 0) G.autoWait = 50;
-      else if(--G.autoWait === 0) startAutoShot();
+      else if(--G.autoWait === 0) autoAct();
     } else if(G.autoPlan && G.state.mode==='aiming'){
       G.autoPlan.t++;
       const k = Math.min(G.autoPlan.t/G.autoPlan.dur, 1);
@@ -66,6 +68,8 @@ export function tick(){
       if(G.autoPlan.t >= G.autoPlan.dur + G.autoPlan.hold){ G.autoPlan = null; release(); }
     } else if(G.state.mode!=='aiming'){
       G.autoWait = -1;
+      // in the air the wind takes over: puff only if this arc catches nothing
+      if(G.state.mode==='flying') autoAirPuff();
     }
   }
 
@@ -264,21 +268,40 @@ export function tick(){
       // generate up to whichever is higher — the target or a parked scout view —
       // so panning up to plan a shot actually shows what's up there
       const genTo = Math.min(G.camTarget, G.camY) - 15;
-      if(G.endlessKind==='fly') genFlyUpTo(genTo); else genPegsUpTo(genTo);
-      // only the thorns on the ground kill you
-      if(G.state.mode!=='aiming' && t.y + P.headRadius > my() - SPIKE_H + 0.15){ gameOver(); }
+      if(G.endlessKind==='fly'){ genFlyUpTo(genTo); spawnGenerated(); }
+      else {
+        genPegsUpTo(genTo);
+        // fling: once the first launch is away, the thorn floor climbs upward
+        // forever — resting is safe only for as long as it takes to catch up
+        if(G.shots > 0) G.spikeBase -= P.spikeRise*DT;
+      }
+      // only the thorns on the (rising) ground kill you — in any state, same
+      // rule as deadly polygons: they can climb into a drawn-back aim, and
+      // dragging yourself into them is on you
+      if(t.y + P.headRadius > G.spikeBase - SPIKE_H + 0.15){ gameOver(); }
       const h = Math.max(0, Math.round(G.baseY - G.minY));
       if(h !== G.lastShownH){ G.lastShownH = h; document.getElementById('height').textContent = h; }
     }
     // unused apples stay forever — you might catch one on the way down;
     // only harvested ones get removed once they've faded out
     G.pegs = G.pegs.filter(p => !p.dead || p.fade > 0 || p===G.state.peg || p===G.state.from);
-    // fly mode: drop spikes and uncollected coins once they're well below the
-    // view so the arrays don't grow without bound over a long climb
+    // fly mode: drop spikes, uncollected coins, and generated enemies once
+    // they're well below the view so nothing grows without bound over a climb
     if(G.endlessKind==='fly'){
       const cutoff = G.camY + my() + 8;
       G.spikes = G.spikes.filter(s => s.y < cutoff);
       G.coins  = G.coins.filter(c => c.y < cutoff || (c.dead && c.fade > 0));
+      const drop = arr => arr.filter(b=>{
+        if(b.body.translation().y < cutoff) return true;
+        G.world.removeRigidBody(b.body);
+        b.def.culled = true;
+        return false;
+      });
+      G.circleBodies = drop(G.circleBodies);
+      G.ballBodies   = drop(G.ballBodies);
+      // keep the def lists in step (the ghost cap counts G.circles)
+      G.circles = G.circles.filter(c=>!c.culled);
+      G.balls   = G.balls.filter(b=>!b.culled);
     }
   }
   // harvested apples tumble away in every mode (levels keep the peg object

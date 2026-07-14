@@ -81,10 +81,10 @@ export function createLevelBrowser(cfg){
   }
 
   // the player's history with a level, as a quiet static badge:
-  // ★ all apples collected · ✓ beaten · "played" tried but not yet beaten
+  // ★ all points collected · ✓ beaten · "played" tried but not yet beaten
   function marksHtml(p){
     if(!p || !p.plays) return '';
-    if(p.star)     return ' <span class="cmBadge star" title="All apples collected">★</span>';
+    if(p.star)     return ' <span class="cmBadge star" title="All points collected">★</span>';
     if(p.wins > 0) return ' <span class="cmBadge done" title="Beaten">✓</span>';
     return ' <span class="cmBadge tried" title="Played, not yet beaten">played</span>';
   }

@@ -94,10 +94,11 @@ function tile(value, label){
   return `<div class="winTile"><span class="v">${value}</span><span class="k">${label}</span></div>`;
 }
 
-// stats: {apples:{lit,total}, redCoins:{got,total}|null, shots, winds, timeMs}
+// stats: {points:{got,total}, shots, winds, timeMs} — apples and red coins are
+// fungible once collected, so they land in the same tile (the apple is the
+// score icon everywhere, matching the HUD tally)
 function renderStats(stats){
-  const tiles = [ tile(`${stats.apples.lit}/${stats.apples.total}`, spriteImg('apple') + ' apples') ];
-  if(stats.redCoins) tiles.push(tile(`${stats.redCoins.got}/${stats.redCoins.total}`, spriteImg('redcoin') + ' red coins'));
+  const tiles = [ tile(`${stats.points.got}/${stats.points.total}`, spriteImg('apple') + ' points') ];
   tiles.push(tile(stats.shots, icon('target') + ' shots'));
   if(stats.winds) tiles.push(tile(stats.winds, icon('wind') + ' winds'));
   tiles.push(tile(fmtTime(stats.timeMs), icon('timer') + ' time'));

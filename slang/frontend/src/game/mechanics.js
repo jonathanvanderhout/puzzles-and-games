@@ -323,12 +323,13 @@ export function win(){
   // structure, not part of the score
   const applePegs = G.pegs.filter(p=>p.type!=='wood');
   const lit = applePegs.filter(p=>p.lit).length;
-  const star = applePegs.every(p=>p.lit);     // every apple collected
-  const perfect = star ? 'Perfect! ' : '';
   const timeMs = performance.now() - G.startT;
   // red coins are collected as they're flown through; the leftover live ones
   // tell us how many were missed
   const redGot = G.redCoinTotal - G.coins.filter(c=>c.type==='red' && !c.dead).length;
+  // apples and red coins are one fungible score — ★ means every point collected
+  const star = applePegs.every(p=>p.lit) && redGot === G.redCoinTotal;
+  const perfect = star ? 'Perfect! ' : '';
   trackEvent('complete', {timeMs, stats: {
     apples: lit, apples_total: applePegs.length,
     ...(G.redCoinTotal ? {red_coins: redGot, red_coins_total: G.redCoinTotal} : {}),
@@ -341,8 +342,8 @@ export function win(){
   if(owned){ owned.beaten = true; persistCustom(); }
 
   const stats = {
-    apples: {lit, total: applePegs.length},
-    redCoins: G.redCoinTotal ? {got: redGot, total: G.redCoinTotal} : null,
+    // apples and red coins are fungible once collected — one merged tally
+    points: {got: lit + redGot, total: applePegs.length + G.redCoinTotal},
     shots: G.shots,
     winds: G.windsSent,
     timeMs,

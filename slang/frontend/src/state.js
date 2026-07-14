@@ -34,6 +34,7 @@ export const G = {
   coins: [],                  // fly-through pickups
   redCoinTotal: 0,            // red coins counted into the 🍎 tally
   spikes: [],                 // fly-mode deadly blocks
+  spikeBase: 16,              // y of the ground-thorn base; rises in fling mode
 
   headLock: {p:null},         // portal end the player just exited from
 
@@ -50,6 +51,7 @@ export const G = {
   apples: 0,
   puffs: 0,                   // wind-puff charges
   shots: 0,                   // launches used this attempt (win-screen stat)
+  autoPuffAt: 0,              // tick the auto-climber may next spend a wind puff
   windsSent: 0,               // wind puffs fired this attempt (win-screen stat)
   startT: 0,                  // performance.now() when the attempt began
 

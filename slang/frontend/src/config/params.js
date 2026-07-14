@@ -31,6 +31,9 @@ export const PARAMS = {
     {k:'puffDead',  label:'Puff dead zone', v:1.5, min:0.5, max:4,   step:0.05},
     {k:'puffPer',   label:'Puffs per apple',v:10,  min:1,   max:30,  step:1},
   ],
+  endless: [
+    {k:'spikeRise', label:'Thorn rise (m/s)', v:0.5, min:0, max:3, step:0.05},
+  ],
   assist: [
     {k:'attachPad',   label:'Apple catch pad',v:0.4,  min:0,   max:1.5, step:0.01},
     {k:'cooldown',    label:'Re-grab delay',  v:10,   min:0,   max:40,  step:1},

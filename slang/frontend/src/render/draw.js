@@ -5,7 +5,7 @@
 // -------------------------------------------------------------------
 import { G } from '../state.js';
 import { P } from '../config/params.js';
-import { ctx, W, H, S, mx, my, DT, SPIKE_H, PORTAL_R } from '../core.js';
+import { ctx, W, H, S, mx, my, DT, SPIKE_H, PORTAL_R, FLY } from '../core.js';
 import { Tree } from './tree.js';
 import {
   PORTAL_COLS, paintMaterial,
@@ -115,15 +115,25 @@ export function draw(now){
       ctx.fillStyle='rgba(255,255,255,.25)';
       ctx.fillText(`${h} m`, G.camX*S + 8, yw*S - 4);
     }
-    // thorns along the ground — span the whole floor (0..lvlW) so they stay put
-    // when fly mode scrolls horizontally; off-screen spikes are just clipped
-    const tip = (my()-SPIKE_H)*S, base = my()*S, w = 0.6*S, end = G.lvlW*S;
-    ctx.beginPath();
-    ctx.moveTo(0, base);
-    for(let x=0; x<end; x+=w){ ctx.lineTo(x+w/2, tip); ctx.lineTo(x+w, base); }
-    ctx.closePath();
-    ctx.fillStyle='#7a3448'; ctx.fill();
-    ctx.strokeStyle='rgba(255,140,160,.35)'; ctx.lineWidth=1; ctx.stroke();
+    // (the ground thorns are drawn AFTER the apples/coins — see below — so
+    // anything the rising mass has reached sinks behind it)
+    // fly mode's thick side walls, one screen-tall stone tile at a time — a
+    // single 1000 m slab would dilute paintMaterial's texture to nothing (and
+    // the per-tile seed keeps the stonework stable as the camera scrolls)
+    if(G.endlessKind==='fly'){
+      const p = FLY.WALL_PAD, th = my();
+      const i0 = Math.floor(vy0/th), i1 = Math.floor(Math.min(vy1, my())/th);
+      for(let i=i0; i<=i1; i++){
+        const ty0 = i*th, ty1 = Math.min((i+1)*th, my());
+        if(ty1 <= ty0) continue;
+        for(const [wx, seed] of [[0, i*13.7+1], [G.lvlW-p, i*13.7+2]]){
+          const path = new Path2D();
+          path.rect(wx*S, ty0*S, p*S, (ty1-ty0)*S);
+          paintMaterial(ctx, 'stone', path,
+                        {x0:wx*S, y0:ty0*S, x1:(wx+p)*S, y1:ty1*S}, S, {seed});
+        }
+      }
+    }
   }
 
   // obstacle blocks (levels)
@@ -243,6 +253,30 @@ export function draw(now){
       if(c.fade > 0) sprite.draw(ctx, c.x*S, c.y*S, {fade:c.fade, angle:(1-c.fade)*4});
     } else {
       sprite.draw(ctx, c.x*S, c.y*S, {spin: G.ticks*0.05 + c.x});
+    }
+  }
+
+  // ground thorns (endless) — same look as every other thorny hazard: a
+  // thorn-material slab with the spike fringe on top, spanning the whole floor
+  // (0..lvlW) so it stays put when fly mode scrolls horizontally. The base
+  // rides G.spikeBase (fling's floor climbs after the first launch) and the
+  // mass below fills down to the original ground; the texture bounds are
+  // pinned to the moving surface so the brambles ride up with it instead of
+  // reshuffling. Drawn over the apples and coins so pegs the rising mass has
+  // swallowed sink behind it — the axolotl (drawn later) stays in front.
+  if(G.gameMode==='endless'){
+    const tip = (G.spikeBase-SPIKE_H)*S, base = G.spikeBase*S, w = 0.6*S, end = G.lvlW*S;
+    ctx.beginPath();
+    ctx.moveTo(0, base);
+    for(let x=0; x<end; x+=w){ ctx.lineTo(x+w/2, tip); ctx.lineTo(x+w, base); }
+    if(G.spikeBase < my()){ ctx.lineTo(end, my()*S); ctx.lineTo(0, my()*S); }
+    ctx.closePath();
+    ctx.fillStyle='#7a3448'; ctx.fill();
+    ctx.strokeStyle='rgba(255,140,160,.35)'; ctx.lineWidth=1; ctx.stroke();
+    const slabH = my()*S - base;
+    if(slabH > 1){
+      const slab = new Path2D(); slab.rect(0, base, end, slabH);
+      paintMaterial(ctx, 'thorns', slab, {x0:0, y0:base, x1:end, y1:base + my()*S}, S, {seed:7});
     }
   }
 

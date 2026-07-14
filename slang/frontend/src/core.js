@@ -20,10 +20,15 @@ export const DT = 1/60;
 export const START = {x:4.8, y:8.5};
 export const CAM_LINE = 0.58;                         // character rests this far down the screen
 export const SPIKE_H = 0.6;                           // thorns on the ground are the only thing that kills
+                                                      // (fling mode: the floor rises at P.spikeRise once the
+                                                      // first launch is away — no camping on an apple)
 
 // ---- Fly-mode tuning — all the knobs for the spike-climb in one place ----
 export const FLY = {
-  WIDTH_MULT:   2,      // play area width = this × the screen width (1 = single screen)
+  WIDTH_MULT:   3,      // total width = this × the screen width (walls included)
+  WALL_PAD:     4.8,    // thick side walls, half a screen (mx/2) each — the player
+                        // can never reach the camera clamp, so the axolotl stays
+                        // centred and aiming feels the same at either edge
   SAFE_HEIGHT:  22,     // metres of blue-coin-only warm-up before any danger blocks
   SAFE_COIN_GAP: 2.0,   // vertical spacing of the warm-up blue coins
   ROW_GAP:      6.0,    // base vertical metres between danger rows…
@@ -32,12 +37,20 @@ export const FLY = {
   GAP:          3.2,    // horizontal gap to thread through, easiest…
   GAP_MIN:      2.2,    // …tightening to this at max difficulty
   DIFF_RAMP:    90,     // metres (past the warm-up) to reach max difficulty
+  MID_CHANCE:   0.45,   // chance a row's gap floats mid-shaft instead of hugging a wall
   MOVE_CHANCE:  0.12,   // base chance a block slides sideways…
   MOVE_RAMP:    0.30,   // …rising by this much at max difficulty
   MOVE_AMP:     0.6,    // a moving block sweeps this fraction of the gap (never seals it)
   COINS_PER_ROW: 5,     // coins in the trail up through each gap
   COIN_SPACING: 0.85,   // vertical spacing of that trail
-  RED_CHANCE:   0.4,    // chance the trail's middle coin is a red (scoring) one
+  RED_CHANCE:   0.55,   // chance the trail's middle coin is a red (scoring) one
+  RED_BONUS:    0.18,   // chance a row also drops a lone red out in the open
+  ENEMY_START:  25,     // metres past the warm-up before enemies appear
+  GHOST_CHANCE: 0.06,   // per-row ghost chance once enemies start…
+  GHOST_RAMP:   0.10,   // …rising by this at max difficulty
+  GHOST_MAX:    2,      // live ghosts at once
+  SENTRY_CHANCE: 0.10,  // per-row chance of a thorn ball sweeping the shaft…
+  SENTRY_RAMP:  0.15,   // …rising by this at max difficulty
 };
 
 // collision groups: wood pegs are solid ONLY to enemy balls — the player
