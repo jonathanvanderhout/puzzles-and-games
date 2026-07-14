@@ -67,6 +67,19 @@ export function createLevelBrowser(cfg){
     if(text) list.innerHTML = '';
   }
 
+  // While a community fetch is in flight, keep the current cards on screen
+  // (dimmed, clicks off) instead of swapping to "Loading…" right away — an
+  // instant swap makes the whole container blink on every tab/sort switch.
+  // Only if the fetch is genuinely slow does the loading message take over.
+  let slowTimer = 0;
+  function setLoading(on, text){
+    clearTimeout(slowTimer);
+    list.style.transition = 'opacity .15s';
+    list.style.opacity = on ? '.45' : '';
+    list.style.pointerEvents = on ? 'none' : '';
+    if(on) slowTimer = setTimeout(()=>{ showMsg(text); }, 350);
+  }
+
   // the player's history with a level, as a quiet static badge:
   // ★ all apples collected · ✓ beaten · "played" tried but not yet beaten
   function marksHtml(p){
@@ -161,14 +174,16 @@ export function createLevelBrowser(cfg){
   async function pickCommunity(idx){
     const lv = communityLevels[idx];
     if(!lv) return;
-    showMsg(S.loadingLevel);
     const t = ++token;
+    setLoading(true, S.loadingLevel);
     try{
       const full = await sources.communityLevel(lv.level_id);
       if(t!==token) return;
+      setLoading(false);
       onSelect({kind:'community', index:idx, level:full, meta:lv, levels:communityLevels});
     }catch(e){
       if(t!==token) return;
+      setLoading(false);
       showMsg(S.levelError);
     }
   }
@@ -181,20 +196,23 @@ export function createLevelBrowser(cfg){
       b.setAttribute('aria-selected', on ? 'true' : 'false');
     }
     if(!hasApi()){ showMsg(S.communityOffline); return; }
-    showMsg(S.loadingList);
     const t = ++token;
+    setLoading(true, S.loadingList);
     try{
       const levels = await sources.communityList(s);
       if(t!==token) return;                 // superseded by a newer request / tab switch
+      setLoading(false);
       renderCommunity(levels || []);
     }catch(e){
       if(t!==token) return;
+      setLoading(false);
       showMsg(S.listError);
     }
   }
 
   // render whichever source is active; only Community shows the sort tabs
   function renderSource(){
+    setLoading(false);                      // clear any leftover dim from a cancelled fetch
     if(sorts) sorts.style.display = source==='community' ? 'flex' : 'none';
     if(source==='campaign') renderCampaign();
     else if(source==='mine') renderMine();
