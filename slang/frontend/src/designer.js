@@ -28,6 +28,7 @@ import { icon } from './ui/icons.js';
 import { spriteImg } from './ui/sprites.js';
 import { createLevelBrowser } from './ui/levelBrowser.js';
 import { openNameBuilder, isBankName, randomName, hasWordBank } from './ui/nameBuilder.js';
+import { SlangAPI } from './net/api.js';
 
 export const Designer = (function(){
 'use strict';
@@ -113,7 +114,7 @@ class History{
 
 // ---------------- state ----------------
 let opts = null, active = false, rafId = 0, built = false;
-let root, canvas, ctx, propBox, nameBtn, nameTxt, wInp, hInp, snapChk, biomeSel;
+let root, canvas, ctx, propBox, nameBtn, nameTxt, nameInput, wInp, hInp, snapChk, biomeSel;
 const st = {
   lvl: null,
   cam: {x:9.6, y:12, scale:42},
@@ -196,6 +197,12 @@ function normalize(def){
       x:c.x, y:c.y, type: c.type==='wind' ? 'wind' : 'red',
       patrol: normPatrol(c.patrol),
     })),
+    // tutorial labels — editable by anyone holding such a level, but only the
+    // admin's saves keep them (the server strips texts from everyone else's)
+    texts: (def.texts||[]).map(t=>({
+      x:+t.x||0, y:+t.y||0, text:String(t.text||''),
+      size: clampf(+t.size||0.7, 0.2, 3),
+    })),
   };
   for(const b of (def.blocks||[])) lvl.polys.push(rectPoly(b.x, b.y, b.hw, b.hh, b.mat));
   return lvl;
@@ -245,9 +252,10 @@ const CSS = `
 #sdNameEdit{font-size:10.5px;opacity:.5;flex:none}
 #sdMenu button.half{width:calc(50% - 3px)}
 #sdMenu .duo{display:flex;gap:6px}
-#sdMenu input,#sdMenu select{width:100%;box-sizing:border-box;padding:6px;background:var(--bg2);
+#sdMenu input,#sdMenu select,#sdMenu textarea{width:100%;box-sizing:border-box;padding:6px;background:var(--bg2);
   border:var(--btn-bw) solid var(--btn-border);color:var(--ink);border-radius:var(--r-sm);
   font-size:12.5px;font-family:inherit}
+#sdMenu textarea{resize:vertical;min-height:54px}
 #sdMenu label{display:block;font-size:11px;opacity:.6;margin:7px 0 3px}
 #sdMenu .chk{display:flex;gap:7px;align-items:center;font-size:12.5px;opacity:.9;margin-top:8px}
 #sdMenu .chk input{width:auto}
@@ -314,6 +322,7 @@ function buildDOM(){
       <button id="sdTest" class="primary">${icon('chevron-right')} Test level</button>
       <label>Level name</label>
       <button id="sdName"><span id="sdNameTxt"></span><span id="sdNameEdit">Change</span></button>
+      <input id="sdNameInput" style="display:none" maxlength="60" placeholder="Level name">
       <div class="duo">
         <button id="sdSave" class="half">${icon('save')} Save</button>
         <button id="sdPublish" class="half">${icon('upload')} Publish</button>
@@ -346,6 +355,7 @@ function buildDOM(){
           <button id="sdAddWindCoin" class="half">${spriteImg('windcoin')} Wind coin</button>
         </div>
         <button id="sdAddPortal">${spriteImg('portal')} Portal pair</button>
+        <button id="sdAddText" style="display:none" title="Tutorial text — admin only; other accounts' saves drop it">🅣 Text label</button>
       </div>
       <div class="sec" id="sdMatSec">
         <label style="margin-top:0">Material (new + selected)</label>
@@ -423,6 +433,12 @@ function buildDOM(){
             <button data-cbody="kinematic">Kinematic</button>
           </div>
         </div>
+        <div id="sdTextWrap" style="display:none">
+          <label>Text (Enter for a new line)</label>
+          <textarea id="sdTextBody" rows="3"></textarea>
+          <label>Text size (m)</label>
+          <input id="sdTextSize" type="number" min="0.2" max="3" step="0.1">
+        </div>
         <div id="sdPatrolWrap" style="display:none">
           <label>Patrol speed (m/s) — drag the ◆ handles to shape the path</label>
           <input id="sdPatrolSpeed" type="number" min="0.2" max="12" step="0.1">
@@ -465,6 +481,7 @@ function buildDOM(){
   propBox = root.querySelector('#sdProps');
   nameBtn = root.querySelector('#sdName');
   nameTxt = root.querySelector('#sdNameTxt');
+  nameInput = root.querySelector('#sdNameInput');
   wInp = root.querySelector('#sdW');
   hInp = root.querySelector('#sdH');
   snapChk = root.querySelector('#sdSnap');
@@ -591,6 +608,19 @@ function buildDOM(){
       o.patrol.pts.push({dx:l.dx+1.5, dy:l.dy});
     });
   };
+  // tutorial text body + size — applies to every selected label
+  const selTexts = ()=> st.sel.filter(s=>s.type==='text')
+    .map(s=> st.lvl.texts[s.i]).filter(Boolean);
+  root.querySelector('#sdTextBody').oninput = (e)=>{
+    history.beginChange();
+    selTexts().forEach(t=>{ t.text = e.target.value; });
+  };
+  root.querySelector('#sdTextSize').onchange = (e)=>{
+    const v = clampf(parseFloat(e.target.value)||0.7, 0.2, 3);
+    e.target.value = v;
+    history.beginChange();
+    selTexts().forEach(t=>{ t.size = v; });
+  };
   // enemy kind — replaces the material palette while enemies are selected
   root.querySelectorAll('#sdEnemyKind button').forEach(b=>{
     b.onclick = ()=>{
@@ -663,6 +693,10 @@ function buildDOM(){
 
   // level props
   nameBtn.onclick = ()=> pickName();
+  // admin free-text name: mutate live, normalising whitespace only on blur so
+  // the caret doesn't jump while typing
+  nameInput.oninput = ()=> applyName(nameInput.value);
+  nameInput.onblur = ()=>{ nameInput.value = nameInput.value.trim().replace(/\s+/g, ' '); applyName(nameInput.value); };
   wInp.onchange = ()=>{ history.beginChange(); st.lvl.w = clampf(parseFloat(wInp.value)||9.6, 9.6, 96); wInp.value = st.lvl.w; };
   hInp.onchange = ()=>{ history.beginChange(); st.lvl.h = clampf(parseFloat(hInp.value)||16, 16, 96); hInp.value = st.lvl.h; };
   snapChk.onchange = ()=>{ st.snapOn = snapChk.checked; };
@@ -677,6 +711,7 @@ function buildDOM(){
   root.querySelector('#sdAddPortal').onclick = ()=> addPortalAt(null);
   root.querySelector('#sdAddCoin').onclick = ()=> addCoinAt(null, 'red');
   root.querySelector('#sdAddWindCoin').onclick = ()=> addCoinAt(null, 'wind');
+  root.querySelector('#sdAddText').onclick = ()=> addTextAt(null);
   root.querySelector('#sdExit').onclick = ()=>{ hide(); opts.onExit && opts.onExit(); };
   root.querySelector('#sdTest').onclick = ()=>{
     saveDraft();
@@ -730,24 +765,40 @@ function buildDOM(){
 }
 
 // ---------------- level name (three words from the server's bank) ----------
-// The name field isn't a text box: it shows the current name and opens the word
-// picker. See ui/nameBuilder.js — the words come from the server, which is also
-// what validates them, so a level can't carry a name the API would reject.
+// For everyone but the admin, the name field isn't a text box: it shows the
+// current name and opens the word picker. See ui/nameBuilder.js — the words come
+// from the server, which validates them, so a level can't carry a name the API
+// would reject. The admin curates and names freely, so they get a plain text
+// input instead (the server holds them to the same rule).
+// A level counts as named when it can be published: a real word-bank name for
+// everyone, or any non-empty text for the admin.
+function isNamed(name){
+  return isBankName(name) || (SlangAPI.isAdmin() && !!(name || '').trim());
+}
 function refreshName(){
   if(!nameTxt) return;
+  const admin = SlangAPI.isAdmin();
   const name = (st.lvl && st.lvl.name) || '';
-  nameTxt.textContent = name || 'Unnamed level';
-  nameTxt.classList.toggle('unnamed', !isBankName(name));
-  nameBtn.title = hasWordBank() ? 'Pick three words to name this level'
-                                : 'Naming needs the server';
+  // admin: the input is the field; others: the picker button
+  nameBtn.style.display = admin ? 'none' : '';
+  nameInput.style.display = admin ? '' : 'none';
+  if(admin){
+    if(document.activeElement !== nameInput) nameInput.value = name;  // don't clobber mid-typing
+  } else {
+    nameTxt.textContent = name || 'Unnamed level';
+    nameTxt.classList.toggle('unnamed', !isNamed(name));
+    nameBtn.title = hasWordBank() ? 'Pick three words to name this level'
+                                  : 'Naming needs the server';
+  }
+}
+function applyName(name){
+  st.lvl.name = name;
+  refreshName();
+  saveDraft();
+  updatePublishBtn();            // renaming can un-gate (or re-gate) publishing
 }
 function pickName(){
-  const opened = openNameBuilder(st.lvl && st.lvl.name, name=>{
-    st.lvl.name = name;
-    refreshName();
-    saveDraft();
-    updatePublishBtn();          // renaming can un-gate (or re-gate) publishing
-  });
+  const opened = openNameBuilder(st.lvl && st.lvl.name, applyName);
   if(!opened) showPublishMsg('Naming needs the server — reconnect to name this level', false);
 }
 
@@ -773,12 +824,13 @@ function updatePublishBtn(){
     btn.title = 'This level is public'; btn.dataset.reason = ''; return;
   }
   btn.innerHTML = icon('upload') + ' Publish';
-  if(status.saved && status.beaten && isBankName(name)){
+  if(status.saved && status.beaten && isNamed(name)){
     btn.classList.add('ready'); btn.title = 'Publish this level'; btn.dataset.reason = '';
   } else {
     btn.classList.add('off');
     btn.dataset.reason = !status.saved ? 'Save this level first'
-                       : !isBankName(name) ? 'Name this level first — pick three words'
+                       : !isNamed(name) ? (SlangAPI.isAdmin() ? 'Name this level first'
+                                                              : 'Name this level first — pick three words')
                        : 'Win this level before publishing';
     btn.title = btn.dataset.reason;
   }
@@ -918,6 +970,15 @@ function objAt(p){
     const b = st.lvl.balls[i];
     if(Math.hypot(p.x-b.x, p.y-b.y) < Math.max(b.r, 0.35)) return {type:'ball', i};
   }
+  // labels sit visually behind shapes but hit-test before polys, or a label
+  // over a big platform could never be grabbed (its bounds are cached by draw)
+  for(let i=(st.lvl.texts||[]).length-1;i>=0;i--){
+    const t = st.lvl.texts[i], size = t.size||0.7;
+    const lines = String(t.text||'').split('\n').length;
+    const hw = Math.max((t._w||0)/2, 0.5);
+    if(Math.abs(p.x-t.x) < hw && p.y > t.y - size && p.y < t.y + size*lines*1.3)
+      return {type:'text', i};
+  }
   for(let i=st.lvl.polys.length-1;i>=0;i--)
     if(inPoly(p, st.lvl.polys[i].verts)) return {type:'poly', i};
   return null;
@@ -1039,6 +1100,15 @@ function addCoinAt(pos, type){
   st.sel = [{type:'coin', i:st.lvl.coins.length-1}];
   updateProps();
 }
+function addTextAt(pos){
+  history.beginChange();
+  const c = pos || {x:st.cam.x, y:st.cam.y};
+  if(!st.lvl.texts) st.lvl.texts = [];
+  st.lvl.texts.push({x:snap(c.x), y:snap(c.y), text:'Tutorial tip', size:0.7});
+  st.sel = [{type:'text', i:st.lvl.texts.length-1}];
+  updateProps();
+  root.querySelector('#sdTextBody').focus();
+}
 function addPortalAt(pos){
   history.beginChange();
   const c = pos || {x:st.cam.x, y:st.cam.y};
@@ -1055,6 +1125,7 @@ function deleteSelected(){
   const coinIdx = st.sel.filter(s=>s.type==='coin').map(s=>s.i).sort((a,b)=>b-a);
   const circIdx = st.sel.filter(s=>s.type==='circle').map(s=>s.i).sort((a,b)=>b-a);
   const ballIdx = st.sel.filter(s=>s.type==='ball').map(s=>s.i).sort((a,b)=>b-a);
+  const textIdx = st.sel.filter(s=>s.type==='text').map(s=>s.i).sort((a,b)=>b-a);
   // selecting either end deletes the whole pair
   const portIdx = [...new Set(st.sel.filter(s=>s.type==='portal').map(s=>s.i))].sort((a,b)=>b-a);
   polyIdx.forEach(i=> st.lvl.polys.splice(i,1));
@@ -1062,6 +1133,7 @@ function deleteSelected(){
   coinIdx.forEach(i=> st.lvl.coins.splice(i,1));
   circIdx.forEach(i=> st.lvl.circles.splice(i,1));
   ballIdx.forEach(i=> st.lvl.balls.splice(i,1));
+  textIdx.forEach(i=> st.lvl.texts.splice(i,1));
   portIdx.forEach(i=> st.lvl.portals.splice(i,1));
   st.sel = [];
   updateProps();
@@ -1072,7 +1144,9 @@ function duplicateSelected(){
   const coinSel = st.sel.filter(s=>s.type==='coin');
   const circSel = st.sel.filter(s=>s.type==='circle');
   const ballSel = st.sel.filter(s=>s.type==='ball');
-  if(!polySel.length && !pegSel.length && !coinSel.length && !circSel.length && !ballSel.length) return;
+  const textSel = st.sel.filter(s=>s.type==='text');
+  if(!polySel.length && !pegSel.length && !coinSel.length && !circSel.length
+     && !ballSel.length && !textSel.length) return;
   history.beginChange();
   const newSel = [];
   polySel.forEach(s=>{
@@ -1105,6 +1179,11 @@ function duplicateSelected(){
     const c = st.lvl.circles[s.i];
     st.lvl.circles.push({x:c.x+1, y:c.y+1, r:c.r, kind:c.kind||'passive', cost:c.cost||null});
     newSel.push({type:'circle', i:st.lvl.circles.length-1});
+  });
+  textSel.forEach(s=>{
+    const t = st.lvl.texts[s.i];
+    st.lvl.texts.push({x:t.x+1, y:t.y+1, text:t.text, size:t.size});
+    newSel.push({type:'text', i:st.lvl.texts.length-1});
   });
   st.sel = newSel;
   updateProps();
@@ -1188,6 +1267,8 @@ function updateProps(){
   if(pegSel.length) bits.push(`${pegSel.length} apple${pegSel.length>1?'s':''}`);
   if(coinSel.length) bits.push(`${coinSel.length} coin${coinSel.length>1?'s':''}`);
   if(circSel.length) bits.push(`${circSel.length} enemy ball${circSel.length>1?'s':''}`);
+  const textSel = st.sel.filter(s=>s.type==='text');
+  if(textSel.length) bits.push(`${textSel.length} text label${textSel.length>1?'s':''}`);
   const portSel = st.sel.filter(s=>s.type==='portal');
   if(portSel.length) bits.push(`${portSel.length} portal end${portSel.length>1?'s':''}`);
   if(st.sel.some(s=>s.type==='exit')) bits.push('exit door');
@@ -1280,6 +1361,15 @@ function updateProps(){
       b.classList.toggle('on', coinSel.every(s=>
         (st.lvl.coins[s.i].patrol ? 'kinematic' : 'static')===b.dataset.cbody)));
     if(!patrolFirst && firstCoin && firstCoin.patrol) patrolFirst = firstCoin.patrol;
+  }
+  const textWrap = root.querySelector('#sdTextWrap');
+  textWrap.style.display = textSel.length ? '' : 'none';
+  if(textSel.length){
+    const firstText = st.lvl.texts[textSel[0].i];
+    const body = root.querySelector('#sdTextBody');
+    // don't clobber the textarea mid-typing — oninput mutates the model live
+    if(document.activeElement !== body) body.value = firstText.text;
+    root.querySelector('#sdTextSize').value = firstText.size || 0.7;
   }
   root.querySelector('#sdPatrolWrap').style.display = patrolFirst ? '' : 'none';
   if(patrolFirst){
@@ -1437,6 +1527,9 @@ function contextAt(cx, cy, world){
         items.push({label:'Delete peg', action:deleteSelected});
         items.push({label:'Make this the start', action:()=>makeStart(hit.i)});
       }
+    } else if(hit.type==='text'){
+      items.push({label:'Duplicate', action:duplicateSelected});
+      items.push({label:'Delete text', action:deleteSelected});
     } else if(hit.type==='coin'){
       items.push({label:'Duplicate', action:duplicateSelected});
       const setCoins = fn => ()=>{
@@ -1469,6 +1562,7 @@ function contextAt(cx, cy, world){
       {label:'Add wind coin here', action:()=>addCoinAt(world, 'wind')},
       {label:'Add enemy ball here', action:()=>addCircleAt(world)},
       {label:'Add portal pair here', action:()=>addPortalAt(world)},
+      ...(SlangAPI.isAdmin() ? [{label:'Add text here', action:()=>addTextAt(world)}] : []),
       '---',
       {label:'Move exit here', action:()=>{
         history.beginChange();
@@ -1530,6 +1624,7 @@ function pushPinItems(items, o){
 function objPos(s){
   if(s.type==='peg') return st.lvl.pegs[s.i];
   if(s.type==='coin') return st.lvl.coins[s.i];
+  if(s.type==='text') return st.lvl.texts[s.i];
   if(s.type==='circle') return st.lvl.circles[s.i];
   if(s.type==='ball') return st.lvl.balls[s.i];
   if(s.type==='portal') return st.lvl.portals[s.i][s.end];
@@ -1639,6 +1734,9 @@ function onMove(e){
       } else if(s.type==='circle'){
         const c = st.lvl.circles[s.i]; if(!c) continue;
         c.x = pos.x+dx; c.y = pos.y+dy;
+      } else if(s.type==='text'){
+        const t = st.lvl.texts[s.i]; if(!t) continue;
+        t.x = pos.x+dx; t.y = pos.y+dy;
       } else if(s.type==='ball'){
         const b = st.lvl.balls[s.i]; if(!b) continue;
         b.x = pos.x+dx; b.y = pos.y+dy;
@@ -1695,6 +1793,9 @@ function onUp(e){
     (st.lvl.balls||[]).forEach((b,i)=>{
       if(!has('ball',i) && b.x>=x0&&b.x<=x1&&b.y>=y0&&b.y<=y1) sel.push({type:'ball', i});
     });
+    (st.lvl.texts||[]).forEach((t,i)=>{
+      if(!has('text',i) && t.x>=x0&&t.x<=x1&&t.y>=y0&&t.y<=y1) sel.push({type:'text', i});
+    });
     st.sel = sel;
     updateProps();
   } else if(st.mode === 'rightPending' && st.drag && !st.drag.moved){
@@ -1730,7 +1831,10 @@ function onWheel(e){
 }
 function onKeyDown(e){
   if(!active) return;
-  if(e.target.tagName==='INPUT' || e.target.tagName==='SELECT' || e.target.isContentEditable) return;
+  // let the field own every key while typing — TEXTAREA (the label editor)
+  // included, or shortcuts like h/r/Backspace would fire mid-word
+  const tag = e.target.tagName;
+  if(tag==='INPUT' || tag==='SELECT' || tag==='TEXTAREA' || e.target.isContentEditable) return;
   const k = e.key.toLowerCase();
   st.keys[k] = true;
   if((e.ctrlKey||e.metaKey) && k==='z'){ e.preventDefault(); e.shiftKey ? history.redo() : history.undo(); updateProps(); return; }
@@ -1826,6 +1930,22 @@ function draw(now){
       ctx.restore();
     }
   };
+
+  // tutorial labels — same flat look as in-game (behind the playable stuff);
+  // the measured width is cached on the label (world units) for hit testing
+  (L.texts||[]).forEach((t)=>{
+    const size = t.size||0.7;
+    ctx.font = `600 ${size*sc}px system-ui,sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(255,255,255,.55)';
+    const lines = String(t.text||'').split('\n');
+    let w = 0;
+    lines.forEach((ln, i)=>{
+      w = Math.max(w, ctx.measureText(ln).width);
+      ctx.fillText(ln, t.x*sc, (t.y + i*size*1.3)*sc);
+    });
+    t._w = w/sc;
+  });
 
   // polygons
   L.polys.forEach((pl)=>{
@@ -2002,6 +2122,11 @@ function draw(now){
       ctx.beginPath(); ctx.arc(q.x*sc, q.y*sc, 0.7*sc, 0, TAU); ctx.stroke();
     } else if(s.type==='exit'){
       ctx.beginPath(); ctx.arc(L.exit.x*sc, L.exit.y*sc, 0.85*sc, 0, TAU); ctx.stroke();
+    } else if(s.type==='text' && st.lvl.texts[s.i]){
+      const t = st.lvl.texts[s.i], size = t.size||0.7;
+      const lines = String(t.text||'').split('\n').length;
+      const hw = Math.max((t._w||0)/2 + 0.2, 0.6);
+      ctx.strokeRect((t.x-hw)*sc, (t.y-size)*sc, hw*2*sc, (size*(lines*1.3+0.4))*sc);
     }
   }
   ctx.setLineDash([]);
@@ -2086,6 +2211,10 @@ function open(o){
   }
   updateProps();
   updatePublishBtn();
+  // the text tool is admin-only: anyone else's save would lose the labels
+  // server-side anyway, so don't offer the trap (existing labels in an
+  // imported level stay selectable/editable regardless)
+  root.querySelector('#sdAddText').style.display = SlangAPI.isAdmin() ? '' : 'none';
   root.style.display = 'block';
   document.body.classList.add('designing');
   active = true;

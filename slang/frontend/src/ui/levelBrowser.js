@@ -31,6 +31,7 @@ const DEFAULT_STRINGS = {
   mineEmpty:       'You haven’t made any levels yet — tap “Make a level” to build one.',
   communityOffline:'Community levels need a connection.',
   communityEmpty:  'No published levels yet — be the first to publish one!',
+  featuredEmpty:   'Nothing featured yet — check back soon!',
   loadingList:     'Loading…',
   listError:       'Could not reach the server — try again later.',
   loadingLevel:    'Loading level…',
@@ -42,6 +43,9 @@ const DEFAULT_STRINGS = {
 //   sources.campaign()          → [levelDef]           (e.g. G.LEVELS)
 //   sources.mine()              → [customRec]          (e.g. G.customLevels)
 //   sources.communityList(sort) → Promise<[apiLevel]>  (raw list metadata)
+//   sources.featuredList(sort)  → Promise<[apiLevel]>  (admin-picked; enables the
+//                                 Featured tab — omit it and that tab just shows
+//                                 the community list)
 //   sources.communityLevel(id)  → Promise<apiLevel>    (full record incl. level_data)
 //   hasApi()                    → bool                 (server reachable?)
 //   isCurrent(kind, index)      → bool                 (mark the active card)
@@ -146,16 +150,20 @@ export function createLevelBrowser(cfg){
     showMsg('');
     list.innerHTML = '';
     communityLevels = levels;               // remember it so the host can walk "Next level"
-    if(!levels.length){ showMsg(S.communityEmpty); return; }
+    if(!levels.length){ showMsg(source==='featured' ? S.featuredEmpty : S.communityEmpty); return; }
     levels.forEach((lv, i)=>{
       const card = document.createElement('button');
       card.className = 'cmCard';
       card.setAttribute('aria-label',
         `${S.verb} ${lv.title || 'Untitled'} by ${lv.creator_name || 'Unknown'} — `
         + `${lv.plays||0} plays, ${cmPct(lv.win_rate)} win rate`);
+      // the featured mark only decorates the general community list — inside the
+      // Featured tab it would just repeat the tab's own name on every card
+      const feat = (lv.featured && source!=='featured')
+        ? ' <span class="cmBadge feat" title="Featured">✦</span>' : '';
       card.innerHTML = `
         <div class="meta">
-          <div class="title">${escapeHtml(lv.title || 'Untitled')}${marksHtml(progressFor('community', lv, i))}</div>
+          <div class="title">${escapeHtml(lv.title || 'Untitled')}${feat}${marksHtml(progressFor('community', lv, i))}</div>
           <div class="by">by ${escapeHtml(lv.creator_name || 'Unknown')}</div>
         </div>
         <div class="stats">
@@ -199,7 +207,9 @@ export function createLevelBrowser(cfg){
     const t = ++token;
     setLoading(true, S.loadingList);
     try{
-      const levels = await sources.communityList(s);
+      const listFn = (source==='featured' && sources.featuredList)
+        ? sources.featuredList : sources.communityList;
+      const levels = await listFn(s);
       if(t!==token) return;                 // superseded by a newer request / tab switch
       setLoading(false);
       renderCommunity(levels || []);
@@ -213,10 +223,11 @@ export function createLevelBrowser(cfg){
   // render whichever source is active; only Community shows the sort tabs
   function renderSource(){
     setLoading(false);                      // clear any leftover dim from a cancelled fetch
-    if(sorts) sorts.style.display = source==='community' ? 'flex' : 'none';
+    if(sorts) sorts.style.display =
+      (source==='community' || source==='featured') ? 'flex' : 'none';
     if(source==='campaign') renderCampaign();
     else if(source==='mine') renderMine();
-    else loadCommunity(sort);
+    else loadCommunity(sort);               // community + featured share the pipeline
   }
 
   function selectSource(src){

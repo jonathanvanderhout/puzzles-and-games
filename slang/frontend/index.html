@@ -4,6 +4,10 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>Axolotl Apple Climb</title>
+<link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png" />
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+<link rel="icon" type="image/png" sizes="64x64" href="/favicon.png" />
+<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
 <style>
   /* =====================================================================
      DESIGN TOKENS — one source of truth for the whole app. Layered so the
@@ -354,6 +358,13 @@
   .cmBadge.star{background:rgba(255,207,106,.14);border:1px solid rgba(255,207,106,.45);color:#ffcf6a;text-transform:none}
   .cmBadge.done{background:rgba(79,191,127,.15);border:1px solid var(--accent-line);color:var(--accent);text-transform:none}
   .cmBadge.tried{background:rgba(120,140,180,.08);border:1px solid var(--line);color:var(--muted)}
+  /* featured mark (everyone sees it) + the admin's feature/unfeature toggle */
+  .cmBadge.feat{background:rgba(255,207,106,.14);border:1px solid rgba(255,207,106,.45);color:#ffcf6a}
+  .cmFeat{flex-shrink:0;width:34px;height:34px;padding:0;display:inline-flex;align-items:center;
+    justify-content:center;background:transparent;border:var(--btn-bw) solid var(--btn-border);
+    border-radius:var(--btn-radius);color:var(--muted);cursor:pointer;opacity:.6}
+  .cmFeat:hover{opacity:1}
+  .cmFeat.on{color:#ffcf6a;border-color:rgba(255,207,106,.45);opacity:1}
   .cmCard .stats{display:flex;gap:14px;flex-shrink:0;text-align:center;font-size:11px}
   .cmCard .stats .n{font-size:15px;font-weight:700;color:var(--accent);display:block;
     font-variant-numeric:tabular-nums;line-height:1.1}
@@ -447,6 +458,7 @@
     <div class="cmInner">
       <div id="cmTabs" role="tablist" aria-label="Level source">
         <button data-src="campaign" class="on" role="tab" aria-selected="true"><span data-icon="target"></span> Campaign</button>
+        <button data-src="featured" role="tab" aria-selected="false"><span data-icon="sparkles"></span> Featured</button>
         <button data-src="community" role="tab" aria-selected="false"><span data-icon="globe"></span> Community</button>
         <button data-src="mine" role="tab" aria-selected="false"><span data-icon="star"></span> Yours</button>
       </div>
@@ -475,6 +487,7 @@
       <div class="setRow">
         <button id="mute" title="Toggle sound"><span data-icon="volume-2"></span> Sound</button>
         <button id="nameBtn" title="Your profile — name shown on shared levels"><span data-icon="user"></span> …</button>
+        <button id="adminBtn" style="display:none" title="User statistics (admin)"><span data-icon="bar-chart-3"></span> Statistics</button>
       </div>
     </div>
   </div>

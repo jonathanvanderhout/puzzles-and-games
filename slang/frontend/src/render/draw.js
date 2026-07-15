@@ -136,6 +136,18 @@ export function draw(now){
     }
   }
 
+  // tutorial labels (admin-authored levels) — flat text painted into the world
+  // behind everything playable, so they read as signage, not UI
+  for(const tx of G.texts){
+    const size = tx.size || 0.7;
+    if(!onScreen(tx.x, tx.y, size*8)) continue;
+    ctx.font = `600 ${size*S}px system-ui,sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(255,255,255,.55)';
+    const lines = String(tx.text||'').split('\n');
+    lines.forEach((ln, i)=> ctx.fillText(ln, tx.x*S, (tx.y + i*size*1.3)*S));
+  }
+
   // obstacle blocks (levels)
   for(const b of G.blocks) if(onScreen(b.x, b.y, Math.max(b.hw, b.hh))) drawBlock(b);
 

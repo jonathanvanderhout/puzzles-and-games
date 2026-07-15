@@ -29,6 +29,7 @@ import { frame } from './game/loop.js';
 import { buildLevelSelect, registerBrowserRefresh, createLevelBrowser } from './ui/levelBrowser.js';
 import { registerWinButtons, setVideoSupported } from './ui/winScreen.js';
 import { loadWordBank } from './ui/nameBuilder.js';
+import { showAdminStats } from './ui/adminStats.js';
 import { hydrateIcons, icon } from './ui/icons.js';
 import { hydrateSprites, spriteImg } from './ui/sprites.js';
 import './input/pointer.js';   // side-effect: pointer/keyboard/reset/again wiring
@@ -210,11 +211,19 @@ nameBtn.onclick = ()=>{
     SlangAPI.initUser().then(refreshNameBtn);
     return;
   }
-  SlangAPI.showNameChanger(()=> refreshNameBtn());
+  // switching accounts in the profile modal can gain/lose admin — re-check both
+  SlangAPI.showNameChanger(()=>{ refreshNameBtn(); refreshAdminUI(); });
 };
 refreshNameBtn();
+// admin-only surfaces (the server re-checks every call; this is just visibility)
+const adminBtn = document.getElementById('adminBtn');
+adminBtn.onclick = ()=> showAdminStats();
+function refreshAdminUI(){
+  adminBtn.style.display = SlangAPI && SlangAPI.isAdmin() ? '' : 'none';
+}
 if(SlangAPI) SlangAPI.initUser().then(()=>{
   refreshNameBtn();
+  refreshAdminUI();
   // pull this account's played/★ history into the local store, then repaint
   // the level browser in case it's already showing
   syncServerProgress().then(buildLevelSelect);
@@ -484,9 +493,29 @@ const levelBrowser = createLevelBrowser({
     campaign: ()=> G.LEVELS,
     mine: ()=> G.customLevels,
     communityList: (sort)=> SlangAPI.getLevels({sort, limit:50}).then(r=> r.levels || []),
+    featuredList: (sort)=> SlangAPI.getLevels({sort, limit:50, featured:true}).then(r=> r.levels || []),
     communityLevel: (id)=> SlangAPI.getLevel(id),
   },
   hasApi: ()=> !!SlangAPI,
+  // admin curation: community cards get a ✦ toggle that features/unfeatures the
+  // level. Server-enforced; for everyone else the control simply isn't there.
+  decorateCard: (card, info)=>{
+    if(info.kind!=='community' || !SlangAPI || !SlangAPI.isAdmin()) return;
+    const on = !!info.item.featured;
+    const b = document.createElement('button');
+    b.className = 'cmFeat' + (on ? ' on' : '');
+    b.title = on ? 'Unfeature this level' : 'Feature this level';
+    b.innerHTML = icon('sparkles');
+    b.onclick = async (e)=>{
+      e.stopPropagation();                 // don't also play the level
+      b.disabled = true;
+      try{
+        await SlangAPI.setFeatured(info.item.level_id, !on);
+        levelBrowser.renderSource();       // re-pull so every card reflects it
+      }catch(err){ b.disabled = false; }
+    };
+    card.appendChild(b);
+  },
   // campaign levels are ALL()[i]; your own levels sit right after them
   isCurrent: (kind, i)=>
     kind==='campaign' ? cmIsCurrent(i) :
@@ -597,6 +626,10 @@ function finalizeLevel(lvl){
       type: c.type==='wind' ? 'wind' : undefined,   // red is the default
       patrol: keepPatrol(c.patrol),
     })),
+    // tutorial labels — admin-only server-side (anyone else's save loses them)
+    texts: (lvl.texts||[]).length
+      ? lvl.texts.map(t=>({x:t.x, y:t.y, text:t.text, size:t.size || undefined}))
+      : undefined,
   };
 }
 // an unlock-gate cost only means anything as a positive whole number

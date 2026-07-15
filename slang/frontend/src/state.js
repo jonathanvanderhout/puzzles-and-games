@@ -32,6 +32,7 @@ export const G = {
   circles: [], circleBodies: [], // enemy balls + bodies
   portals: [],                // teleport portal pairs
   coins: [],                  // fly-through pickups
+  texts: [],                  // tutorial labels {x, y, text, size} — draw-only, no physics
   redCoinTotal: 0,            // red coins counted into the 🍎 tally
   spikes: [],                 // fly-mode deadly blocks
   spikeBase: 16,              // y of the ground-thorn base; rises in fling mode

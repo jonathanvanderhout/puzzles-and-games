@@ -19,6 +19,8 @@ DB_PATH = os.path.join(_TMP, "test.db")
 LEVELS_DIR = os.path.join(_TMP, "game_levels")
 os.environ["DATABASE_NAME"] = DB_PATH
 os.environ["GAME_LEVELS_DIR"] = LEVELS_DIR
+os.environ["ADMIN_SECRET"] = "admin-secret-for-tests"   # load_dotenv won't override
+os.environ["ADMIN_NAME"] = "TheGardener"
 
 from fastapi.testclient import TestClient  # noqa: E402
 import main  # noqa: E402
@@ -71,7 +73,7 @@ check(r.status_code == 200, "create user 200")
 body = r.json()
 first_name = body.get("public_name")
 check(bool(first_name), "user got a generated public_name")
-check("is_admin" not in body, "response carries no admin flag (every user is equal)")
+check(body.get("is_admin") is False, "ordinary user reports is_admin=false")
 
 r2 = client.post("/users", json={"secret_id": USER_SECRET})
 check(r2.json().get("public_name") == first_name, "get-or-create is idempotent (same name)")
@@ -126,7 +128,7 @@ check(r.status_code == 400, "slug with a dot rejected 400 (traversal guard)")
 
 # --- user levels: save (draft) → update → publish -------------------------
 section("User levels: draft → update → publish")
-r = client.post("/levels", json={"secret_id": USER_SECRET, "title": "My Climb", "level_data": SAMPLE_LEVEL})
+r = client.post("/levels", json={"secret_id": USER_SECRET, "title": "Sleepy Otter Orchard", "level_data": SAMPLE_LEVEL})
 check(r.status_code == 200, "save level 200")
 level_id = r.json()["level_id"]
 check(bool(level_id) and len(level_id) == 8, "save returns an 8-char level_id")
@@ -149,7 +151,7 @@ check(r.json()["levels"][0]["published"] is False, "creator's level shows draft 
 
 # re-save (designer edit) updates in place — no duplicate row
 edited = dict(SAMPLE_LEVEL, name="Test Level v2")
-r = client.put(f"/levels/{level_id}", json={"secret_id": USER_SECRET, "title": "My Climb 2", "level_data": edited})
+r = client.put(f"/levels/{level_id}", json={"secret_id": USER_SECRET, "title": "Windy Otter Orchard", "level_data": edited})
 check(r.status_code == 200, "update (re-save) 200")
 check(client.get(f"/levels/{level_id}").json()["level_data"]["name"] == "Test Level v2", "update overwrote data")
 check(client.get(f"/users/{USER_SECRET}/levels").json()["count"] == 1, "re-save did not duplicate")
@@ -169,7 +171,7 @@ check(r.json()["total"] == 1 and r.json()["levels"][0]["level_id"] == level_id,
       "published level appears in public browsing")
 
 # a second, still-draft level by another user stays hidden
-client.post("/levels", json={"secret_id": OTHER_SECRET, "title": "Other Climb", "level_data": SAMPLE_LEVEL})
+client.post("/levels", json={"secret_id": OTHER_SECRET, "title": "Lucky Frog Meadow", "level_data": SAMPLE_LEVEL})
 check(client.get("/levels?sort=new").json()["total"] == 1, "other user's draft stays hidden")
 
 r = client.get("/levels/nope")
@@ -224,7 +226,7 @@ r = client.get("/levels?sort=completed")
 check(r.json()["levels"][0]["completes"] == 1, "sort=completed surfaces completed level")
 
 # pagination is real: limit/offset slice in SQL, total reports the full count
-r2 = client.post("/levels", json={"secret_id": OTHER_SECRET, "title": "Second", "level_data": SAMPLE_LEVEL})
+r2 = client.post("/levels", json={"secret_id": OTHER_SECRET, "title": "Quiet Snail Spire", "level_data": SAMPLE_LEVEL})
 second_id = r2.json()["level_id"]
 client.post(f"/levels/{second_id}/publish", json={"secret_id": OTHER_SECRET})
 page = client.get("/levels?sort=new&limit=1&offset=0").json()
@@ -352,6 +354,93 @@ row = cur.execute(
 check(row and row["plays"] == 4 and row["completes"] == 3 and row["stars"] == 1
       and row["best_time_ms"] == 12345, "user_progress backfilled from interaction history")
 conn.close()
+
+# --- admin: identity, tutorial text, featuring, stats ----------------------
+section("Admin")
+ADMIN_SECRET = "admin-secret-for-tests"
+
+r = client.post("/users", json={"secret_id": ADMIN_SECRET})
+check(r.json()["is_admin"] is True, "admin account reports is_admin")
+check(r.json()["public_name"] == "TheGardener", "admin gets the configured name")
+r = client.post("/users", json={"secret_id": USER_SECRET})
+check(r.json()["is_admin"] is False, "normal account is not admin")
+
+# tutorial text: stripped for everyone, kept (and clamped) for the admin
+TEXTED = dict(SAMPLE_LEVEL, texts=[
+    {"x": 3, "y": 18, "text": "Drag down to aim"},
+    {"x": 5, "y": 10, "text": "x" * 5000, "size": 99},     # over both caps
+    {"x": 1, "y": 1, "text": "   "},                       # blank → dropped
+])
+r = client.post("/levels", json={"secret_id": USER_SECRET,
+                                 "title": "Sleepy Otter Orchard", "level_data": TEXTED})
+plain_id = r.json()["level_id"]
+check("texts" not in client.get(f"/levels/{plain_id}").json()["level_data"],
+      "non-admin save loses tutorial text (level itself survives)")
+
+r = client.post("/levels", json={"secret_id": ADMIN_SECRET,
+                                 "title": "Windy Frog Meadow", "level_data": TEXTED})
+admin_id = r.json()["level_id"]
+texts = client.get(f"/levels/{admin_id}").json()["level_data"]["texts"]
+check(len(texts) == 2, "admin save keeps real labels, drops blank ones")
+check(texts[0]["text"] == "Drag down to aim", "label text round-trips")
+check(len(texts[1]["text"]) == 300 and texts[1]["size"] == 3.0,
+      "oversized label clamped to caps")
+
+# free-text titles: the admin may name a level anything; everyone else is held
+# to the word bank (which would reject this one for not being three bank words)
+r = client.post("/levels", json={"secret_id": USER_SECRET,
+                                 "title": "My Cool Custom Level!", "level_data": SAMPLE_LEVEL})
+check(r.status_code == 400, "non-admin free-text title rejected 400")
+r = client.post("/levels", json={"secret_id": ADMIN_SECRET,
+                                 "title": "My Cool Custom Level!", "level_data": SAMPLE_LEVEL})
+check(r.status_code == 200, "admin free-text title accepted")
+free_id = r.json()["level_id"]
+check(client.get(f"/levels/{free_id}").json()["title"] == "My Cool Custom Level!",
+      "admin free-text title round-trips")
+r = client.post(f"/levels/{free_id}/publish", json={"secret_id": ADMIN_SECRET})
+check(r.status_code == 200 and r.json()["title"] == "My Cool Custom Level!",
+      "admin publishes a free-text-named level")
+r = client.post("/levels", json={"secret_id": ADMIN_SECRET,
+                                 "title": "x" * 200, "level_data": SAMPLE_LEVEL})
+check(r.status_code == 400, "even admin titles are length-capped")
+
+# a non-admin update must not smuggle text into an existing level either
+r = client.put(f"/levels/{plain_id}", json={"secret_id": USER_SECRET, "level_data": TEXTED})
+check("texts" not in client.get(f"/levels/{plain_id}").json()["level_data"],
+      "non-admin update also loses tutorial text")
+
+# featuring: admin-only, and the featured listing filters to published picks
+r = client.post(f"/levels/{plain_id}/feature", json={"secret_id": USER_SECRET})
+check(r.status_code == 403, "non-admin cannot feature")
+r = client.post(f"/levels/{plain_id}/feature", json={"secret_id": ADMIN_SECRET})
+check(r.status_code == 200 and r.json()["featured"] is True, "admin features a level")
+check(client.get(f"/levels/{plain_id}").json()["featured"] is True,
+      "level reports featured")
+check(client.get("/levels?featured=true").json()["total"] == 0,
+      "featured draft stays out of the public featured list")
+client.post(f"/levels/{plain_id}/publish", json={"secret_id": USER_SECRET})
+feat = client.get("/levels?featured=true").json()
+check(feat["total"] == 1 and feat["levels"][0]["level_id"] == plain_id,
+      "featured+published level appears in the featured list")
+check(feat["levels"][0]["featured"] is True, "featured flag rides the listing")
+r = client.post(f"/levels/{plain_id}/feature",
+                json={"secret_id": ADMIN_SECRET, "featured": False})
+check(r.status_code == 200 and client.get("/levels?featured=true").json()["total"] == 0,
+      "unfeaturing empties the featured list")
+check(client.get("/levels/nope000/stats").status_code == 200, "stats route unaffected")
+r = client.post("/levels/nope000/feature", json={"secret_id": ADMIN_SECRET})
+check(r.status_code == 404, "featuring an unknown level 404s")
+
+# stats dashboard: admin only
+check(client.get(f"/admin/{USER_SECRET}/stats").status_code == 403,
+      "non-admin cannot read admin stats")
+r = client.get(f"/admin/{ADMIN_SECRET}/stats")
+check(r.status_code == 200, "admin stats 200")
+body = r.json()
+check({"users", "levels", "interactions", "top_levels", "top_players"} <= set(body),
+      "stats payload carries every section")
+check(body["users"]["total"] >= 2 and body["levels"]["total"] >= 2,
+      "stats counters are populated")
 
 # --- summary --------------------------------------------------------------
 print(f"\n{'='*40}")

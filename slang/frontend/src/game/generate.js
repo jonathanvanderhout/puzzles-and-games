@@ -341,7 +341,7 @@ export function reset(){
     // fling starts on an apple; fly starts on a neutral wood ledge (no scoring),
     // centred in the wider shaft
     G.pegs = [{...START, x: fly ? G.lvlW/2 : START.x, lit:false, type: fly ? 'wood' : undefined}];
-    G.exit = null; G.blocks = []; G.polys = []; G.balls = []; G.circles = []; G.portals = []; G.coins = []; G.redCoinTotal = 0;
+    G.exit = null; G.blocks = []; G.polys = []; G.balls = []; G.circles = []; G.portals = []; G.coins = []; G.texts = []; G.redCoinTotal = 0;
     G.branches = [Tree.makeBranch(G.pegs[0], G.TRUNKS)];
     G.genY = START.y - 2.5;
     G.baseY = START.y + P.hang; G.minY = G.baseY; G.lastShownH = -1;
@@ -356,7 +356,7 @@ export function reset(){
     // campaign is fetched async — nothing to play yet (offline or still loading)
     if(!L){
       G.pegs = [{...START, lit:false}]; G.exit = null;
-      G.blocks = []; G.polys = []; G.balls = []; G.circles = []; G.portals = []; G.coins = []; G.redCoinTotal = 0;
+      G.blocks = []; G.polys = []; G.balls = []; G.circles = []; G.portals = []; G.coins = []; G.texts = []; G.redCoinTotal = 0;
       G.lvlW = mx(); G.lvlH = my(); G.TRUNKS = [mx()/2]; G.biome = 'orchard';
       G.branches = [Tree.makeBranch(G.pegs[0], G.TRUNKS)];
       G.camX = G.camTargetX = 0; G.camY = G.camTarget = 0;
@@ -380,6 +380,7 @@ export function reset(){
     G.portals = (L.portals || []).map(q=>({a:{...q.a}, b:{...q.b}}));
     G.coins = (L.coins || []).map(c=>({x:c.x, y:c.y, type: c.type==='wind' ? 'wind' : 'red',
       patrol:c.patrol, base:{x:c.x, y:c.y}, dead:false, fade:0, vy:0}));
+    G.texts = L.texts || [];
     G.redCoinTotal = G.coins.filter(c=>c.type==='red').length;
     // patrolling pegs float free — a tree branch can't follow them
     G.branches = G.pegs.filter(p=>!p.patrol).map(p=>Tree.makeBranch(p, G.TRUNKS));

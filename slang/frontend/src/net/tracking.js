@@ -11,7 +11,12 @@ import { Designer } from '../designer.js';
 // the bank existed (or built offline, before we ever saw one) syncs as an
 // UNNAMED draft rather than failing the whole save — it stays private until its
 // creator picks three words, which is exactly what publishing demands anyway.
-const apiTitle = name => isBankName(name) ? name : null;
+// A name the server will accept as a title: a word-bank name for anyone, or any
+// non-empty text for the admin (who names levels freely). Anything else is sent
+// as null — an unnamed draft — rather than being rejected.
+const isPublishableName = name =>
+  isBankName(name) || (SlangAPI && SlangAPI.isAdmin() && !!(name || '').trim());
+const apiTitle = name => isPublishableName(name) ? name : null;
 
 export function slugify(s){
   return (s||'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'') || 'level';
@@ -82,7 +87,8 @@ export async function apiPublishRecord(rec){
   if(!SlangAPI) throw new Error('API unavailable');
   if(!rec.apiId) await syncLevelToApi(rec, cleanLevel(rec));   // ensure it exists server-side
   if(!rec.apiId) throw new Error('Could not reach the server');
-  if(!isBankName(rec.name)) throw new Error('Name this level first — pick three words');
+  if(!isPublishableName(rec.name)) throw new Error(
+    SlangAPI.isAdmin() ? 'Name this level first' : 'Name this level first — pick three words');
   if(!rec.beaten) throw new Error('Win this level before publishing');
   await SlangAPI.publishLevel(rec.apiId, rec.name);
   rec.published = true; persistCustom(); buildLevelSelect();

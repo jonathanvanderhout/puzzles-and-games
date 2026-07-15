@@ -66,6 +66,9 @@ export const SlangAPI = (function () {
       return `${rand(ADJECTIVES)}${rand(NOUNS)}${Math.floor(Math.random() * 999) + 1}`;
     }
     getPublicName() { return this.user && this.user.public_name; }
+    // whether this account is the admin (server-verified on every privileged
+    // call — this flag only decides which buttons to render)
+    isAdmin() { return !!(this.user && this.user.is_admin); }
 
     async initUser() {
       try {
@@ -141,10 +144,19 @@ export const SlangAPI = (function () {
     cachedWordBank() {
       try { return JSON.parse(localStorage.getItem(BANK_KEY)) || null; } catch (e) { return null; }
     }
-    getLevels({ sort = 'new', limit = 20, offset = 0 } = {}) {
+    getLevels({ sort = 'new', limit = 20, offset = 0, featured = false } = {}) {
       const q = new URLSearchParams({ sort, limit, offset });
+      if (featured) q.set('featured', 'true');
       return this._fetch(`/levels?${q}`);
     }
+    // --- admin (the server 403s these for anyone but the admin account) ---
+    setFeatured(levelId, featured) {
+      return this._fetch(`/levels/${levelId}/feature`, {
+        method: 'POST',
+        body: JSON.stringify({ secret_id: this.secretId, featured: !!featured }),
+      });
+    }
+    getAdminStats() { return this._fetch(`/admin/${this.secretId}/stats`); }
     // The shipped campaign (game levels). full=true so each entry carries its
     // level_data — everything the game needs to build the level.
     getGameLevels() { return this._fetch('/game-levels?full=true'); }

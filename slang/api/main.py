@@ -14,8 +14,10 @@ Three storage layers:
      in the SQLite `interactions` table. Watching it fill up tells us which
      community levels are worth surfacing.
 
-Every account is equal — the secret_id a client holds simply IS its account.
-There is no privileged user.
+The secret_id a client holds simply IS its account. One account is special:
+the one whose secret_id equals ADMIN_SECRET (.env). That account can feature
+levels, save levels carrying tutorial text, and read user statistics — all
+enforced server-side in this file; the client merely hides or shows buttons.
 
 Deliberately dependency-light (stdlib sqlite3, like the marble-run api it's
 modelled on) so it stays trivial to run and commit alongside the game.
@@ -23,7 +25,7 @@ modelled on) so it stays trivial to run and commit alongside the game.
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
-from datetime import datetime
+from datetime import datetime, timedelta
 from contextlib import contextmanager
 from pathlib import Path
 import sqlite3
@@ -42,11 +44,21 @@ load_dotenv()
 DB_NAME = os.getenv("DATABASE_NAME", "slang.db")
 GAME_LEVELS_DIR = Path(os.getenv("GAME_LEVELS_DIR", "game_levels"))
 
+# The one privileged account ("me"). Whoever holds this secret_id can feature
+# levels, save levels that carry tutorial text, and read the stats dashboard.
+# Unset (e.g. a fresh checkout) means NO admin exists — nothing falls open.
+ADMIN_SECRET = os.getenv("ADMIN_SECRET") or None
+ADMIN_NAME = os.getenv("ADMIN_NAME") or None
+
 # a slug is a filename — keep it filesystem-safe and traversal-proof
 SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 
 INTERACTION_EVENTS = {"load", "death", "reset", "complete"}
 LEVEL_TYPES = {"game", "user"}
+
+# bounds on admin-authored tutorial text riding inside level_data
+MAX_TEXTS = 24                             # labels per level
+MAX_TEXT_LEN = 300                         # characters per label
 
 # sanity bounds on the optional per-event telemetry. Out-of-range values are
 # DROPPED (not 400d) — tracking is fire-and-forget on the client, so a bad
@@ -177,6 +189,27 @@ def clean_level_title(title: str | None) -> str | None:
     return t or None
 
 
+# The admin curates the whole gallery, so their titles aren't held to the word
+# bank — they may name a level anything (a real display name, a joke, a theme).
+# Everyone else is confined to the bank so public names stay safe by construction.
+ADMIN_TITLE_MAX = 60
+
+
+def check_level_title(title: str | None, admin: bool) -> None:
+    """Raise 400 if `title` isn't a legal name for this author. A None title is
+    'unnamed' — always fine for a draft; callers that forbid it check separately."""
+    if title is None:
+        return
+    if admin:
+        if len(title) > ADMIN_TITLE_MAX:
+            raise HTTPException(status_code=400,
+                                detail=f"A level name is at most {ADMIN_TITLE_MAX} characters")
+        return
+    ok, msg = validate_level_title(title)
+    if not ok:
+        raise HTTPException(status_code=400, detail=msg)
+
+
 def generate_level_id(length: int = 8) -> str:
     chars = string.ascii_lowercase + string.digits
     return "".join(secrets.choice(chars) for _ in range(length))
@@ -238,6 +271,9 @@ def init_db():
             cur.execute("ALTER TABLE levels ADD COLUMN published INTEGER NOT NULL DEFAULT 0")
         if "updated_at" not in cols:
             cur.execute("ALTER TABLE levels ADD COLUMN updated_at TEXT")
+        # featured: hand-picked by the admin; surfaces in the browser's Featured tab
+        if "featured" not in cols:
+            cur.execute("ALTER TABLE levels ADD COLUMN featured INTEGER NOT NULL DEFAULT 0")
 
         # Every gameplay touch. level_id references a game slug OR a user
         # level_id; level_type disambiguates. Kept append-only on purpose.
@@ -374,7 +410,9 @@ def get_or_create_user(secret_id: str) -> dict:
         user = cur.fetchone()
         if user:
             return dict(user)
-        public_name = generate_public_name()
+        # the admin account gets its configured display name; everyone else rolls
+        public_name = (ADMIN_NAME if is_admin(secret_id) and ADMIN_NAME
+                       else generate_public_name())
         created_at = now_iso()
         cur.execute(
             "INSERT INTO users (secret_id, public_name, created_at) VALUES (?, ?, ?)",
@@ -391,6 +429,48 @@ def get_user_by_secret(secret_id: str) -> dict | None:
         cur.execute("SELECT * FROM users WHERE secret_id = ?", (secret_id,))
         user = cur.fetchone()
         return dict(user) if user else None
+
+
+# --- Admin ------------------------------------------------------------------
+def is_admin(secret_id: str | None) -> bool:
+    return bool(ADMIN_SECRET) and secrets.compare_digest(secret_id or "", ADMIN_SECRET)
+
+
+def require_admin(secret_id: str | None):
+    # same 403 as any other unauthorized action — no hint that an admin exists
+    if not is_admin(secret_id):
+        raise HTTPException(status_code=403, detail="Not authorized")
+
+
+def sanitize_level_texts(level_data: dict, admin: bool):
+    """Tutorial text (`texts` inside level_data) is an admin-only feature:
+    anyone else's save silently loses it rather than failing — the level
+    itself is always welcome. Admin saves get the labels clamped to sane
+    bounds so a bad client can't bloat the row."""
+    if not isinstance(level_data, dict):
+        return
+    texts = level_data.get("texts")
+    if not admin or not isinstance(texts, list):
+        level_data.pop("texts", None)
+        return
+    clean = []
+    for t in texts[:MAX_TEXTS]:
+        if not isinstance(t, dict):
+            continue
+        body = str(t.get("text", ""))[:MAX_TEXT_LEN].strip()
+        if not body:
+            continue
+        try:
+            x, y = float(t.get("x", 0)), float(t.get("y", 0))
+            size = float(t.get("size") or 0.7)
+        except (TypeError, ValueError):
+            continue
+        clean.append({"x": x, "y": y, "text": body,
+                      "size": min(max(size, 0.2), 3.0)})
+    if clean:
+        level_data["texts"] = clean
+    else:
+        level_data.pop("texts", None)
 
 
 # --- Game-level (file) helpers -------------------------------------------
@@ -512,6 +592,11 @@ class LevelPublish(BaseModel):
     title: str | None = None      # optional: name-and-publish in one step
 
 
+class LevelFeature(BaseModel):
+    secret_id: str                # must be the admin
+    featured: bool = True
+
+
 class InteractionCreate(BaseModel):
     secret_id: str
     level_id: str
@@ -541,7 +626,10 @@ def get_word_bank():
 @app.post("/users")
 def create_or_get_user(user: UserCreate):
     u = get_or_create_user(user.secret_id)
-    return {"public_name": u["public_name"], "created_at": u["created_at"]}
+    # is_admin just tells the client which buttons to show — every privileged
+    # route re-checks the secret server-side
+    return {"public_name": u["public_name"], "created_at": u["created_at"],
+            "is_admin": is_admin(user.secret_id)}
 
 
 @app.put("/users/name")
@@ -639,10 +727,8 @@ def create_level(data: LevelCreate):
     """
     user = get_or_create_user(data.secret_id)
     title = clean_level_title(data.title)
-    if title is not None:
-        ok, msg = validate_level_title(title)
-        if not ok:
-            raise HTTPException(status_code=400, detail=msg)
+    check_level_title(title, is_admin(data.secret_id))
+    sanitize_level_texts(data.level_data, is_admin(data.secret_id))
     ts = now_iso()
     with get_db() as conn:
         cur = conn.cursor()
@@ -680,10 +766,8 @@ def update_level(level_id: str, data: LevelUpdate):
             title = level["title"]
         else:
             title = clean_level_title(data.title)
-            if title is not None:
-                ok, msg = validate_level_title(title)
-                if not ok:
-                    raise HTTPException(status_code=400, detail=msg)
+            check_level_title(title, is_admin(data.secret_id))
+        sanitize_level_texts(data.level_data, is_admin(data.secret_id))
         cur.execute(
             "UPDATE levels SET title = ?, level_data = ?, updated_at = ? WHERE level_id = ?",
             (title, json.dumps(data.level_data), now_iso(), level_id),
@@ -713,13 +797,36 @@ def publish_level(level_id: str, data: LevelPublish):
         if level["creator_id"] != user["id"]:
             raise HTTPException(status_code=403, detail="Not authorized to publish this level")
         title = clean_level_title(data.title) if data.title is not None else level["title"]
-        ok, msg = validate_level_title(title or "")
-        if not ok:
-            raise HTTPException(status_code=400, detail=msg)
+        if is_admin(data.secret_id):
+            # admin names are free text, but a public level still needs *some* name
+            if not title:
+                raise HTTPException(status_code=400, detail="A published level needs a name")
+            check_level_title(title, admin=True)
+        else:
+            ok, msg = validate_level_title(title or "")
+            if not ok:
+                raise HTTPException(status_code=400, detail=msg)
         cur.execute("UPDATE levels SET published = 1, title = ?, updated_at = ? WHERE level_id = ?",
                     (title, now_iso(), level_id))
         conn.commit()
     return {"status": "success", "level_id": level_id, "published": True, "title": title}
+
+
+@app.post("/levels/{level_id}/feature")
+def feature_level(level_id: str, data: LevelFeature):
+    """Mark / unmark a level as featured. Admin only — this is the curation
+    lever behind the browser's Featured tab. (A featured level still only
+    shows publicly once published; featuring a draft just pre-stages it.)"""
+    require_admin(data.secret_id)
+    with get_db() as conn:
+        cur = conn.cursor()
+        cur.execute("SELECT 1 FROM levels WHERE level_id = ?", (level_id,))
+        if not cur.fetchone():
+            raise HTTPException(status_code=404, detail="Level not found")
+        cur.execute("UPDATE levels SET featured = ?, updated_at = ? WHERE level_id = ?",
+                    (int(bool(data.featured)), now_iso(), level_id))
+        conn.commit()
+    return {"status": "success", "level_id": level_id, "featured": bool(data.featured)}
 
 
 @app.get("/levels")
@@ -727,6 +834,7 @@ def list_levels(
     sort: str = Query("new", pattern="^(new|played|completed|hardest)$"),
     limit: int = Query(20, ge=1, le=100),
     offset: int = Query(0, ge=0),
+    featured: bool = Query(False),
 ):
     """Community levels with interaction aggregates.
 
@@ -735,6 +843,7 @@ def list_levels(
 
     sort: new (default) · played (most plays) · completed (most wins) ·
           hardest (lowest win rate).
+    featured=true narrows to admin-picked levels (still published-only).
     """
     # sorting + pagination happen in SQL over the level_stats counters, so a
     # page costs O(page), not O(all levels + all interactions ever logged)
@@ -750,13 +859,15 @@ def list_levels(
         cur = conn.cursor()
         # public browsing only shows PUBLISHED levels; drafts stay private to
         # their creator (see /users/{secret_id}/levels)
+        feat_clause = "AND l.featured = 1" if featured else ""
         cur.execute(f"""
             SELECT q.*,
                    CASE WHEN q.plays > 0
                         THEN ROUND(CAST(q.completes AS REAL) / q.plays, 3)
                    END AS win_rate
             FROM (
-                SELECT l.level_id, l.title, l.created_at, u.public_name AS creator_name,
+                SELECT l.level_id, l.title, l.created_at, l.featured,
+                       u.public_name AS creator_name,
                        COALESCE(s.deaths, 0)    AS deaths,
                        COALESCE(s.resets, 0)    AS resets,
                        COALESCE(s.completes, 0) AS completes,
@@ -768,14 +879,17 @@ def list_levels(
                 JOIN users u ON l.creator_id = u.id
                 LEFT JOIN level_stats s
                        ON s.level_id = l.level_id AND s.level_type = 'user'
-                WHERE l.published = 1
+                WHERE l.published = 1 {feat_clause}
             ) q
             ORDER BY {order}
             LIMIT ? OFFSET ?
         """, (limit, offset))
         rows = [dict(r) for r in cur.fetchall()]
+        for r in rows:
+            r["featured"] = bool(r["featured"])
         total = cur.execute(
-            "SELECT COUNT(*) FROM levels WHERE published = 1").fetchone()[0]
+            f"SELECT COUNT(*) FROM levels l WHERE l.published = 1 {feat_clause}"
+        ).fetchone()[0]
 
     return {"levels": rows, "sort": sort,
             "limit": limit, "offset": offset, "total": total}
@@ -786,8 +900,8 @@ def get_level(level_id: str):
     with get_db() as conn:
         cur = conn.cursor()
         cur.execute("""
-            SELECT l.level_id, l.title, l.level_data, l.published, l.created_at,
-                   u.public_name AS creator_name
+            SELECT l.level_id, l.title, l.level_data, l.published, l.featured,
+                   l.created_at, u.public_name AS creator_name
             FROM levels l JOIN users u ON l.creator_id = u.id
             WHERE l.level_id = ?
         """, (level_id,))
@@ -800,6 +914,7 @@ def get_level(level_id: str):
         "level_data": json.loads(level["level_data"]),
         "creator_name": level["creator_name"],
         "published": bool(level["published"]),
+        "featured": bool(level["featured"]),
         "created_at": level["created_at"],
         "stats": level_stats(level_id, "user"),
     }
@@ -972,6 +1087,59 @@ def get_user_stats(
         ).fetchone()[0]
     return {"public_name": user["public_name"], "events": events,
             "limit": limit, "offset": offset, "total_events": total}
+
+
+# --- Routes: admin ----------------------------------------------------------
+@app.get("/admin/{secret_id}/stats")
+def get_admin_stats(secret_id: str):
+    """The moderation dashboard: who's playing, what's being built, what's
+    getting played. Admin only. Everything reads counters or indexed columns,
+    so it stays cheap as the interactions table grows."""
+    require_admin(secret_id)
+    week_ago = (datetime.utcnow() - timedelta(days=7)).isoformat()
+    with get_db() as conn:
+        cur = conn.cursor()
+        one = lambda sql, *a: cur.execute(sql, a).fetchone()[0]
+        users = {
+            "total": one("SELECT COUNT(*) FROM users"),
+            "new_7d": one("SELECT COUNT(*) FROM users WHERE created_at >= ?", week_ago),
+            "active_7d": one("SELECT COUNT(DISTINCT user_id) FROM interactions "
+                             "WHERE created_at >= ?", week_ago),
+        }
+        levels = {
+            "total": one("SELECT COUNT(*) FROM levels"),
+            "published": one("SELECT COUNT(*) FROM levels WHERE published = 1"),
+            "featured": one("SELECT COUNT(*) FROM levels WHERE featured = 1"),
+            "new_7d": one("SELECT COUNT(*) FROM levels WHERE created_at >= ?", week_ago),
+        }
+        by_event = {r["event"]: r["n"] for r in cur.execute(
+            "SELECT event, COUNT(*) AS n FROM interactions GROUP BY event")}
+        interactions = {
+            "total": sum(by_event.values()),
+            "by_event": by_event,
+            "last_7d": one("SELECT COUNT(*) FROM interactions WHERE created_at >= ?", week_ago),
+        }
+        top_levels = [dict(r) for r in cur.execute("""
+            SELECT l.level_id, l.title, l.published, l.featured,
+                   u.public_name AS creator_name,
+                   s.deaths + s.resets + s.completes AS plays, s.completes
+            FROM level_stats s
+            JOIN levels l ON l.level_id = s.level_id AND s.level_type = 'user'
+            JOIN users u ON u.id = l.creator_id
+            ORDER BY plays DESC LIMIT 10
+        """)]
+        top_players = [dict(r) for r in cur.execute("""
+            SELECT u.public_name, u.created_at,
+                   SUM(p.plays) AS plays, SUM(p.completes) AS completes,
+                   MAX(p.last_played_at) AS last_played_at
+            FROM user_progress p JOIN users u ON u.id = p.user_id
+            GROUP BY p.user_id ORDER BY plays DESC LIMIT 10
+        """)]
+    for r in top_levels:
+        r["published"], r["featured"] = bool(r["published"]), bool(r["featured"])
+    return {"users": users, "levels": levels, "interactions": interactions,
+            "top_levels": top_levels, "top_players": top_players,
+            "generated_at": now_iso()}
 
 
 if __name__ == "__main__":
