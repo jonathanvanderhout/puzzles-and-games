@@ -124,7 +124,8 @@
   #barBack{color:var(--ink-dim)}
   /* per-view bar composition */
   body[data-view="home"] #barBack{display:none}
-  body[data-view="play"] #barLabel{display:none}
+  /* in Play the label carries the level/mode name, separated from the tally */
+  body[data-view="play"] #barLabel:not(:empty)::after{content:" · ";color:var(--ink-dim);font-weight:400}
   body:not([data-view="play"]) #playStats,
   body:not([data-view="play"]) #playActions{display:none}
 

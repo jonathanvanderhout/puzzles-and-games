@@ -68,9 +68,19 @@ await RAPIER.init();
 // game/loop.js), so the world stays warm without simulating.
 // -------------------------------------------------------------------
 const VIEW_LABELS = { levels: 'Levels', modes: 'Continuous', settings: 'Settings' };
+// what the bar names while playing: the loaded level (whatever its source),
+// or the continuous mode's name on an endless run
+function playLabel(){
+  if(G.gameMode==='endless') return continuousMode(G.endlessKind).name;
+  if(G.testing) return (G.testLevel && G.testLevel.name) || 'Test';
+  if(G.communityLevel) return G.communityLevel.title || '';
+  const L = ALL()[G.level];
+  return (L && L.name) || '';
+}
 function setView(v){
   document.body.dataset.view = v;
-  document.getElementById('barLabel').textContent = VIEW_LABELS[v] || '';
+  document.getElementById('barLabel').textContent =
+    v==='play' ? playLabel() : (VIEW_LABELS[v] || '');
   if(v === 'home') document.getElementById('homeBest').textContent = G.bestH;  // refresh the menu stat
 }
 function goPlay(){ setView('play'); }
@@ -78,12 +88,21 @@ function goPlay(){ setView('play'); }
 // G.replaying must never outlive the run it belongs to, or the next level
 // (any mode) starts with the old replay still injecting input
 function goHome(){ abortExport(); endReplay(); setView('home'); }
-// Back returns to the front door — every non-home view sits one level in —
-// except while playtesting a level you're designing, where "back" means back
-// to the editor you came from (reopening it restores the level under test).
+// Back steps to the next more fundamental area, not always the front door:
+// from Play it returns to the selector you launched from (the level browser
+// for level play, the Continuous selector for endless) — except while
+// playtesting a level you're designing, where "back" means back to the
+// editor you came from (reopening it restores the level under test). Every
+// other view sits one step off Home.
 document.getElementById('barBack').onclick = ()=>{
   endReplay();   // backing out of a replayed test run must not leak replay mode
   if(G.testing){ editBtn.click(); return; }
+  if(document.body.dataset.view === 'play'){
+    abortExport();                            // leaving Play discards an in-flight video
+    if(G.gameMode === 'levels') cmOpen();
+    else setView('modes');
+    return;
+  }
   goHome();
 };
 document.addEventListener('keydown', e=>{
