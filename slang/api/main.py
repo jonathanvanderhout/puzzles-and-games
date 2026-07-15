@@ -106,6 +106,77 @@ def validate_public_name(name: str) -> tuple[bool, str]:
     return False, "Name must combine a known adjective and noun (try generating one)"
 
 
+# --- Level names: the word bank -------------------------------------------
+# A level title is not free text: it is exactly three words drawn from this
+# bank, in any order ("Sleepy Otter Orchard", "Fling Apple Canyon"). The bank
+# lives HERE, on the server, and the client renders its picker from
+# /word-bank — so the words a player can click are by construction the words
+# the validator below accepts, and a hand-crafted request can't smuggle
+# anything else into a public level name.
+LEVEL_WORD_BANK = {
+    "Describing": [
+        "Ancient", "Bottomless", "Bright", "Brittle", "Brutal", "Crooked",
+        "Crystal", "Dizzy", "Endless", "Frantic", "Frosty", "Gentle", "Golden",
+        "Lonely", "Lucky", "Mossy", "Narrow", "Prickly", "Quiet", "Rusty",
+        "Silent", "Sleepy", "Slippery", "Stormy", "Sunken", "Sunny", "Tangled",
+        "Tiny", "Vast", "Windy", "Wobbly",
+    ],
+    "Doing": [
+        "Bounce", "Chase", "Cling", "Climb", "Dangle", "Dive", "Drift",
+        "Escape", "Fall", "Fling", "Glide", "Hang", "Hover", "Launch", "Leap",
+        "Plummet", "Reach", "Rise", "Scramble", "Sling", "Soar", "Spin",
+        "Swing", "Tumble", "Vault", "Wobble",
+    ],
+    "Creatures": [
+        "Axolotl", "Bat", "Beetle", "Crab", "Crow", "Firefly", "Fox", "Frog",
+        "Gecko", "Hare", "Heron", "Jellyfish", "Koi", "Lynx", "Mantis",
+        "Marmot", "Minnow", "Moth", "Newt", "Otter", "Owl", "Raven",
+        "Salamander", "Snail", "Sparrow", "Squirrel", "Tadpole", "Toad",
+        "Wren",
+    ],
+    "Places": [
+        "Abyss", "Burrow", "Canopy", "Canyon", "Cavern", "Chimney", "Cloudtop",
+        "Glacier", "Grove", "Gully", "Hollow", "Kelp", "Lagoon", "Marsh",
+        "Meadow", "Orchard", "Reef", "Ridge", "Rooftop", "Skyline", "Spire",
+        "Summit", "Thicket", "Treetop", "Tundra",
+    ],
+    "Things": [
+        "Acorn", "Anchor", "Apple", "Balloon", "Beam", "Bramble", "Branch",
+        "Bridge", "Cannon", "Cog", "Coin", "Feather", "Icicle", "Kite",
+        "Ladder", "Lantern", "Nest", "Pebble", "Pendulum", "Portal", "Rope",
+        "Saw", "Shard", "Spike", "Trapdoor", "Twig", "Vine", "Windmill",
+    ],
+}
+LEVEL_TITLE_LEN = 3
+LEVEL_WORD_SET = {w for words in LEVEL_WORD_BANK.values() for w in words}
+
+
+def generate_level_title() -> str:
+    return " ".join(random.sample(sorted(LEVEL_WORD_SET), LEVEL_TITLE_LEN))
+
+
+def validate_level_title(title: str) -> tuple[bool, str]:
+    """Exactly LEVEL_TITLE_LEN bank words, space-separated, any order.
+
+    Repeats are allowed ("Wobbly Wobbly Bridge" is a fine joke); anything
+    outside the bank is not.
+    """
+    words = (title or "").split()
+    if len(words) != LEVEL_TITLE_LEN:
+        return False, f"A level name is exactly {LEVEL_TITLE_LEN} words from the word bank"
+    unknown = [w for w in words if w not in LEVEL_WORD_SET]
+    if unknown:
+        return False, f"Not in the word bank: {', '.join(unknown)}"
+    return True, ""
+
+
+def clean_level_title(title: str | None) -> str | None:
+    """Normalise whitespace; an empty title means 'not named yet' (a legal
+    state for a draft — see create_level)."""
+    t = " ".join((title or "").split())
+    return t or None
+
+
 def generate_level_id(length: int = 8) -> str:
     chars = string.ascii_lowercase + string.digits
     return "".join(secrets.choice(chars) for _ in range(length))
@@ -438,6 +509,7 @@ class LevelDelete(BaseModel):
 
 class LevelPublish(BaseModel):
     secret_id: str
+    title: str | None = None      # optional: name-and-publish in one step
 
 
 class InteractionCreate(BaseModel):
@@ -453,6 +525,16 @@ class InteractionCreate(BaseModel):
 @app.get("/")
 def read_root():
     return {"message": "Slang API running"}
+
+
+@app.get("/word-bank")
+def get_word_bank():
+    """The words a level name may be built from, grouped for the picker.
+
+    The client builds its name picker straight from this, so there is exactly
+    one copy of the list and it is the one the validator checks against.
+    """
+    return {"categories": LEVEL_WORD_BANK, "words": LEVEL_TITLE_LEN}
 
 
 # --- Routes: users --------------------------------------------------------
@@ -550,8 +632,17 @@ def get_game_level(slug: str):
 @app.post("/levels")
 def create_level(data: LevelCreate):
     """Save a level as a DRAFT (published=0). Every save goes through here so
-    we capture what players build; publishing is a separate, win-gated step."""
+    we capture what players build; publishing is a separate, win-gated step.
+
+    A draft may be unnamed (the player hasn't picked words yet), but any title
+    it does carry must be a real word-bank name — publishing later demands one.
+    """
     user = get_or_create_user(data.secret_id)
+    title = clean_level_title(data.title)
+    if title is not None:
+        ok, msg = validate_level_title(title)
+        if not ok:
+            raise HTTPException(status_code=400, detail=msg)
     ts = now_iso()
     with get_db() as conn:
         cur = conn.cursor()
@@ -561,7 +652,7 @@ def create_level(data: LevelCreate):
         cur.execute(
             "INSERT INTO levels (level_id, creator_id, title, level_data, published, created_at, updated_at) "
             "VALUES (?, ?, ?, ?, 0, ?, ?)",
-            (level_id, user["id"], data.title, json.dumps(data.level_data), ts, ts),
+            (level_id, user["id"], title, json.dumps(data.level_data), ts, ts),
         )
         conn.commit()
     return {"status": "success", "level_id": level_id, "published": False, "created_at": ts}
@@ -582,7 +673,17 @@ def update_level(level_id: str, data: LevelUpdate):
             raise HTTPException(status_code=404, detail="Level not found")
         if level["creator_id"] != user["id"]:
             raise HTTPException(status_code=403, detail="Not authorized to edit this level")
-        title = data.title if data.title is not None else level["title"]
+        # only a title the client actually sends is checked — a data-only save of
+        # an old, pre-word-bank level must not be rejected for its legacy name
+        # (publishing it is what forces a real one; see publish_level)
+        if data.title is None:
+            title = level["title"]
+        else:
+            title = clean_level_title(data.title)
+            if title is not None:
+                ok, msg = validate_level_title(title)
+                if not ok:
+                    raise HTTPException(status_code=400, detail=msg)
         cur.execute(
             "UPDATE levels SET title = ?, level_data = ?, updated_at = ? WHERE level_id = ?",
             (title, json.dumps(data.level_data), now_iso(), level_id),
@@ -594,22 +695,31 @@ def update_level(level_id: str, data: LevelUpdate):
 @app.post("/levels/{level_id}/publish")
 def publish_level(level_id: str, data: LevelPublish):
     """Mark a level published so it appears in public browsing. Creator only.
-    (The 'must win first' rule is enforced client-side.)"""
+    (The 'must win first' rule is enforced client-side.)
+
+    Going public is where the name stops being the creator's business, so this
+    is the hard gate: no word-bank title, no publish. `title` may be sent here
+    to name-and-publish in one step.
+    """
     user = get_user_by_secret(data.secret_id)
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
     with get_db() as conn:
         cur = conn.cursor()
-        cur.execute("SELECT creator_id FROM levels WHERE level_id = ?", (level_id,))
+        cur.execute("SELECT creator_id, title FROM levels WHERE level_id = ?", (level_id,))
         level = cur.fetchone()
         if not level:
             raise HTTPException(status_code=404, detail="Level not found")
         if level["creator_id"] != user["id"]:
             raise HTTPException(status_code=403, detail="Not authorized to publish this level")
-        cur.execute("UPDATE levels SET published = 1, updated_at = ? WHERE level_id = ?",
-                    (now_iso(), level_id))
+        title = clean_level_title(data.title) if data.title is not None else level["title"]
+        ok, msg = validate_level_title(title or "")
+        if not ok:
+            raise HTTPException(status_code=400, detail=msg)
+        cur.execute("UPDATE levels SET published = 1, title = ?, updated_at = ? WHERE level_id = ?",
+                    (title, now_iso(), level_id))
         conn.commit()
-    return {"status": "success", "level_id": level_id, "published": True}
+    return {"status": "success", "level_id": level_id, "published": True, "title": title}
 
 
 @app.get("/levels")

@@ -27,6 +27,10 @@ export const SlangAPI = (function () {
   ];
   const rand = arr => arr[Math.floor(Math.random() * arr.length)];
 
+  // last word bank the server gave us (see getWordBank) — cached so the name
+  // picker still opens on a flaky connection
+  const BANK_KEY = 'slang_word_bank';
+
   class SlangAPIClient {
     constructor() {
       this.secretId = this._getOrCreateSecretId();
@@ -118,12 +122,24 @@ export const SlangAPI = (function () {
         body: JSON.stringify({ secret_id: this.secretId, title, level_data: levelData }),
       });
     }
-    // Flip a saved draft to published (gated on winning, client-side).
-    publishLevel(levelId) {
+    // Flip a saved draft to published (gated on winning, client-side; the
+    // server additionally refuses to publish a level without a word-bank name).
+    publishLevel(levelId, title) {
       return this._fetch(`/levels/${levelId}/publish`, {
         method: 'POST',
-        body: JSON.stringify({ secret_id: this.secretId }),
+        body: JSON.stringify({ secret_id: this.secretId, title }),
       });
+    }
+    // The level-name word bank. The server owns this list — it validates every
+    // title against it — so we never hard-code a copy; we just cache the last
+    // one we were served, which is what lets the name picker open offline.
+    async getWordBank() {
+      const bank = await this._fetch('/word-bank');
+      try { localStorage.setItem(BANK_KEY, JSON.stringify(bank)); } catch (e) { /* private mode */ }
+      return bank;
+    }
+    cachedWordBank() {
+      try { return JSON.parse(localStorage.getItem(BANK_KEY)) || null; } catch (e) { return null; }
     }
     getLevels({ sort = 'new', limit = 20, offset = 0 } = {}) {
       const q = new URLSearchParams({ sort, limit, offset });

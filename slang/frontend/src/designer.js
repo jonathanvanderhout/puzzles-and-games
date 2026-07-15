@@ -27,6 +27,7 @@ import { ENEMY, ENEMY_KINDS } from './game/enemies.js';
 import { icon } from './ui/icons.js';
 import { spriteImg } from './ui/sprites.js';
 import { createLevelBrowser } from './ui/levelBrowser.js';
+import { openNameBuilder, isBankName, randomName, hasWordBank } from './ui/nameBuilder.js';
 
 export const Designer = (function(){
 'use strict';
@@ -112,7 +113,7 @@ class History{
 
 // ---------------- state ----------------
 let opts = null, active = false, rafId = 0, built = false;
-let root, canvas, ctx, propBox, nameInp, wInp, hInp, snapChk, biomeSel;
+let root, canvas, ctx, propBox, nameBtn, nameTxt, wInp, hInp, snapChk, biomeSel;
 const st = {
   lvl: null,
   cam: {x:9.6, y:12, scale:42},
@@ -131,7 +132,9 @@ function rectPoly(cx, cy, hw, hh, mat){
           mat: mat||'stone', body:'static', patrol:null};
 }
 function defaultLevel(){
-  return {name:'My level', w:19.2, h:24, biome:'orchard',
+  // a fresh draft opens already named — three random bank words, so the common
+  // case is "keep it" rather than "go and name this thing"
+  return {name: randomName() || 'My level', w:19.2, h:24, biome:'orchard',
     pegs:[{x:3,y:20}], exit:{x:16,y:5},
     polys:[rectPoly(9.6, 15, 3, 0.4, 'wood')], balls:[], circles:[], portals:[], coins:[]};
 }
@@ -236,6 +239,10 @@ const CSS = `
 #sdPublish.ready:hover{background:color-mix(in srgb, var(--accent-bg) 82%, var(--c-accent))}
 #sdPublish.off{opacity:.5;cursor:not-allowed}
 #sdPublish.done{background:var(--btn-bg);border-color:var(--accent-line);color:var(--accent);cursor:default}
+#sdName{display:flex;align-items:center;justify-content:space-between;gap:6px;text-align:left;padding:7px 9px}
+#sdNameTxt{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#sdNameTxt.unnamed{font-weight:400;opacity:.55}
+#sdNameEdit{font-size:10.5px;opacity:.5;flex:none}
 #sdMenu button.half{width:calc(50% - 3px)}
 #sdMenu .duo{display:flex;gap:6px}
 #sdMenu input,#sdMenu select{width:100%;box-sizing:border-box;padding:6px;background:var(--bg2);
@@ -306,7 +313,7 @@ function buildDOM(){
       <h3>${icon('pencil')} Level Designer <button id="sdExit" style="width:auto;padding:4px 10px">${icon('x')}</button></h3>
       <button id="sdTest" class="primary">${icon('chevron-right')} Test level</button>
       <label>Level name</label>
-      <input id="sdName" maxlength="30">
+      <button id="sdName"><span id="sdNameTxt"></span><span id="sdNameEdit">Change</span></button>
       <div class="duo">
         <button id="sdSave" class="half">${icon('save')} Save</button>
         <button id="sdPublish" class="half">${icon('upload')} Publish</button>
@@ -456,7 +463,8 @@ function buildDOM(){
   canvas = root.querySelector('#sdCanvas');
   ctx = canvas.getContext('2d');
   propBox = root.querySelector('#sdProps');
-  nameInp = root.querySelector('#sdName');
+  nameBtn = root.querySelector('#sdName');
+  nameTxt = root.querySelector('#sdNameTxt');
   wInp = root.querySelector('#sdW');
   hInp = root.querySelector('#sdH');
   snapChk = root.querySelector('#sdSnap');
@@ -654,7 +662,7 @@ function buildDOM(){
   };
 
   // level props
-  nameInp.oninput = ()=>{ st.lvl.name = nameInp.value; };
+  nameBtn.onclick = ()=> pickName();
   wInp.onchange = ()=>{ history.beginChange(); st.lvl.w = clampf(parseFloat(wInp.value)||9.6, 9.6, 96); wInp.value = st.lvl.w; };
   hInp.onchange = ()=>{ history.beginChange(); st.lvl.h = clampf(parseFloat(hInp.value)||16, 16, 96); hInp.value = st.lvl.h; };
   snapChk.onchange = ()=>{ st.snapOn = snapChk.checked; };
@@ -676,9 +684,8 @@ function buildDOM(){
     opts.onTest(deep(st.lvl));
   };
   root.querySelector('#sdSave').onclick = ()=>{
-    st.lvl.name = nameInp.value;
     const name = opts.store.save(deep(st.lvl));
-    st.lvl.name = name; nameInp.value = name;
+    st.lvl.name = name; refreshName();
     const b = root.querySelector('#sdSave'), o = b.textContent;
     b.textContent = 'Saved ✓'; setTimeout(()=>b.textContent = o, 900);
     saveDraft();
@@ -693,7 +700,6 @@ function buildDOM(){
     if(over) gm.textContent = `⚠ A gate needs more points than the level has (${pts})`;
   };
   root.querySelector('#sdPublish').onclick = ()=> onPublishClick();
-  nameInp.addEventListener('input', updatePublishBtn);
   root.querySelector('#sdImport').onclick = openImport;
   root.querySelector('#sdImClose').onclick = closeImport;
   root.querySelector('#sdImportModal').addEventListener('click', e=>{
@@ -723,9 +729,32 @@ function buildDOM(){
   built = true;
 }
 
+// ---------------- level name (three words from the server's bank) ----------
+// The name field isn't a text box: it shows the current name and opens the word
+// picker. See ui/nameBuilder.js — the words come from the server, which is also
+// what validates them, so a level can't carry a name the API would reject.
+function refreshName(){
+  if(!nameTxt) return;
+  const name = (st.lvl && st.lvl.name) || '';
+  nameTxt.textContent = name || 'Unnamed level';
+  nameTxt.classList.toggle('unnamed', !isBankName(name));
+  nameBtn.title = hasWordBank() ? 'Pick three words to name this level'
+                                : 'Naming needs the server';
+}
+function pickName(){
+  const opened = openNameBuilder(st.lvl && st.lvl.name, name=>{
+    st.lvl.name = name;
+    refreshName();
+    saveDraft();
+    updatePublishBtn();          // renaming can un-gate (or re-gate) publishing
+  });
+  if(!opened) showPublishMsg('Naming needs the server — reconnect to name this level', false);
+}
+
 // ---------------- publish button (win-gated) ----------------
 // Reflects the saved record's status: publishable only once the level has been
-// saved to the API AND the creator has beaten it since the last save.
+// saved to the API, given a word-bank name, AND beaten by its creator since the
+// last save.
 function updatePublishBtn(){
   if(!root) return;
   const btn = root.querySelector('#sdPublish');
@@ -744,11 +773,13 @@ function updatePublishBtn(){
     btn.title = 'This level is public'; btn.dataset.reason = ''; return;
   }
   btn.innerHTML = icon('upload') + ' Publish';
-  if(status.saved && status.beaten){
+  if(status.saved && status.beaten && isBankName(name)){
     btn.classList.add('ready'); btn.title = 'Publish this level'; btn.dataset.reason = '';
   } else {
     btn.classList.add('off');
-    btn.dataset.reason = status.saved ? 'Win this level before publishing' : 'Save this level first';
+    btn.dataset.reason = !status.saved ? 'Save this level first'
+                       : !isBankName(name) ? 'Name this level first — pick three words'
+                       : 'Win this level before publishing';
     btn.title = btn.dataset.reason;
   }
 }
@@ -788,7 +819,7 @@ function resize(){
 }
 
 function syncInputs(){
-  nameInp.value = st.lvl.name;
+  refreshName();
   wInp.value = st.lvl.w;
   hInp.value = st.lvl.h;
   biomeSel.value = BIOMES[st.lvl.biome] ? st.lvl.biome : 'orchard';
@@ -2062,5 +2093,16 @@ function open(o){
   rafId = requestAnimationFrame(loop);
 }
 
-return { open, close: hide, isActive: ()=>active };
+// renameDraft: a level can also be named from the win screen (at the moment you
+// publish it). If the editor is holding that same level as its draft, it has to
+// learn the new name too — the name is the level's key, so a stale draft would
+// save a second copy under the old one.
+function renameDraft(from, to){
+  if(!st.lvl || st.lvl.name !== from) return;
+  st.lvl.name = to;
+  refreshName();
+  saveDraft();
+}
+
+return { open, close: hide, isActive: ()=>active, renameDraft };
 })();

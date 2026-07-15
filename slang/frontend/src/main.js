@@ -28,6 +28,7 @@ import { CONTINUOUS_MODES, continuousMode } from './game/modes.js';
 import { frame } from './game/loop.js';
 import { buildLevelSelect, registerBrowserRefresh, createLevelBrowser } from './ui/levelBrowser.js';
 import { registerWinButtons, setVideoSupported } from './ui/winScreen.js';
+import { loadWordBank } from './ui/nameBuilder.js';
 import { hydrateIcons, icon } from './ui/icons.js';
 import { hydrateSprites, spriteImg } from './ui/sprites.js';
 import './input/pointer.js';   // side-effect: pointer/keyboard/reset/again wiring
@@ -218,6 +219,9 @@ if(SlangAPI) SlangAPI.initUser().then(()=>{
   // the level browser in case it's already showing
   syncServerProgress().then(buildLevelSelect);
 }).catch(()=>{});
+// the words a level may be named from — server-owned, so fetch before the
+// designer needs them (the picker also falls back to the cached copy)
+loadWordBank();
 
 
 

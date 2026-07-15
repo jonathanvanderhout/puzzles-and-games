@@ -8,7 +8,8 @@ import { PORTAL_R, GROUPS } from '../core.js';
 import { sfx } from '../audio/sfx.js';
 import { MATERIALS } from '../render/art.js';
 import { pointInPoly, polyWorldVerts, distToSeg } from './geometry.js';
-import { trackEvent, currentLevelRef, ownedRecordForWin, apiPublishRecord } from '../net/tracking.js';
+import { trackEvent, currentLevelRef, ownedRecordForWin, apiPublishRecord, renameRecord } from '../net/tracking.js';
+import { isBankName, openNameBuilder } from '../ui/nameBuilder.js';
 import { recordWin } from './progress.js';
 import { updateHud } from '../ui/hud.js';
 import { showWin, showReplayButton, showEditButton, showShareLevelButton } from '../ui/winScreen.js';
@@ -473,6 +474,17 @@ export function portalHop(body, holder, key){
 
 publishBtn.onclick = async ()=>{
   if(!pendingPublishRec) return;
+  // Going public needs a word-bank name. Levels made in the editor already have
+  // one; an older (or offline-made) level might not, so name it right here
+  // rather than sending them back to the editor for three words.
+  const rec = pendingPublishRec;
+  if(!isBankName(rec.name)){
+    const opened = openNameBuilder(rec.name, name=>{
+      renameRecord(rec, name);
+      publishBtn.onclick();          // named — carry on with the publish
+    });
+    if(opened) return;
+  }
   publishBtn.disabled = true;
   publishBtn.textContent = 'Publishing…';
   try{
