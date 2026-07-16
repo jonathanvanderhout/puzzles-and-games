@@ -442,6 +442,76 @@ check({"users", "levels", "interactions", "top_levels", "top_players"} <= set(bo
 check(body["users"]["total"] >= 2 and body["levels"]["total"] >= 2,
       "stats counters are populated")
 
+# --- replays ----------------------------------------------------------------
+section("Replays")
+SAMPLE_REPLAY = {
+    "snapshot": {"gravity": 14, "launch": 6.5},
+    "events": [{"t": 3, "type": "grab", "x": 3, "y": 20},
+               {"t": 40, "type": "release", "x": 4, "y": 22}],
+    "endTick": 300,
+}
+
+
+def post_replay(**over):
+    body = {"secret_id": USER_SECRET, "level_id": "forest-2", "level_type": "game",
+            "title": "Forest Two", "level_data": SAMPLE_LEVEL,
+            "replay": SAMPLE_REPLAY, "points": 3, "points_total": 4,
+            "time_ms": 5100, "star": False, "won": True}
+    body.update(over)
+    return client.post("/replays", json=body)
+
+
+r = post_replay()
+check(r.status_code == 200 and r.json()["stored"] is True, "replay stored")
+rid = r.json()["replay_id"]
+r = post_replay(secret_id=OTHER_SECRET, won=False, star=False, points=1,
+                title="  Forest   Two  ", time_ms=None)
+check(r.json()["stored"] is True, "second replay (a defeat) stored")
+
+r = post_replay(level_type="bogus")
+check(r.status_code == 400, "unknown level_type rejected")
+r = post_replay(level_id="  ")
+check(r.status_code == 400, "blank level_id rejected")
+r = post_replay(replay={"events": "nope", "endTick": 1, "snapshot": {}})
+check(r.status_code == 400, "malformed replay blob rejected")
+r = post_replay(replay=dict(SAMPLE_REPLAY,
+                            events=[{"t": i, "type": "aim", "x": 1.23456789, "y": 2.3456789}
+                                    for i in range(20000)]))
+check(r.status_code == 200 and r.json()["stored"] is False,
+      "oversized replay answered softly (stored=false)")
+r = post_replay(time_ms=-5, title="x" * 500)
+check(r.json()["stored"] is True, "bad telemetry dropped, replay still stored")
+
+listing = client.get("/replays").json()
+check(listing["total"] == 3 and len(listing["replays"]) == 3, "listing counts stored replays")
+check(listing["replays"][0]["title"] == "x" * main.MAX_REPLAY_TITLE,
+      "newest first; long title clamped")
+check(listing["replays"][0]["time_ms"] is None, "out-of-range time_ms dropped")
+check("replay" not in listing["replays"][0] and "level_data" not in listing["replays"][0],
+      "listing carries metadata only (no blobs)")
+check(listing["replays"][1]["title"] == "Forest Two", "title whitespace normalised")
+won_only = client.get("/replays?won=true").json()
+check(won_only["total"] == 2, "won=true filter")
+check(client.get("/replays?won=false").json()["total"] == 1, "won=false filter")
+
+full = client.get(f"/replays/{rid}").json()
+check(full["replay"] == SAMPLE_REPLAY, "replay blob round-trips")
+check(full["level_data"] == SAMPLE_LEVEL, "level snapshot round-trips")
+check(full["player_name"] and full["won"] is True and full["points"] == 3,
+      "full record carries player + outcome")
+check(client.get("/replays/999999").status_code == 404, "unknown replay 404s")
+
+# the ingestion kill-switch: reads stay up, writes answer stored=false
+main.STORE_REPLAYS = False
+r = post_replay()
+check(r.status_code == 200 and r.json()["stored"] is False,
+      "STORE_REPLAYS off → soft refusal")
+check(client.get("/replays").json()["total"] == 3, "…and nothing was written")
+main.STORE_REPLAYS = True
+
+body = client.get(f"/admin/{ADMIN_SECRET}/stats").json()
+check(body.get("replays", {}).get("total") == 3, "admin stats count replays")
+
 # --- summary --------------------------------------------------------------
 print(f"\n{'='*40}")
 print(f"  {_passed} passed, {_failed} failed")

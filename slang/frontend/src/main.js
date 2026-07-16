@@ -28,6 +28,7 @@ import { CONTINUOUS_MODES, continuousMode } from './game/modes.js';
 import { frame } from './game/loop.js';
 import { buildLevelSelect, registerBrowserRefresh, createLevelBrowser } from './ui/levelBrowser.js';
 import { createWatchView } from './ui/watch.js';
+import { isWallMode, initWallMode } from './ui/wall.js';
 import { registerWinButtons, setVideoSupported } from './ui/winScreen.js';
 import { loadWordBank } from './ui/nameBuilder.js';
 import { showAdminStats } from './ui/adminStats.js';
@@ -463,7 +464,8 @@ async function loadGameLevels(){
       name: (l.level_data && l.level_data.name) || l.title || l.slug,
       slug: l.slug}));
     buildLevelSelect();
-    if(G.gameMode==='levels' && !G.testing) reset();   // refresh if already in levels mode
+    // refresh if already in levels mode — but never yank a replay-driven view
+    if(G.gameMode==='levels' && !G.testing && !G.watching) reset();
   }catch(e){ /* offline — no campaign, game still fully playable */ }
 }
 loadGameLevels();
@@ -798,4 +800,7 @@ wirePanelTabs();       // Physics ⇄ Style switch
 syncModeUI();          // reflect the starting mode on the home cards
 reset();               // build the default (fling) world so Play is ready to enter
 goHome();              // ...but the app opens on the Home menu
+// ?wall=1 — the replay-wall stress test (wall.html tiles 20 of these): skip the
+// menu entirely and autoplay random replays on a chromeless canvas
+if(isWallMode()) initWallMode();
 requestAnimationFrame(frame);

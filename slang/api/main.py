@@ -60,6 +60,15 @@ LEVEL_TYPES = {"game", "user"}
 MAX_TEXTS = 24                             # labels per level
 MAX_TEXT_LEN = 300                         # characters per label
 
+# Replays: every finished levels-mode attempt uploads its input recording
+# (see frontend src/game/replay.js — {snapshot, events, endTick} re-simulates
+# the run exactly). STORE_REPLAYS=0 switches ingestion off if the table grows
+# too fast for the server; reads stay available either way.
+STORE_REPLAYS = (os.getenv("STORE_REPLAYS") or "1").lower() not in {"0", "false", "no", "off"}
+MAX_REPLAY_JSON = 400_000                  # serialized replay blob size cap
+MAX_REPLAY_LEVEL_JSON = 400_000            # serialized level snapshot size cap
+MAX_REPLAY_TITLE = 80                      # display title riding on a replay
+
 # sanity bounds on the optional per-event telemetry. Out-of-range values are
 # DROPPED (not 400d) — tracking is fire-and-forget on the client, so a bad
 # field must never cost us the whole event.
@@ -387,6 +396,30 @@ def init_db():
                 GROUP BY user_id, level_id, level_type
             """)
 
+        # Finished-attempt input recordings, the data behind the "Watch replays"
+        # feed. Each row is self-contained: `level_data` snapshots the level as
+        # it was played (levels get edited and deleted; a replay must not care)
+        # and `replay` is the {snapshot, events, endTick} blob the client
+        # re-simulates. Append-only, like interactions.
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS replays (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                level_id TEXT NOT NULL,
+                level_type TEXT NOT NULL,
+                title TEXT,
+                level_data TEXT NOT NULL,
+                replay TEXT NOT NULL,
+                points INTEGER NOT NULL DEFAULT 0,
+                points_total INTEGER NOT NULL DEFAULT 0,
+                time_ms INTEGER,
+                star INTEGER NOT NULL DEFAULT 0,
+                won INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (user_id) REFERENCES users (id)
+            )
+        """)
+
         cur.execute("CREATE INDEX IF NOT EXISTS idx_levels_creator ON levels (creator_id)")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_levels_created ON levels (created_at)")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_levels_published ON levels (published)")
@@ -394,6 +427,8 @@ def init_db():
         cur.execute("CREATE INDEX IF NOT EXISTS idx_inter_event ON interactions (event)")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_inter_created ON interactions (created_at)")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_inter_user ON interactions (user_id)")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_replays_created ON replays (id DESC)")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_replays_level ON replays (level_id, level_type)")
         conn.commit()
 
 
@@ -595,6 +630,20 @@ class LevelPublish(BaseModel):
 class LevelFeature(BaseModel):
     secret_id: str                # must be the admin
     featured: bool = True
+
+
+class ReplayCreate(BaseModel):
+    secret_id: str
+    level_id: str
+    level_type: str
+    title: str | None = None      # display name of the level, snapshotted
+    level_data: dict              # the level exactly as it was played
+    replay: dict                  # {snapshot, events, endTick} from the client recorder
+    points: int = 0
+    points_total: int = 0
+    time_ms: int | None = None
+    star: bool = False
+    won: bool = False
 
 
 class InteractionCreate(BaseModel):
@@ -939,6 +988,115 @@ def delete_level(level_id: str, data: LevelDelete):
     return {"status": "success", "level_id": level_id}
 
 
+# --- Routes: replays --------------------------------------------------------
+@app.post("/replays")
+def create_replay(data: ReplayCreate):
+    """Store one finished attempt's recording for the Watch Replays feed.
+
+    The client fires-and-forgets these after every win/death in levels mode,
+    so ingestion being off (STORE_REPLAYS=0) or a too-big blob answers softly
+    (stored:false) rather than erroring — only malformed requests 400.
+    """
+    if data.level_type not in LEVEL_TYPES:
+        raise HTTPException(status_code=400, detail=f"Unknown level_type: {data.level_type}")
+    if not data.level_id or not data.level_id.strip():
+        raise HTTPException(status_code=400, detail="level_id is required")
+    if not isinstance(data.replay.get("events"), list) \
+       or not isinstance(data.replay.get("endTick"), int) \
+       or not isinstance(data.replay.get("snapshot"), dict):
+        raise HTTPException(status_code=400,
+                            detail="replay must carry events (list), endTick (int), snapshot (dict)")
+    if not STORE_REPLAYS:
+        return {"status": "disabled", "stored": False}
+
+    replay_json = json.dumps(data.replay, separators=(",", ":"))
+    level_json = json.dumps(data.level_data, separators=(",", ":"))
+    if len(replay_json) > MAX_REPLAY_JSON or len(level_json) > MAX_REPLAY_LEVEL_JSON:
+        return {"status": "too_large", "stored": False}
+
+    user = get_or_create_user(data.secret_id)
+    title = " ".join((data.title or "").split())[:MAX_REPLAY_TITLE] or None
+    time_ms = data.time_ms
+    if time_ms is not None and not (0 <= time_ms <= MAX_TIME_MS):
+        time_ms = None
+    points = max(0, int(data.points))
+    points_total = max(0, int(data.points_total))
+    created_at = now_iso()
+    with get_db() as conn:
+        cur = conn.cursor()
+        cur.execute(
+            "INSERT INTO replays (user_id, level_id, level_type, title, level_data, "
+            "                     replay, points, points_total, time_ms, star, won, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (user["id"], data.level_id, data.level_type, title, level_json, replay_json,
+             points, points_total, time_ms, int(bool(data.star)), int(bool(data.won)),
+             created_at),
+        )
+        conn.commit()
+        replay_id = cur.lastrowid
+    return {"status": "success", "stored": True, "replay_id": replay_id,
+            "created_at": created_at}
+
+
+@app.get("/replays")
+def list_replays(
+    limit: int = Query(20, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+    won: bool | None = Query(None),
+):
+    """The Watch Replays feed: newest first, metadata only (the blobs ride on
+    GET /replays/{id}, fetched one at a time as the viewer scrolls).
+    won=true/false narrows to victories/defeats; default is everything."""
+    won_clause = "" if won is None else f"WHERE r.won = {int(won)}"
+    with get_db() as conn:
+        cur = conn.cursor()
+        cur.execute(f"""
+            SELECT r.id, r.level_id, r.level_type, r.title, r.points, r.points_total,
+                   r.time_ms, r.star, r.won, r.created_at,
+                   u.public_name AS player_name
+            FROM replays r JOIN users u ON u.id = r.user_id
+            {won_clause}
+            ORDER BY r.id DESC LIMIT ? OFFSET ?
+        """, (limit, offset))
+        rows = [dict(r) for r in cur.fetchall()]
+        total = cur.execute(
+            f"SELECT COUNT(*) FROM replays r {won_clause}").fetchone()[0]
+    for r in rows:
+        r["star"], r["won"] = bool(r["star"]), bool(r["won"])
+    return {"replays": rows, "limit": limit, "offset": offset, "total": total}
+
+
+@app.get("/replays/{replay_id}")
+def get_replay(replay_id: int):
+    """One full replay record — everything the client needs to rebuild the
+    level and re-simulate the run."""
+    with get_db() as conn:
+        cur = conn.cursor()
+        cur.execute("""
+            SELECT r.*, u.public_name AS player_name
+            FROM replays r JOIN users u ON u.id = r.user_id
+            WHERE r.id = ?
+        """, (replay_id,))
+        row = cur.fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="Replay not found")
+    return {
+        "id": row["id"],
+        "level_id": row["level_id"],
+        "level_type": row["level_type"],
+        "title": row["title"],
+        "player_name": row["player_name"],
+        "level_data": json.loads(row["level_data"]),
+        "replay": json.loads(row["replay"]),
+        "points": row["points"],
+        "points_total": row["points_total"],
+        "time_ms": row["time_ms"],
+        "star": bool(row["star"]),
+        "won": bool(row["won"]),
+        "created_at": row["created_at"],
+    }
+
+
 # --- Routes: interactions -------------------------------------------------
 @app.post("/interactions")
 def log_interaction(data: InteractionCreate):
@@ -1112,6 +1270,11 @@ def get_admin_stats(secret_id: str):
             "featured": one("SELECT COUNT(*) FROM levels WHERE featured = 1"),
             "new_7d": one("SELECT COUNT(*) FROM levels WHERE created_at >= ?", week_ago),
         }
+        replays = {
+            "total": one("SELECT COUNT(*) FROM replays"),
+            "new_7d": one("SELECT COUNT(*) FROM replays WHERE created_at >= ?", week_ago),
+            "storing": STORE_REPLAYS,
+        }
         by_event = {r["event"]: r["n"] for r in cur.execute(
             "SELECT event, COUNT(*) AS n FROM interactions GROUP BY event")}
         interactions = {
@@ -1138,7 +1301,7 @@ def get_admin_stats(secret_id: str):
     for r in top_levels:
         r["published"], r["featured"] = bool(r["published"]), bool(r["featured"])
     return {"users": users, "levels": levels, "interactions": interactions,
-            "top_levels": top_levels, "top_players": top_players,
+            "replays": replays, "top_levels": top_levels, "top_players": top_players,
             "generated_at": now_iso()}
 
 

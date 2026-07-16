@@ -15,7 +15,7 @@ import { G } from '../state.js';
 import { P } from '../config/params.js';
 import { MATERIALS } from '../render/art.js';
 import { SlangAPI } from '../net/api.js';
-import { loadReplay, startReplay, endReplay, onReplayEnd } from '../game/replay.js';
+import { loadReplay, startReplay, endReplay, onReplayEnd, replayTicks } from '../game/replay.js';
 import { reset } from '../game/generate.js';
 import { icon } from './icons.js';
 import { spriteImg } from './sprites.js';
@@ -23,14 +23,7 @@ import { escapeHtml } from './levelBrowser.js';
 
 const NEXT_DELAY = 1600;      // ms between a replay ending and the next starting
                               // (lets the win/death outro beat play out on canvas)
-
-function fmtTime(ms){
-  if(ms == null) return null;
-  const s = ms/1000;
-  if(s < 60) return s.toFixed(1) + 's';
-  const m = Math.floor(s/60), r = Math.round(s%60);
-  return `${m}:${String(r).padStart(2,'0')}`;
-}
+const SLIDE_MS = 240;         // matches the .wSlide transition in index.html
 
 // cfg:
 //   els: { area, stage, dock, info, msg, prev, next }
@@ -49,6 +42,12 @@ export function createWatchView(cfg){
 
   const canvasWrap = document.getElementById('canvasWrap');
   const playArea = document.getElementById('playArea');
+  const gameCanvas = document.getElementById('c');
+  const snap = document.getElementById('watchSnap');
+  const peek = document.getElementById('watchPeek');
+  const peekTitle = peek.querySelector('.peekTitle');
+  const peekBy = peek.querySelector('.peekBy');
+  const progressFill = document.getElementById('watchProgressFill');
 
   function showMsg(text){
     msg.textContent = text || '';
@@ -60,26 +59,37 @@ export function createWatchView(cfg){
     const chips = [];
     if(meta.points_total > 0)
       chips.push(`<span class="wChip">${spriteImg('apple', 13)} ${meta.points}/${meta.points_total}</span>`);
-    const t = fmtTime(meta.time_ms);
-    if(t) chips.push(`<span class="wChip">${icon('timer')} ${t}</span>`);
     if(meta.star) chips.push(`<span class="wChip star">★</span>`);
     chips.push(meta.won
       ? `<span class="wChip won">${icon('check')} won</span>`
       : `<span class="wChip lost">${icon('skull')} wiped out</span>`);
     info.innerHTML =
-      `<div class="wTitle">${escapeHtml(meta.title || 'Untitled level')}</div>` +
+      `<div class="wTop">` +
+        `<div class="wTitle">${escapeHtml(meta.title || 'Untitled level')}</div>` +
+        `<button id="watchTry">${icon('play')} Play this level</button>` +
+      `</div>` +
       `<div class="wBy">${escapeHtml(meta.player_name || 'Someone')} · ${idx+1}/${feed.length}</div>` +
-      `<div class="wChips">${chips.join('')}</div>` +
-      `<button id="watchTry">${icon('play')} Play this level</button>`;
+      `<div class="wChips">${chips.join('')}</div>`;
     const tryBtn = info.querySelector('#watchTry');
     tryBtn.disabled = !loaded;
     tryBtn.onclick = ()=>{ if(full) cfg.onTryLevel(full); };
   }
 
+  // playback position as a hairline at the bottom of the game area — driven
+  // off the sim itself (G.ticks vs the recording's endTick), not wall time
+  let raf = 0;
+  function trackProgress(){
+    if(!active) return;
+    const total = replayTicks();
+    const frac = total ? Math.min(1, G.ticks/total) : 0;   // stays full through the outro
+    progressFill.style.width = (frac*100).toFixed(2) + '%';
+    raf = requestAnimationFrame(trackProgress);
+  }
+
   function handleEnd(){
     if(!active) return;
     clearTimeout(timer);
-    timer = setTimeout(()=>{ if(active) playAt(idx+1); }, NEXT_DELAY);
+    timer = setTimeout(()=>{ if(active) slideTo(1); }, NEXT_DELAY);
   }
 
   // drop a record that can't be fetched/parsed and keep the feed rolling
@@ -142,6 +152,7 @@ export function createWatchView(cfg){
     feed = (r.replays || []);
     if(!feed.length){ showMsg('No replays yet — finish a level and yours will appear here!'); return; }
     showMsg('');
+    trackProgress();
     playAt(0);
   }
 
@@ -149,6 +160,10 @@ export function createWatchView(cfg){
     if(!active) return;
     active = false;
     clearTimeout(timer);
+    cancelAnimationFrame(raf);
+    clearSlide();                         // drop any half-finished transition
+    animating = false; drag = null;
+    progressFill.style.width = '0%';
     token++;
     endReplay();                          // its end hook is inert now (active=false)
     // restore the tuning and whatever was loaded before the feed opened
@@ -162,10 +177,90 @@ export function createWatchView(cfg){
     reset();                              // rebuild the pre-feed world, fresh
   }
 
-  cfg.els.prev.onclick = ()=> playAt(idx-1);
-  cfg.els.next.onclick = ()=> playAt(idx+1);
+  // ---- shorts-style slide transition ----------------------------------
+  // While a drag is uncommitted the live canvas (and the info bar) follow the
+  // pointer, with the peek card — the incoming replay's title, styled exactly
+  // like the info bar — tracking from the far side. On commit the outgoing
+  // frame is frozen onto #watchSnap, freeing the live canvas to stage the next
+  // replay while it rides in behind the peek card; the moment the record is
+  // staged the card's cover goes transparent so the actual level slides in,
+  // and at the end the card's title fades into the real info bar's.
+  let animating = false;
+  let drag = null;                        // {id, y0, t0, on} while a pointer is down
+  const stageH = ()=> stage.clientHeight || 1;
 
-  // shorts gestures: wheel and vertical swipe step through the feed
+  function fillPeek(dir){
+    const m = feed[(((idx+dir) % feed.length) + feed.length) % feed.length];
+    peekTitle.textContent = m.title || 'Untitled level';
+    peekBy.textContent = m.player_name || 'Someone';
+  }
+
+  function setSlide(dy){
+    const dir = dy < 0 ? 1 : -1;          // dragging up pulls the next one in
+    fillPeek(dir);
+    peek.classList.remove('loaded');
+    peek.style.display = 'flex';
+    dock.style.transform = `translateY(${dy}px)`;
+    info.style.transform = `translateY(${dy}px)`;
+    peek.style.transform = `translateY(${dy + dir*stageH()}px)`;
+  }
+
+  function clearSlide(){
+    for(const el of [dock, peek, snap, info]){
+      el.classList.remove('wSlide'); el.style.transform = '';
+    }
+    peek.classList.remove('loaded');
+    peek.style.display = 'none'; peek.style.opacity = '';
+    snap.style.display = 'none';
+    info.style.visibility = '';
+  }
+
+  function cancelSlide(dy){               // released short of the threshold: settle back
+    animating = true;
+    for(const el of [dock, peek, info]) el.classList.add('wSlide');
+    dock.style.transform = 'translateY(0px)';
+    info.style.transform = 'translateY(0px)';
+    peek.style.transform = `translateY(${(dy < 0 ? 1 : -1)*stageH()}px)`;
+    setTimeout(()=>{ clearSlide(); animating = false; }, SLIDE_MS);
+  }
+
+  function slideTo(dir, fromDy = 0){
+    if(!active || !feed.length || animating || drag) return;
+    animating = true;
+    clearTimeout(timer);                  // no auto-advance mid-slide
+    const H = stageH();
+    // freeze the outgoing frame; the live canvas is now free to restage
+    snap.width = gameCanvas.width; snap.height = gameCanvas.height;
+    snap.getContext('2d').drawImage(gameCanvas, 0, 0);
+    snap.style.display = '';
+    snap.style.transform = `translateY(${fromDy}px)`;
+    info.style.visibility = 'hidden';     // playAt re-renders it for the incoming replay
+    info.style.transform = '';
+    fillPeek(dir);
+    peek.classList.remove('loaded');
+    peek.style.display = 'flex';
+    peek.style.transform = `translateY(${fromDy + dir*H}px)`;
+    dock.style.transform = `translateY(${fromDy + dir*H}px)`;   // canvas rides under the card
+    const staged = playAt(idx + dir)
+      .then(()=>{ if(active) peek.classList.add('loaded'); }); // uncover: the level itself slides in
+    void peek.offsetHeight;               // commit start positions before transitioning
+    for(const el of [dock, peek, snap]) el.classList.add('wSlide');
+    snap.style.transform = `translateY(${-dir*H}px)`;
+    dock.style.transform = 'translateY(0px)';
+    peek.style.transform = 'translateY(0px)';
+    setTimeout(async ()=>{
+      await staged;
+      if(!active){ clearSlide(); animating = false; return; }
+      peek.style.opacity = '0';           // hand the title off to the real info bar
+      info.style.visibility = '';
+      setTimeout(()=>{ clearSlide(); animating = false; }, 180);
+    }, SLIDE_MS);
+  }
+
+  cfg.els.prev.onclick = ()=> slideTo(-1);
+  cfg.els.next.onclick = ()=> slideTo(1);
+
+  // shorts gestures: wheel steps, vertical drag follows the pointer
   let lastWheel = 0;
   area.addEventListener('wheel', e=>{
     if(!active || !feed.length) return;
@@ -173,22 +268,38 @@ export function createWatchView(cfg){
     const now = performance.now();
     if(now - lastWheel < 450) return;     // one step per flick, not per wheel notch
     lastWheel = now;
-    playAt(idx + (e.deltaY > 0 ? 1 : -1));
+    slideTo(e.deltaY > 0 ? 1 : -1);
   }, {passive: false});
-  let swipe = null;                       // {y, t, id}
   area.addEventListener('pointerdown', e=>{
-    if(active) swipe = {y: e.clientY, t: performance.now(), id: e.pointerId};
+    if(!active || !feed.length || animating) return;
+    if(e.target && e.target.closest && e.target.closest('button')) return;
+    drag = {id: e.pointerId, y0: e.clientY, t0: performance.now(), on: false};
+    try{ area.setPointerCapture(e.pointerId); }catch(_){ /* touch may be gone already */ }
   });
-  area.addEventListener('pointerup', e=>{
-    if(!active || !swipe || swipe.id !== e.pointerId){ swipe = null; return; }
-    const dy = e.clientY - swipe.y, dt = performance.now() - swipe.t;
-    swipe = null;
-    if(dt < 600 && Math.abs(dy) > 48) playAt(idx + (dy < 0 ? 1 : -1));   // swipe up → next
+  area.addEventListener('pointermove', e=>{
+    if(!drag || e.pointerId !== drag.id) return;
+    const dy = e.clientY - drag.y0;
+    if(!drag.on && Math.abs(dy) < 6) return;   // a little slop before the canvas follows
+    drag.on = true;
+    setSlide(dy);
   });
+  function endDrag(e, cancelled){
+    if(!drag || e.pointerId !== drag.id) return;
+    const dy = e.clientY - drag.y0, dt = performance.now() - drag.t0;
+    const followed = drag.on;
+    drag = null;
+    if(!followed) return;
+    const flick = dt < 600 && Math.abs(dy) > 48;
+    const far = Math.abs(dy) > stageH()*0.25;
+    if(!cancelled && (flick || far)) slideTo(dy < 0 ? 1 : -1, dy);
+    else cancelSlide(dy);
+  }
+  area.addEventListener('pointerup', e=> endDrag(e, false));
+  area.addEventListener('pointercancel', e=> endDrag(e, true));
   window.addEventListener('keydown', e=>{
     if(!active || (e.target && /INPUT|SELECT|TEXTAREA/.test(e.target.tagName))) return;
-    if(e.key==='ArrowDown' || e.key==='PageDown' || e.key==='j'){ e.preventDefault(); playAt(idx+1); }
-    else if(e.key==='ArrowUp' || e.key==='PageUp' || e.key==='k'){ e.preventDefault(); playAt(idx-1); }
+    if(e.key==='ArrowDown' || e.key==='PageDown' || e.key==='j'){ e.preventDefault(); slideTo(1); }
+    else if(e.key==='ArrowUp' || e.key==='PageUp' || e.key==='k'){ e.preventDefault(); slideTo(-1); }
   });
 
   return { open, close, isOpen: ()=> active };

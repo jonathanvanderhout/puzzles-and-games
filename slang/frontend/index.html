@@ -385,32 +385,62 @@
   #watchArea{flex:1;display:flex;flex-direction:column;align-items:center;
     justify-content:center;gap:8px;min-height:0;padding:8px;min-width:0}
   #watchStage,#watchDock{position:relative;display:inline-flex;min-height:0}
-  /* the caption + nav float over the bottom of the canvas, like any shorts app */
-  #watchHud{position:absolute;left:0;right:0;bottom:0;z-index:16;display:flex;
-    align-items:flex-end;justify-content:space-between;gap:10px;padding:12px;
-    pointer-events:none}
-  #watchHud > *{pointer-events:auto}
-  #watchInfo{display:flex;flex-direction:column;gap:7px;min-width:0;max-width:75%;
-    background:var(--scrim);border:var(--border-w) solid var(--line);
-    border-radius:var(--r-md);padding:11px 13px;backdrop-filter:blur(2px)}
-  #watchInfo .wTitle{font-size:15px;font-weight:700;color:var(--blue);
+  #watchStage{overflow:hidden}   /* the slide transition clips at the stage edge */
+  /* shorts transition (ui/watch.js): anything sliding gets .wSlide */
+  #watchStage .wSlide{transition:transform .24s ease-out,opacity .18s ease-out,
+    background-color .18s ease-out}
+  /* the outgoing frame, frozen so the live canvas is free to stage the next
+     replay while it slides in */
+  #watchSnap{position:absolute;inset:0;z-index:17;display:none;width:100%;height:100%}
+  /* the incoming card rides exactly over the live canvas: an opaque cover with
+     the next replay's title in the info bar's spot; once the record is staged
+     (.loaded) it goes transparent so the actual level slides in under it */
+  #watchPeek{position:absolute;inset:0;z-index:18;display:none;flex-direction:column;
+    gap:6px;padding:18px 12px 10px;background:var(--bg);pointer-events:none;
+    text-shadow:0 1px 3px rgba(0,0,0,.55)}
+  #watchPeek.loaded{background:transparent}
+  #watchPeek .peekTitle{font-size:15px;font-weight:700;color:var(--blue);
     overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  #watchInfo .wBy{font-size:11.5px;color:var(--ink-dim);opacity:.85}
-  #watchInfo .wChips{display:flex;gap:6px;flex-wrap:wrap}
+  #watchPeek .peekBy{font-size:11.5px;color:var(--ink-dim)}
+  /* HUD: frameless info pinned to the top, nav at middle-right, progress at
+     the bottom edge — everything sits directly on the canvas, no chrome */
+  #watchHud{position:absolute;inset:0;z-index:16;pointer-events:none}
+  #watchHud button{pointer-events:auto}
+  #watchInfo{position:absolute;top:0;left:0;right:0;display:flex;flex-direction:column;
+    gap:6px;padding:18px 12px 10px;text-shadow:0 1px 3px rgba(0,0,0,.55)}
+  #watchInfo .wTop{display:flex;align-items:center;justify-content:space-between;gap:10px}
+  #watchInfo .wTitle{flex:1;min-width:0;font-size:15px;font-weight:700;color:var(--blue);
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #watchInfo .wBy{font-size:11.5px;color:var(--ink-dim)}
+  #watchInfo .wChips{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
   #watchInfo .wChip{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;
-    background:var(--chip-bg);border:var(--border-w) solid var(--line2);
-    border-radius:var(--r-pill);padding:3px 9px;color:var(--ink);
-    font-variant-numeric:tabular-nums}
-  #watchInfo .wChip.star{color:#ffcf6a;border-color:rgba(255,207,106,.45)}
-  #watchInfo .wChip.won{color:var(--accent);border-color:var(--accent-line)}
+    color:var(--ink);font-variant-numeric:tabular-nums}
+  #watchInfo .wChip.star{color:#ffcf6a}
+  #watchInfo .wChip.won{color:var(--accent)}
   #watchInfo .wChip.lost{color:var(--muted)}
-  #watchInfo #watchTry{margin-top:2px;padding:9px 12px;background:var(--btn-pri-bg);
-    border-color:var(--btn-pri-border);color:var(--btn-pri-fg);font-weight:600}
+  #watchInfo #watchTry{flex-shrink:0;padding:7px 11px;
+    background:var(--btn-pri-bg);border-color:var(--btn-pri-border);
+    color:var(--btn-pri-fg);font-weight:600;text-shadow:none}
   #watchInfo #watchTry:hover{background:var(--btn-pri-bg-hi)}
-  #watchNav{display:flex;flex-direction:column;gap:8px}
+  #watchNav{position:absolute;right:4px;top:50%;transform:translateY(-50%);
+    display:flex;flex-direction:column;gap:16px}
+  #watchNav .iconBtn{background:transparent;border:none;opacity:.5;padding:10px}
+  #watchNav .iconBtn:hover{background:transparent;opacity:.95}
+  /* playback position, in place of a time chip: a hairline at the bottom edge */
+  #watchProgress{position:absolute;left:0;right:0;bottom:0;height:3px;
+    background:rgba(255,255,255,.10)}
+  #watchProgressFill{height:100%;width:0;background:rgba(255,255,255,.45)}
   #watchMsg{text-align:center;font-size:13px;opacity:.7;padding:28px 16px;max-width:340px}
   /* while the feed drives playback the REPLAY badge is redundant chrome */
   body.watching #replayBadge{display:none !important}
+
+  /* --- Replay wall (?wall=1, tiled 20-up by wall.html): nothing but canvas --- */
+  body.wall #appbar, body.wall #panel, body.wall #replayBadge,
+  body.wall #recBadge, body.wall #msg{display:none !important}
+  body.wall #playArea{padding:0;gap:0}
+  body.wall #canvasWrap canvas{width:100vw;height:100vh;aspect-ratio:auto;
+    border-radius:0;box-shadow:none}
+  body.wall{pointer-events:none}   /* tiles are a TV, not a controller */
 </style>
 </head>
 <body data-view="home">
@@ -519,12 +549,18 @@
     <div id="watchArea">
       <div id="watchStage">
         <div id="watchDock"></div>
+        <canvas id="watchSnap"></canvas>
+        <div id="watchPeek">
+          <div class="peekTitle"></div>
+          <div class="peekBy"></div>
+        </div>
         <div id="watchHud">
           <div id="watchInfo"></div>
           <div id="watchNav">
             <button id="watchPrev" class="iconBtn" title="Previous replay" aria-label="Previous replay"><span data-icon="chevron-up"></span></button>
             <button id="watchNext" class="iconBtn" title="Next replay" aria-label="Next replay"><span data-icon="chevron-down"></span></button>
           </div>
+          <div id="watchProgress"><div id="watchProgressFill"></div></div>
         </div>
       </div>
       <div id="watchMsg" style="display:none"></div>
