@@ -8,9 +8,11 @@
 // boundary — physics state only changes inside tick(), so "just before the
 // tick that increments past t" is indistinguishable from "at event time after
 // tick t". Same session + same build means RAPIER re-simulates exactly.
-import { G } from '../state.js';
+import { G, ALL } from '../state.js';
 import { P } from '../config/params.js';
 import { MATERIALS } from '../render/art.js';
+import { SlangAPI } from '../net/api.js';
+import { currentLevelRef, cleanLevel } from '../net/tracking.js';
 import { beginAim, release, puff, cancelAim } from './mechanics.js';
 import { reset, manualReset } from './generate.js';
 import { showDeath, showReplayButton, showEditButton } from '../ui/winScreen.js';
@@ -52,6 +54,39 @@ export function finishRecording(){
 export function hasReplay(){ return !!saved; }
 export function replayTicks(){ return saved ? saved.endTick : 0; }
 
+// Load a replay that came from the server (the Watch Replays feed) into the
+// "saved run" slot, exactly as if it had just been recorded here — startReplay
+// then plays it back through the same code path. Caller loads the level first.
+export function loadReplay(data){
+  if(!data || !Array.isArray(data.events)
+     || typeof data.endTick !== 'number' || !data.snapshot) return false;
+  saved = {snapshot: data.snapshot, events: data.events, endTick: data.endTick};
+  return true;
+}
+
+// Upload the just-finished attempt's recording to the replays feed. Called by
+// win()/gameOver() alongside their trackEvent; same fire-and-forget contract
+// (the server may also have storage switched off — it answers stored:false).
+// info: {won, points, pointsTotal, star, timeMs}
+export function submitReplay(info){
+  if(!saved || G.replaying || G.testing || !SlangAPI) return;
+  const ref = currentLevelRef();
+  if(!ref || !ref.id) return;            // drafts/tests aren't tracked — or stored
+  const L = G.communityLevel ? G.communityLevel.data : ALL()[G.level];
+  if(!L) return;
+  const title = G.communityLevel ? G.communityLevel.title : L.name;
+  SlangAPI.saveReplay({
+    level_id: ref.id, level_type: ref.type,
+    title: title || null,
+    // snapshot the level as played: a replay must survive the level being
+    // edited or deleted later (cleanLevel strips local API bookkeeping)
+    level_data: G.communityLevel ? L : cleanLevel(L),
+    replay: {snapshot: saved.snapshot, events: saved.events, endTick: saved.endTick},
+    points: info.points, points_total: info.pointsTotal,
+    time_ms: Math.round(info.timeMs), star: !!info.star, won: !!info.won,
+  }).catch(()=>{ /* best-effort, like tracking */ });
+}
+
 // one-shot: the video recorder asks to hear about the replay finishing — win,
 // death, manual bail, or divergence all funnel through endReplay()
 let endListener = null;
@@ -68,7 +103,7 @@ export function startReplay(){
   for(const k in saved.snapshot){
     if(!k.startsWith('mat_')) continue;
     const [, mk, prop] = k.split('_');
-    MATERIALS[mk][prop] = saved.snapshot[k];
+    if(MATERIALS[mk]) MATERIALS[mk][prop] = saved.snapshot[k];   // server replays may predate a material
   }
   badge.style.display = '';
   reset();
@@ -93,6 +128,7 @@ export function replayInject(){
   // than leaving an unresponsive game running
   if(G.state.mode!=='done' && G.ticks > play.endTick + 120){
     endReplay();
+    if(G.watching) return;          // the watch feed just advances to the next one
     showDeath({text:'Replay ended', againLabel:'Try again'});
     showReplayButton(hasReplay());
     showEditButton(G.testing);      // playtest → one-click back to the editor

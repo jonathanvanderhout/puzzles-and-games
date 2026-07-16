@@ -154,7 +154,8 @@ const PUFF_KEYS = {
   a:[-1,0], d:[1,0], w:[0,-1], s:[0,1],
 };
 window.addEventListener('keydown', e=>{
-  if(G.designing || (e.target && /INPUT|SELECT|TEXTAREA/.test(e.target.tagName))) return;
+  // the watch feed owns the keyboard while it's open (arrows step the feed)
+  if(G.designing || G.watching || (e.target && /INPUT|SELECT|TEXTAREA/.test(e.target.tagName))) return;
   if(e.key==='r' || e.key==='R') manualReset();
   const dir = PUFF_KEYS[e.key.toLowerCase()];
   if(dir){

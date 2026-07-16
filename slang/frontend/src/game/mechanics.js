@@ -13,7 +13,7 @@ import { isBankName, openNameBuilder } from '../ui/nameBuilder.js';
 import { recordWin } from './progress.js';
 import { updateHud } from '../ui/hud.js';
 import { showWin, showReplayButton, showEditButton, showShareLevelButton } from '../ui/winScreen.js';
-import { finishRecording, hasReplay, endReplay } from './replay.js';
+import { finishRecording, hasReplay, endReplay, submitReplay } from './replay.js';
 import { scheduleOutro } from './loop.js';
 
 // The head goes kinematic while aiming (it's dragged to the finger). A kinematic
@@ -336,6 +336,9 @@ export function win(){
     ...(G.redCoinTotal ? {red_coins: redGot, red_coins_total: G.redCoinTotal} : {}),
     shots: G.shots, winds: G.windsSent,
   }});
+  // ship the recording to the Watch Replays feed (no-op for replays/tests)
+  submitReplay({won: true, points: lit + redGot,
+                pointsTotal: applePegs.length + G.redCoinTotal, star, timeMs});
   // remember the win locally so the level browser can mark it (✓ / ★)
   if(!G.replaying) recordWin(currentLevelRef(), {star, timeMs});
   // beating your own level unlocks publishing it
@@ -392,6 +395,7 @@ export function win(){
   const shareId = G.communityLevel ? G.communityLevel.apiId
                 : (owned && owned.published) ? owned.apiId : null;
   scheduleOutro('win', ()=>{
+    if(G.watching) return;          // the watch feed advances itself — no end screen
     showWin({title, subtitle, stats, hasNext, canBrowse});
     showReplayButton(hasReplay());
     showEditButton(G.testing);      // playtest → one-click back to the editor

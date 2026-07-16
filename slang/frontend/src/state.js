@@ -76,6 +76,7 @@ export const G = {
   // --- app mode ---
   designing: false,           // the fullscreen level designer is open
   replaying: false,           // a recorded run is being re-simulated (input locked)
+  watching: false,            // the Watch Replays feed is driving playback (ui/watch.js)
   exporting: false,           // videoExport.js is driving tick+draw (frame() stands down)
 };
 

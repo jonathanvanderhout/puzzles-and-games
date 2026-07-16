@@ -27,6 +27,7 @@ import { startAutoShot, setAuto, autoBtn } from './game/autoclimb.js';
 import { CONTINUOUS_MODES, continuousMode } from './game/modes.js';
 import { frame } from './game/loop.js';
 import { buildLevelSelect, registerBrowserRefresh, createLevelBrowser } from './ui/levelBrowser.js';
+import { createWatchView } from './ui/watch.js';
 import { registerWinButtons, setVideoSupported } from './ui/winScreen.js';
 import { loadWordBank } from './ui/nameBuilder.js';
 import { showAdminStats } from './ui/adminStats.js';
@@ -67,7 +68,7 @@ await RAPIER.init();
 // The game loop pauses itself unless Play is showing (see frame() in
 // game/loop.js), so the world stays warm without simulating.
 // -------------------------------------------------------------------
-const VIEW_LABELS = { levels: 'Levels', modes: 'Continuous', settings: 'Settings' };
+const VIEW_LABELS = { levels: 'Levels', modes: 'Continuous', watch: 'Watch replays', settings: 'Settings' };
 // what the bar names while playing: the loaded level (whatever its source),
 // or the continuous mode's name on an endless run
 function playLabel(){
@@ -95,6 +96,8 @@ function goHome(){ abortExport(); endReplay(); setView('home'); }
 // editor you came from (reopening it restores the level under test). Every
 // other view sits one step off Home.
 document.getElementById('barBack').onclick = ()=>{
+  // the watch feed cleans up after itself (returns the canvas, restores tuning)
+  if(document.body.dataset.view === 'watch'){ watchView.close(); goHome(); return; }
   endReplay();   // backing out of a replayed test run must not leak replay mode
   if(G.testing){ editBtn.click(); return; }
   if(document.body.dataset.view === 'play'){
@@ -108,6 +111,7 @@ document.getElementById('barBack').onclick = ()=>{
 document.addEventListener('keydown', e=>{
   const v = document.body.dataset.view;
   if(e.key==='Escape' && (v==='levels' || v==='modes' || v==='settings')) goHome();
+  if(e.key==='Escape' && v==='watch'){ watchView.close(); goHome(); }
 });
 
 // Keep the address bar shareable: while a server-hosted community level is
@@ -575,6 +579,36 @@ function cmOpen(){
   setView('levels');
   levelBrowser.selectSource(levelBrowser.source());   // re-render the last-used source
 }
+
+// ===================================================================
+// Watch replays — the shorts-style feed of stored runs (ui/watch.js).
+// Opening it borrows the game canvas; "Play this level" drops the viewer
+// into the level the replay was recorded on.
+// ===================================================================
+const watchView = createWatchView({
+  els: {
+    area:  document.getElementById('watchArea'),
+    stage: document.getElementById('watchStage'),
+    dock:  document.getElementById('watchDock'),
+    info:  document.getElementById('watchInfo'),
+    msg:   document.getElementById('watchMsg'),
+    prev:  document.getElementById('watchPrev'),
+    next:  document.getElementById('watchNext'),
+  },
+  onTryLevel: (r)=>{
+    watchView.close();
+    // a campaign replay plays the shipped level (so progress/next-level work);
+    // anything else plays the level snapshot the replay carries
+    if(r.level_type === 'game'){
+      const i = G.LEVELS.findIndex(l => l.slug === r.level_id);
+      if(i >= 0){ playIndex(i); return; }
+    }
+    G.communityList = []; G.communityIdx = -1;   // not browsing a list
+    playCommunityLevel({ apiId: r.level_type==='user' ? r.level_id : null,
+      data: r.level_data, title: r.title, creator: null });
+  },
+});
+document.getElementById('watchCard').onclick = ()=>{ setView('watch'); watchView.open(); };
 
 // Deep link: a shared ?level=<id> URL (the win screen's "Share level" button)
 // drops the visitor straight into that community level. Best-effort like the

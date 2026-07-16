@@ -136,6 +136,7 @@
   body[data-view="play"] #stage,
   body[data-view="levels"] #levels,
   body[data-view="modes"] #modes,
+  body[data-view="watch"] #watch,
   body[data-view="settings"] #settings{display:flex}
 
   /* =============================== HOME =================================== */
@@ -186,7 +187,7 @@
     button{padding:6px 9px;font-size:12px}
     #barActions button:not(.iconBtn){padding:6px 8px}
     /* game area runs edge-to-edge: no gutter, no rounding against the bezel */
-    #playArea{padding:0;gap:0}
+    #playArea,#watchArea{padding:0;gap:0}
     #canvasWrap canvas{width:min(100vw, calc((100vh - 116px) * 0.6));border-radius:0}
     #msg, #msg .msgCard{border-radius:0}
   }
@@ -378,6 +379,38 @@
     .cmCard .stats{justify-content:flex-start;gap:22px}
   }
   #cmMsg{text-align:center;font-size:13px;opacity:.7;padding:28px 0}
+
+  /* --- Watch replays: shorts-style feed over the borrowed game canvas --- */
+  #watch{align-items:center;justify-content:center}
+  #watchArea{flex:1;display:flex;flex-direction:column;align-items:center;
+    justify-content:center;gap:8px;min-height:0;padding:8px;min-width:0}
+  #watchStage,#watchDock{position:relative;display:inline-flex;min-height:0}
+  /* the caption + nav float over the bottom of the canvas, like any shorts app */
+  #watchHud{position:absolute;left:0;right:0;bottom:0;z-index:16;display:flex;
+    align-items:flex-end;justify-content:space-between;gap:10px;padding:12px;
+    pointer-events:none}
+  #watchHud > *{pointer-events:auto}
+  #watchInfo{display:flex;flex-direction:column;gap:7px;min-width:0;max-width:75%;
+    background:var(--scrim);border:var(--border-w) solid var(--line);
+    border-radius:var(--r-md);padding:11px 13px;backdrop-filter:blur(2px)}
+  #watchInfo .wTitle{font-size:15px;font-weight:700;color:var(--blue);
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #watchInfo .wBy{font-size:11.5px;color:var(--ink-dim);opacity:.85}
+  #watchInfo .wChips{display:flex;gap:6px;flex-wrap:wrap}
+  #watchInfo .wChip{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;
+    background:var(--chip-bg);border:var(--border-w) solid var(--line2);
+    border-radius:var(--r-pill);padding:3px 9px;color:var(--ink);
+    font-variant-numeric:tabular-nums}
+  #watchInfo .wChip.star{color:#ffcf6a;border-color:rgba(255,207,106,.45)}
+  #watchInfo .wChip.won{color:var(--accent);border-color:var(--accent-line)}
+  #watchInfo .wChip.lost{color:var(--muted)}
+  #watchInfo #watchTry{margin-top:2px;padding:9px 12px;background:var(--btn-pri-bg);
+    border-color:var(--btn-pri-border);color:var(--btn-pri-fg);font-weight:600}
+  #watchInfo #watchTry:hover{background:var(--btn-pri-bg-hi)}
+  #watchNav{display:flex;flex-direction:column;gap:8px}
+  #watchMsg{text-align:center;font-size:13px;opacity:.7;padding:28px 16px;max-width:340px}
+  /* while the feed drives playback the REPLAY badge is redundant chrome */
+  body.watching #replayBadge{display:none !important}
 </style>
 </head>
 <body data-view="home">
@@ -425,6 +458,12 @@
             <span class="mcDesc">Hand-built puzzles · campaign &amp; community</span></span>
           <span class="mcGo" aria-hidden="true">☰</span>
         </button>
+        <button class="modeCard" id="watchCard">
+          <span class="mcIcon"><span data-icon="clapperboard"></span></span>
+          <span class="mcText"><span class="mcName">Watch replays</span>
+            <span class="mcDesc">A feed of other players’ runs · wins &amp; wipeouts</span></span>
+          <span class="mcGo" aria-hidden="true">▶</span>
+        </button>
       </div>
       <div class="homeFoot">
         <button id="editBtn" title="Build your own level"><span data-icon="pencil"></span> Make a level</button>
@@ -471,6 +510,24 @@
       </div>
       <div id="cmList"></div>
       <div id="cmMsg" style="display:none"></div>
+    </div>
+  </div>
+
+  <!-- ===================== WATCH REPLAYS ===================== -->
+  <!-- the feed borrows #canvasWrap into #watchDock while it's open (ui/watch.js) -->
+  <div id="watch" class="view">
+    <div id="watchArea">
+      <div id="watchStage">
+        <div id="watchDock"></div>
+        <div id="watchHud">
+          <div id="watchInfo"></div>
+          <div id="watchNav">
+            <button id="watchPrev" class="iconBtn" title="Previous replay" aria-label="Previous replay"><span data-icon="chevron-up"></span></button>
+            <button id="watchNext" class="iconBtn" title="Next replay" aria-label="Next replay"><span data-icon="chevron-down"></span></button>
+          </div>
+        </div>
+      </div>
+      <div id="watchMsg" style="display:none"></div>
     </div>
   </div>
 

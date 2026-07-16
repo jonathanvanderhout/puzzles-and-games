@@ -14,7 +14,7 @@ import {
 import { genFlyUpTo, genPegsUpTo, spawnGenerated } from './generate.js';
 import { enemyTick } from './enemies.js';
 import { autoAct, autoAirPuff } from './autoclimb.js';
-import { replayInject, finishRecording, hasReplay, endReplay } from './replay.js';
+import { replayInject, finishRecording, hasReplay, endReplay, submitReplay } from './replay.js';
 import { draw } from '../render/draw.js';
 import { sfx } from '../audio/sfx.js';
 import { trackEvent, currentLevelRef } from '../net/tracking.js';
@@ -418,11 +418,13 @@ function explodeGate(b, t){
 export let last = performance.now(), acc = 0;
 
 export function frame(now){
-  // the designer overlay and any non-Play view (home / levels / settings) pause
-  // the sim — the world stays built and warm, but nothing steps or draws until
-  // the Play view is showing again. A video export drives tick+draw itself
-  // (videoExport.js), so this loop stands down for it too.
-  if(G.designing || G.exporting || document.body.dataset.view!=='play'){
+  // the designer overlay and any non-simulating view (home / levels / settings)
+  // pause the sim — the world stays built and warm, but nothing steps or draws
+  // until Play (or the Watch Replays feed, which drives the same canvas) is
+  // showing again. A video export drives tick+draw itself (videoExport.js), so
+  // this loop stands down for it too.
+  const view = document.body.dataset.view;
+  if(G.designing || G.exporting || (view!=='play' && view!=='watch')){
     last = now; acc = 0;
     requestAnimationFrame(frame);
     return;
@@ -473,6 +475,9 @@ export function gameOver(){
   } else {
     trackEvent('death', {timeMs, stats: {apples: G.apples,
                                          shots: G.shots, winds: G.windsSent}});
+    // failed attempts feed the replay wall too — a spectacular death is a short
+    const s = levelScore();
+    submitReplay({won: false, points: s.got, pointsTotal: s.total, star: false, timeMs});
     deathInfo = {text: 'Ouch! That stings.', againLabel: 'Try again'};
   }
   if(!G.replaying) recordPlay(currentLevelRef());   // "played" mark, even unwon
@@ -492,6 +497,7 @@ export function gameOver(){
   endReplay();                    // if this was a replay, hand input back
   // hold on the flop for a beat, then bring up the death screen
   scheduleOutro('ko', ()=>{
+    if(G.watching) return;        // the watch feed advances itself — no end screen
     showPublishOnWin(null);       // no publishing from the death screen
     showDeath(deathInfo);
     showReplayButton(hasReplay());

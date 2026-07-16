@@ -110,6 +110,22 @@ export const SlangAPI = (function () {
     // per-level played/star/best-time summary for this account
     getProgress() { return this._fetch(`/users/${this.secretId}/progress`); }
 
+    // --- replays (the Watch Replays feed) ---
+    // Upload one finished attempt's recording. Fire-and-forget like tracking:
+    // the server may have storage switched off (returns stored:false) and the
+    // caller swallows failures — a replay is never worth interrupting play.
+    saveReplay(payload) {
+      return this._fetch('/replays', {
+        method: 'POST',
+        body: JSON.stringify({ secret_id: this.secretId, ...payload }),
+      });
+    }
+    // feed listing (metadata only); the full record is fetched per watch
+    getReplays({ limit = 50, offset = 0 } = {}) {
+      return this._fetch(`/replays?${new URLSearchParams({ limit, offset })}`);
+    }
+    getReplay(id) { return this._fetch(`/replays/${id}`); }
+
     // --- levels ---
     // Save a new level as a DRAFT; returns { level_id, published:false }.
     createLevel(levelData, title) {

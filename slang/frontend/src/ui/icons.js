@@ -12,9 +12,10 @@
 // icon('settings') directly.
 import {
   ArrowLeft, RotateCcw, Bot, Settings, Volume2, VolumeX, Maximize, Minimize,
-  User, Menu, ChevronRight, Clapperboard, Upload, Download, Target, Globe, Star,
+  User, Menu, ChevronRight, ChevronUp, ChevronDown, Clapperboard, Upload,
+  Download, Target, Globe, Star,
   Clock, Flame, Trophy, Skull, Save, Pencil, X, Plus, Trash2, Wind, Timer, Check,
-  Video, Share2, Link, Sparkles, BarChart3,
+  Video, Share2, Link, Sparkles, BarChart3, Play,
 } from 'lucide';
 
 // kebab-name → Lucide IconNode. Extend as new chrome icons are needed; keeping
@@ -22,7 +23,8 @@ import {
 const NODES = {
   'arrow-left': ArrowLeft, 'rotate-ccw': RotateCcw, bot: Bot, settings: Settings,
   'volume-2': Volume2, 'volume-x': VolumeX, maximize: Maximize, minimize: Minimize,
-  user: User, menu: Menu, 'chevron-right': ChevronRight, clapperboard: Clapperboard,
+  user: User, menu: Menu, 'chevron-right': ChevronRight, 'chevron-up': ChevronUp,
+  'chevron-down': ChevronDown, play: Play, clapperboard: Clapperboard,
   upload: Upload, download: Download, target: Target, globe: Globe, star: Star,
   clock: Clock, flame: Flame, trophy: Trophy, skull: Skull, save: Save,
   pencil: Pencil, x: X, plus: Plus, 'trash-2': Trash2, wind: Wind, timer: Timer,
