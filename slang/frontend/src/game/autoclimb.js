@@ -1,7 +1,7 @@
 // Auto-climb AI (fling mode): sweeps launch angle × tension, simulates each shot
 // with the same integration the physics uses, and takes the one that catches the
 // highest apple. Drives the "🤖 Auto" toggle.
-import RAPIER from 'https://cdn.jsdelivr.net/npm/@dimforge/rapier2d-compat@0.14.0/+esm';
+import RAPIER from '@dimforge/rapier2d-compat';
 import { G } from '../state.js';
 import { P } from '../config/params.js';
 import { mx, my, DT, SPIKE_H, CAM_LINE } from '../core.js';

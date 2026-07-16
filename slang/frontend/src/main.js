@@ -1,4 +1,4 @@
-import RAPIER from 'https://cdn.jsdelivr.net/npm/@dimforge/rapier2d-compat@0.14.0/+esm';
+import RAPIER from '@dimforge/rapier2d-compat';
 import { SlangAPI } from './net/api.js';
 import { Tree, BIOMES } from './render/tree.js';
 import {

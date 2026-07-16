@@ -6,7 +6,7 @@
 //   jumper  — sits still until the player comes close, telegraphs an aim
 //             wind-up, then launches itself at them like a sling shot
 // All of it is a pure function of sim state + G.ticks, so replays stay exact.
-import RAPIER from 'https://cdn.jsdelivr.net/npm/@dimforge/rapier2d-compat@0.14.0/+esm';
+import RAPIER from '@dimforge/rapier2d-compat';
 import { G } from '../state.js';
 import { P } from '../config/params.js';
 import { DT } from '../core.js';

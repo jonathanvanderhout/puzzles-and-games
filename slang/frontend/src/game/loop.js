@@ -1,7 +1,7 @@
 // The fixed-60 Hz simulation step (tick), coin pickups, game-over, and the
 // requestAnimationFrame driver (frame). tick is the hub that pulls together
 // mechanics, generation, the auto-climber, and rendering each frame.
-import RAPIER from 'https://cdn.jsdelivr.net/npm/@dimforge/rapier2d-compat@0.14.0/+esm';
+import RAPIER from '@dimforge/rapier2d-compat';
 import { G } from '../state.js';
 import { P } from '../config/params.js';
 import { DT, mx, my, SPIKE_H, CAM_LINE } from '../core.js';

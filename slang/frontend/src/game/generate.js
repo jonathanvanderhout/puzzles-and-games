@@ -2,7 +2,7 @@
 // level/mode (walls, polygons, enemy balls, pegs, the axolotl), procedurally
 // generates the endless fling/fly content, and reset() wires it all together for
 // a fresh attempt.
-import RAPIER from 'https://cdn.jsdelivr.net/npm/@dimforge/rapier2d-compat@0.14.0/+esm';
+import RAPIER from '@dimforge/rapier2d-compat';
 import { G, ALL } from '../state.js';
 import { P } from '../config/params.js';
 import { mx, my, DT, START, FLY, GROUPS, trunksFor } from '../core.js';

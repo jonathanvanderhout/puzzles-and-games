@@ -1,7 +1,7 @@
 // Core game mechanics shared across the loop, input and generation: the tongue
 // sling (aim/launch/attach), surface anchoring, wind puffs, particle bursts,
 // patrol motion, teleport portals, and the win screen.
-import RAPIER from 'https://cdn.jsdelivr.net/npm/@dimforge/rapier2d-compat@0.14.0/+esm';
+import RAPIER from '@dimforge/rapier2d-compat';
 import { G, persistCustom } from '../state.js';
 import { P } from '../config/params.js';
 import { PORTAL_R, GROUPS } from '../core.js';
