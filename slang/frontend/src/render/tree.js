@@ -328,15 +328,33 @@ function skyCavern(ctx, o){
     }
   }
 }
+// the pulsing halo around a crystal: a radial gradient is identical every
+// frame except for its strength, so bake one sprite per colour and let
+// globalAlpha carry the pulse (gradient creation per crystal per frame was
+// measurable once the desktop wide view multiplied the crystal count)
+const glowSprites = new Map();
+function glowSprite(col){
+  let c = glowSprites.get(col);
+  if(!c){
+    c = document.createElement('canvas'); c.width = c.height = 128;
+    const g = c.getContext('2d');
+    const grad = g.createRadialGradient(64,64,0, 64,64,64);
+    grad.addColorStop(0, col.replace('ALPHA', '0.25'));
+    grad.addColorStop(1, col.replace('ALPHA', '0'));
+    g.fillStyle = grad;
+    g.beginPath(); g.arc(64,64,64,0,TAU); g.fill();
+    glowSprites.set(col, c);
+  }
+  return c;
+}
 function crystal(ctx, x, y, size, ang, col, glow){
   ctx.save();
   ctx.translate(x, y); ctx.rotate(ang);
   if(glow > 0.02){
-    const g = ctx.createRadialGradient(0,0,0, 0,0,size*2.4);
-    g.addColorStop(0, col.replace('ALPHA', (glow*0.25).toFixed(3)));
-    g.addColorStop(1, col.replace('ALPHA', '0'));
-    ctx.fillStyle = g;
-    ctx.beginPath(); ctx.arc(0,0,size*2.4,0,TAU); ctx.fill();
+    const r = size*2.4;
+    ctx.globalAlpha = glow;
+    ctx.drawImage(glowSprite(col), -r, -r, r*2, r*2);
+    ctx.globalAlpha = 1;
   }
   ctx.fillStyle = col.replace('ALPHA','0.6');
   ctx.beginPath();

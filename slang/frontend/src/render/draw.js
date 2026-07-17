@@ -5,7 +5,7 @@
 // -------------------------------------------------------------------
 import { G } from '../state.js';
 import { P } from '../config/params.js';
-import { ctx, W, H, S, mx, my, DT, SPIKE_H, PORTAL_R, FLY } from '../core.js';
+import { cv, ctx, W, H, S, mx, my, DT, SPIKE_H, PORTAL_R, FLY } from '../core.js';
 import { Tree } from './tree.js';
 import {
   PORTAL_COLS, paintMaterial,
@@ -27,60 +27,115 @@ const SPR = {
   woodPeg:   makeSprite((c,r)=>drawWoodPeg(c,0,0,r),               {r:9,  pad:1.4}),
 };
 
+// ---- texture stamps -------------------------------------------------------
+// paintMaterial regenerates its procedural speckle/plank/bramble work from a
+// deterministic seed, so re-running it every frame produces the exact same
+// pixels — measured as the main source of dropped frames once the desktop wide
+// view multiplied the on-screen texture area. Every shape whose GEOMETRY is
+// fixed (blocks, designer polys, fly spikes, wall tiles, the thorn slab) is
+// therefore rasterised ONCE into an offscreen canvas and stamped with a single
+// drawImage per frame; dynamic bodies stamp in local space and ride their
+// physics transform. Caches are WeakMaps keyed on the per-run objects, so a
+// reset() drops them with the world.
+const dprOf = () => cv.width / W;   // backing-store scale (core.js caps it at 2)
+function makeStamp(w, h, fn){
+  const d = dprOf();
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.ceil(w*d)); c.height = Math.max(1, Math.ceil(h*d));
+  const g = c.getContext('2d');
+  g.scale(d, d);
+  fn(g);
+  return c;
+}
+
 // fly-mode spike block: a dark slab fringed with thorns on every side, matching
-// the ground-thorn palette so it reads instantly as "deadly, don't touch"
+// the ground-thorn palette so it reads instantly as "deadly, don't touch".
+// Some slabs patrol sideways — the stamp rides s.x/s.y each frame.
+const spikeStamps = new WeakMap();
 export function drawFlySpike(s){
-  const x=(s.x-s.hw)*S, y=(s.y-s.hh)*S, w=s.hw*2*S, h=s.hh*2*S;
+  const w=s.hw*2*S, h=s.hh*2*S;
   const sp = Math.max(0.42*S, 12);                 // spike pitch
-  ctx.save();
-  ctx.beginPath();
-  // slab
-  ctx.rect(x, y, w, h);
-  // thorn fringe on all four edges, pointing outward
-  for(let px=x; px<x+w-1; px+=sp){
-    const step = Math.min(sp, x+w-px);
-    ctx.moveTo(px, y);      ctx.lineTo(px+step/2, y-step*0.8);      ctx.lineTo(px+step, y);       // top
-    ctx.moveTo(px, y+h);    ctx.lineTo(px+step/2, y+h+step*0.8);   ctx.lineTo(px+step, y+h);     // bottom
+  const pad = sp;                                  // fringe pokes <= 0.8*pitch outward
+  let st = spikeStamps.get(s);
+  if(!st){
+    st = makeStamp(w + 2*pad, h + 2*pad, g => {
+      g.translate(pad, pad);
+      g.beginPath();
+      g.rect(0, 0, w, h);                          // slab
+      // thorn fringe on all four edges, pointing outward
+      for(let px=0; px<w-1; px+=sp){
+        const step = Math.min(sp, w-px);
+        g.moveTo(px, 0);   g.lineTo(px+step/2, -step*0.8);    g.lineTo(px+step, 0);    // top
+        g.moveTo(px, h);   g.lineTo(px+step/2, h+step*0.8);   g.lineTo(px+step, h);    // bottom
+      }
+      for(let py=0; py<h-1; py+=sp){
+        const step = Math.min(sp, h-py);
+        g.moveTo(0, py);   g.lineTo(-step*0.8, py+step/2);    g.lineTo(0, py+step);    // left
+        g.moveTo(w, py);   g.lineTo(w+step*0.8, py+step/2);   g.lineTo(w, py+step);    // right
+      }
+      g.fillStyle = '#7a3448'; g.fill();
+      const slab = new Path2D(); slab.rect(0, 0, w, h);
+      paintMaterial(g, 'thorns', slab, {x0:0, y0:0, x1:w, y1:h}, S,
+                    {seed: s.base ? s.base.x*57.3 + s.base.y*91.7 : s.x*57.3 + s.y*91.7});
+    });
+    spikeStamps.set(s, st);
   }
-  for(let py=y; py<y+h-1; py+=sp){
-    const step = Math.min(sp, y+h-py);
-    ctx.moveTo(x, py);      ctx.lineTo(x-step*0.8, py+step/2);      ctx.lineTo(x, py+step);       // left
-    ctx.moveTo(x+w, py);    ctx.lineTo(x+w+step*0.8, py+step/2);    ctx.lineTo(x+w, py+step);     // right
-  }
-  ctx.fillStyle = '#7a3448'; ctx.fill();
-  const slab = new Path2D(); slab.rect(x, y, w, h);
-  paintMaterial(ctx, 'thorns', slab, {x0:x, y0:y, x1:x+w, y1:y+h}, S, {seed: s.base ? s.base.x*57.3 + s.base.y*91.7 : undefined});
-  ctx.restore();
+  ctx.drawImage(st, (s.x-s.hw)*S - pad, (s.y-s.hh)*S - pad, w + 2*pad, h + 2*pad);
 }
 
+const blockStamps = new WeakMap();
 export function drawBlock(b){
-  const x=(b.x-b.hw)*S, y=(b.y-b.hh)*S, w=b.hw*2*S, h=b.hh*2*S;
-  const path = new Path2D();
-  if(path.roundRect) path.roundRect(x, y, w, h, 5); else path.rect(x, y, w, h);
-  paintMaterial(ctx, b.mat, path, {x0:x, y0:y, x1:x+w, y1:y+h}, S);
+  const w=b.hw*2*S, h=b.hh*2*S;
+  let st = blockStamps.get(b);
+  if(!st){
+    st = makeStamp(w, h, g => {
+      const path = new Path2D();
+      if(path.roundRect) path.roundRect(0, 0, w, h, 5); else path.rect(0, 0, w, h);
+      // seed pinned to the block's place in the level, so its texture is
+      // stable across attempts (and doesn't depend on where it's drawn)
+      paintMaterial(g, b.mat, path, {x0:0, y0:0, x1:w, y1:h}, S,
+                    {seed: b.x*57.3 + b.y*91.7 + w*0.29 + h*0.31});
+    });
+    blockStamps.set(b, st);
+  }
+  ctx.drawImage(st, (b.x-b.hw)*S, (b.y-b.hh)*S, w, h);
 }
 
+const polyStamps = new WeakMap();
+// fly-wall tiles + the endless thorn slab are keyed by value, not object —
+// small Maps with an eviction cap (see their call sites in draw())
+const wallStamps = new Map(), slabStamps = new Map();
 export function drawPolyBody(pb){
   const t = pb.body.translation(), rot = pb.body.rotation();
+  // shape + texture live in body-local space, so the stamped surface rides the
+  // spin; seed from the rest pose so it's stable while the body moves
+  let st = polyStamps.get(pb);
+  if(!st){
+    let x0=1e9, y0=1e9, x1=-1e9, y1=-1e9;
+    for(const p of pb.local){
+      x0=Math.min(x0,p.x*S); y0=Math.min(y0,p.y*S);
+      x1=Math.max(x1,p.x*S); y1=Math.max(y1,p.y*S);
+    }
+    const pad = pb.def.mat==='thorns' ? SPIKE_H*S : 4;   // room for the fringe
+    st = {x: x0-pad, y: y0-pad, w: (x1-x0)+2*pad, h: (y1-y0)+2*pad};
+    st.c = makeStamp(st.w, st.h, g => {
+      g.translate(-st.x, -st.y);
+      const path = new Path2D();
+      pb.local.forEach((p,i)=> i ? path.lineTo(p.x*S, p.y*S) : path.moveTo(p.x*S, p.y*S));
+      path.closePath();
+      paintMaterial(g, pb.def.mat, path, {x0, y0, x1, y1}, S,
+                    {seed: pb.base.x*57.3 + pb.base.y*91.7});
+      if(pb.def.mat === 'thorns'){
+        // local verts are centroid-centred, so spikes point away from (0,0)
+        drawSpikeFringe(g, pb.local.map(p=>({x:p.x*S, y:p.y*S})), 0, 0, S);
+      }
+    });
+    polyStamps.set(pb, st);
+  }
   ctx.save();
   ctx.translate(t.x*S, t.y*S);
   ctx.rotate(rot);
-  // shape + texture live in body-local space, so the surface rides the spin;
-  // seed from the rest pose so it's stable while the body moves
-  const path = new Path2D();
-  let x0=1e9, y0=1e9, x1=-1e9, y1=-1e9;
-  pb.local.forEach((p,i)=>{
-    const X = p.x*S, Y = p.y*S;
-    i ? path.lineTo(X, Y) : path.moveTo(X, Y);
-    x0=Math.min(x0,X); y0=Math.min(y0,Y); x1=Math.max(x1,X); y1=Math.max(y1,Y);
-  });
-  path.closePath();
-  paintMaterial(ctx, pb.def.mat, path, {x0, y0, x1, y1}, S,
-                {seed: pb.base.x*57.3 + pb.base.y*91.7});
-  if(pb.def.mat === 'thorns'){
-    // local verts are centroid-centred, so spikes point away from (0,0)
-    drawSpikeFringe(ctx, pb.local.map(p=>({x:p.x*S, y:p.y*S})), 0, 0, S);
-  }
+  ctx.drawImage(st.c, st.x, st.y, st.w, st.h);
   ctx.restore();
 }
 
@@ -127,10 +182,21 @@ export function draw(now){
         const ty0 = i*th, ty1 = Math.min((i+1)*th, my());
         if(ty1 <= ty0) continue;
         for(const [wx, seed] of [[0, i*13.7+1], [G.lvlW-p, i*13.7+2]]){
-          const path = new Path2D();
-          path.rect(wx*S, ty0*S, p*S, (ty1-ty0)*S);
-          paintMaterial(ctx, 'stone', path,
-                        {x0:wx*S, y0:ty0*S, x1:(wx+p)*S, y1:ty1*S}, S, {seed});
+          // each tile's stonework is seed-stable — stamp it once (keyed on
+          // seed + height: the last tile above the floor is shorter)
+          const key = `${seed}:${(ty1-ty0).toFixed(3)}`;
+          let st = wallStamps.get(key);
+          if(!st){
+            const tw = p*S, tth = (ty1-ty0)*S;
+            st = makeStamp(tw, tth, g => {
+              const path = new Path2D(); path.rect(0, 0, tw, tth);
+              paintMaterial(g, 'stone', path, {x0:0, y0:0, x1:tw, y1:tth}, S, {seed});
+            });
+            wallStamps.set(key, st);
+            // the shaft is endless — don't hoard tiles the climb left behind
+            if(wallStamps.size > 24) wallStamps.delete(wallStamps.keys().next().value);
+          }
+          ctx.drawImage(st, wx*S, ty0*S, p*S, (ty1-ty0)*S);
         }
       }
     }
@@ -287,8 +353,22 @@ export function draw(now){
     ctx.strokeStyle='rgba(255,140,160,.35)'; ctx.lineWidth=1; ctx.stroke();
     const slabH = my()*S - base;
     if(slabH > 1){
-      const slab = new Path2D(); slab.rect(0, base, end, slabH);
-      paintMaterial(ctx, 'thorns', slab, {x0:0, y0:base, x1:end, y1:base + my()*S}, S, {seed:7});
+      // the bramble texture is pinned to the (rising) surface, so in stamp
+      // space it never changes: render the full-height slab once and crop to
+      // however much currently shows below the surface
+      const key = `${end}x${Math.round(my()*S)}`;
+      let st = slabStamps.get(key);
+      if(!st){
+        const sh = my()*S;
+        st = makeStamp(end, sh, g => {
+          const slab = new Path2D(); slab.rect(0, 0, end, sh);
+          paintMaterial(g, 'thorns', slab, {x0:0, y0:0, x1:end, y1:sh}, S, {seed:7});
+        });
+        slabStamps.set(key, st);
+        if(slabStamps.size > 4) slabStamps.delete(slabStamps.keys().next().value);
+      }
+      const d = dprOf();
+      ctx.drawImage(st, 0, 0, end*d, slabH*d, 0, base, end, slabH);
     }
   }
 

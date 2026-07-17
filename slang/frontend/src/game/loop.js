@@ -421,7 +421,7 @@ function explodeGate(b, t){
 }
 
 export let last = performance.now(), acc = 0;
-let doneStill = 0;   // frames spent on the end screen (see freeze below)
+let doneSince = 0;   // when the settled end screen appeared (see freeze below)
 
 export function frame(now){
   // the designer overlay and any non-simulating view (home / levels / settings)
@@ -442,12 +442,13 @@ export function frame(now){
   // what made the end-screen buttons laggy. Restart, replay or the next level
   // all leave mode 'done', which resumes the loop instantly.
   if(view==='play' && !G.replaying && G.state.mode==='done' && !G.outro){
-    if(++doneStill > 240){
+    if(!doneSince) doneSince = now;
+    if(now - doneSince > 4000){
       last = now; acc = 0;
       requestAnimationFrame(frame);
       return;
     }
-  } else doneStill = 0;
+  } else doneSince = 0;
   acc = Math.min(acc + (now - last), 250);   // cap catch-up after tab switch
   last = now;
   // holdSim: keep drawing (the watch feed slides a freshly staged level into

@@ -207,6 +207,12 @@
   body.wide[data-view="play"] #canvasWrap canvas{width:100%;height:100%;
     aspect-ratio:auto;border-radius:0}
   body.wide[data-view="play"] #msg, body.wide[data-view="play"] #msg .msgCard{border-radius:0}
+  /* no frosted blur at wide size: backdrop-filter re-blurs the whole card on
+     every repaint inside it, so a mere button hover costs 100-300ms at
+     fullscreen area (measured). A slightly deeper scrim reads nearly the same
+     over the frozen scene and hovers paint in a frame. */
+  body.wide[data-view="play"] .msgCard{backdrop-filter:none;-webkit-backdrop-filter:none;
+    --panel-alpha:.8}
   /* the end-of-run overlay: a dim, blurred backdrop with a raised card centred
      over the play area. #msg.win vs no-.win keys the celebratory/stark divergence */
   #msg{position:absolute;inset:0;border-radius:var(--card-radius);display:none;z-index:20;
