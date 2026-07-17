@@ -397,7 +397,7 @@
      (.loaded) it goes transparent so the actual level slides in under it */
   #watchPeek{position:absolute;inset:0;z-index:18;display:none;flex-direction:column;
     gap:6px;padding:18px 12px 10px;background:var(--bg);pointer-events:none;
-    text-shadow:0 1px 3px rgba(0,0,0,.55)}
+    text-shadow:0 1px 3px rgba(0,0,0,.55);transition:background-color .18s ease-out}
   #watchPeek.loaded{background:transparent}
   #watchPeek .peekTitle{font-size:15px;font-weight:700;color:var(--blue);
     overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

@@ -10,7 +10,7 @@
 // TV: opening the feed borrows #canvasWrap into this view's dock and drives
 // it via replay playback; closing hands the canvas back and rebuilds whatever
 // the player had loaded. G.watching gates all the end-of-run UI (win/death
-// screens stay away; the feed advances itself instead).
+// screens stay away; a finished run just loops until the viewer moves on).
 import { G } from '../state.js';
 import { P } from '../config/params.js';
 import { MATERIALS } from '../render/art.js';
@@ -21,7 +21,7 @@ import { icon } from './icons.js';
 import { spriteImg } from './sprites.js';
 import { escapeHtml } from './levelBrowser.js';
 
-const NEXT_DELAY = 1600;      // ms between a replay ending and the next starting
+const NEXT_DELAY = 1600;      // ms between a replay ending and it looping again
                               // (lets the win/death outro beat play out on canvas)
 const SLIDE_MS = 240;         // matches the .wSlide transition in index.html
 
@@ -86,10 +86,16 @@ export function createWatchView(cfg){
     raf = requestAnimationFrame(trackProgress);
   }
 
+  // a finished run loops in place after the outro beat — moving on is the
+  // viewer's job (scroll/drag/buttons), like any shorts feed
   function handleEnd(){
     if(!active) return;
     clearTimeout(timer);
-    timer = setTimeout(()=>{ if(active) slideTo(1); }, NEXT_DELAY);
+    timer = setTimeout(()=>{
+      if(!active || animating || drag) return;   // mid-gesture: the slide owns the canvas
+      onReplayEnd(handleEnd);
+      startReplay();
+    }, NEXT_DELAY);
   }
 
   // drop a record that can't be fetched/parsed and keep the feed rolling
@@ -178,71 +184,67 @@ export function createWatchView(cfg){
   }
 
   // ---- shorts-style slide transition ----------------------------------
-  // While a drag is uncommitted the live canvas (and the info bar) follow the
-  // pointer, with the peek card — the incoming replay's title, styled exactly
-  // like the info bar — tracking from the far side. On commit the outgoing
-  // frame is frozen onto #watchSnap, freeing the live canvas to stage the next
-  // replay while it rides in behind the peek card; the moment the record is
-  // staged the card's cover goes transparent so the actual level slides in,
-  // and at the end the card's title fades into the real info bar's.
+  // The moment a scroll/drag/skip is under way, the outgoing frame is frozen
+  // onto #watchSnap and the incoming replay is staged on the live canvas,
+  // which rides behind the peek card (the incoming title styled exactly like
+  // the info bar, over an opaque cover). As soon as the record is staged the
+  // cover goes transparent — what you're actually pulling in is the next
+  // level, already playing. A cancelled drag restages the original replay
+  // (deterministic playback can't resume mid-run, so it restarts).
   let animating = false;
-  let drag = null;                        // {id, y0, t0, on} while a pointer is down
+  let drag = null;              // {id, y0, t0, on, dir, baseIdx} while a pointer is down
+  let staged = Promise.resolve();   // the in-flight playAt behind the peek card
   const stageH = ()=> stage.clientHeight || 1;
 
-  function fillPeek(dir){
-    const m = feed[(((idx+dir) % feed.length) + feed.length) % feed.length];
+  function fillPeek(i){
+    const m = feed[((i % feed.length) + feed.length) % feed.length];
     peekTitle.textContent = m.title || 'Untitled level';
     peekBy.textContent = m.player_name || 'Someone';
   }
 
-  function setSlide(dy){
-    const dir = dy < 0 ? 1 : -1;          // dragging up pulls the next one in
-    fillPeek(dir);
+  // freeze the outgoing frame; the live canvas is now free to restage
+  function freezeFrame(){
+    snap.width = gameCanvas.width; snap.height = gameCanvas.height;
+    snap.getContext('2d').drawImage(gameCanvas, 0, 0);
+    snap.style.display = 'block';
+    snap.style.transform = 'translateY(0px)';
+    info.style.visibility = 'hidden';   // playAt re-renders it for the incoming replay
+  }
+
+  // load replay i on the live canvas behind the peek card; uncover when ready.
+  // holdSim keeps it frozen on its first frame — playback starts only when the
+  // slide lands it in full view (finishSlide / cancelSlide release the hold)
+  function stageIncoming(i){
+    fillPeek(i);
     peek.classList.remove('loaded');
     peek.style.display = 'flex';
-    dock.style.transform = `translateY(${dy}px)`;
-    info.style.transform = `translateY(${dy}px)`;
-    peek.style.transform = `translateY(${dy + dir*stageH()}px)`;
+    G.holdSim = true;
+    staged = playAt(i).then(()=>{ if(active) peek.classList.add('loaded'); });
+  }
+
+  function positionPanes(dy, dir){
+    const off = dy + dir*stageH();
+    snap.style.transform = `translateY(${dy}px)`;
+    peek.style.transform = `translateY(${off}px)`;
+    dock.style.transform = `translateY(${off}px)`;
   }
 
   function clearSlide(){
-    for(const el of [dock, peek, snap, info]){
+    for(const el of [dock, peek, snap]){
       el.classList.remove('wSlide'); el.style.transform = '';
     }
     peek.classList.remove('loaded');
     peek.style.display = 'none'; peek.style.opacity = '';
-    snap.style.display = 'none';
+    snap.style.display = 'none'; snap.style.opacity = '';
     info.style.visibility = '';
+    G.holdSim = false;                    // never leave the sim frozen behind
   }
 
-  function cancelSlide(dy){               // released short of the threshold: settle back
+  // animate out from fromDy and hand the peek title off to the real info bar
+  function finishSlide(dir, fromDy){
     animating = true;
-    for(const el of [dock, peek, info]) el.classList.add('wSlide');
-    dock.style.transform = 'translateY(0px)';
-    info.style.transform = 'translateY(0px)';
-    peek.style.transform = `translateY(${(dy < 0 ? 1 : -1)*stageH()}px)`;
-    setTimeout(()=>{ clearSlide(); animating = false; }, SLIDE_MS);
-  }
-
-  function slideTo(dir, fromDy = 0){
-    if(!active || !feed.length || animating || drag) return;
-    animating = true;
-    clearTimeout(timer);                  // no auto-advance mid-slide
     const H = stageH();
-    // freeze the outgoing frame; the live canvas is now free to restage
-    snap.width = gameCanvas.width; snap.height = gameCanvas.height;
-    snap.getContext('2d').drawImage(gameCanvas, 0, 0);
-    snap.style.display = '';
-    snap.style.transform = `translateY(${fromDy}px)`;
-    info.style.visibility = 'hidden';     // playAt re-renders it for the incoming replay
-    info.style.transform = '';
-    fillPeek(dir);
-    peek.classList.remove('loaded');
-    peek.style.display = 'flex';
-    peek.style.transform = `translateY(${fromDy + dir*H}px)`;
-    dock.style.transform = `translateY(${fromDy + dir*H}px)`;   // canvas rides under the card
-    const staged = playAt(idx + dir)
-      .then(()=>{ if(active) peek.classList.add('loaded'); }); // uncover: the level itself slides in
+    positionPanes(fromDy, dir);
     void peek.offsetHeight;               // commit start positions before transitioning
     for(const el of [dock, peek, snap]) el.classList.add('wSlide');
     snap.style.transform = `translateY(${-dir*H}px)`;
@@ -250,17 +252,49 @@ export function createWatchView(cfg){
     peek.style.transform = 'translateY(0px)';
     setTimeout(async ()=>{
       await staged;
+      G.holdSim = false;                  // in full view — roll it
       if(!active){ clearSlide(); animating = false; return; }
-      peek.style.opacity = '0';           // hand the title off to the real info bar
+      peek.style.opacity = '0';
       info.style.visibility = '';
       setTimeout(()=>{ clearSlide(); animating = false; }, 180);
     }, SLIDE_MS);
   }
 
+  // released short of the threshold: settle back, restage the original run
+  // behind the frozen frame, then fade the frame out over it
+  function cancelSlide(dy, dir, baseIdx){
+    animating = true;
+    positionPanes(dy, dir);
+    void peek.offsetHeight;
+    for(const el of [dock, peek, snap]) el.classList.add('wSlide');
+    snap.style.transform = 'translateY(0px)';
+    peek.style.transform = `translateY(${dir*stageH()}px)`;
+    dock.style.transform = `translateY(${dir*stageH()}px)`;
+    G.holdSim = true;                     // restage frozen too, until the fade reveals it
+    staged = playAt(baseIdx);
+    setTimeout(async ()=>{
+      await staged;
+      G.holdSim = false;
+      if(!active){ clearSlide(); animating = false; return; }
+      snap.style.opacity = '0';
+      info.style.visibility = '';
+      setTimeout(()=>{ clearSlide(); animating = false; }, 180);
+    }, SLIDE_MS);
+  }
+
+  function slideTo(dir, fromDy = 0){
+    if(!active || !feed.length || animating || drag) return;
+    clearTimeout(timer);                  // no auto-advance mid-slide
+    freezeFrame();
+    stageIncoming(idx + dir);
+    finishSlide(dir, fromDy);
+  }
+
   cfg.els.prev.onclick = ()=> slideTo(-1);
   cfg.els.next.onclick = ()=> slideTo(1);
 
-  // shorts gestures: wheel steps, vertical drag follows the pointer
+  // shorts gestures: wheel steps, vertical drag follows the pointer — with the
+  // incoming replay staged (and uncovered) the moment a direction exists
   let lastWheel = 0;
   area.addEventListener('wheel', e=>{
     if(!active || !feed.length) return;
@@ -273,26 +307,34 @@ export function createWatchView(cfg){
   area.addEventListener('pointerdown', e=>{
     if(!active || !feed.length || animating) return;
     if(e.target && e.target.closest && e.target.closest('button')) return;
-    drag = {id: e.pointerId, y0: e.clientY, t0: performance.now(), on: false};
+    drag = {id: e.pointerId, y0: e.clientY, t0: performance.now(), on: false, dir: 0, baseIdx: idx};
     try{ area.setPointerCapture(e.pointerId); }catch(_){ /* touch may be gone already */ }
   });
   area.addEventListener('pointermove', e=>{
     if(!drag || e.pointerId !== drag.id) return;
     const dy = e.clientY - drag.y0;
-    if(!drag.on && Math.abs(dy) < 6) return;   // a little slop before the canvas follows
-    drag.on = true;
-    setSlide(dy);
+    if(!drag.on){
+      if(Math.abs(dy) < 6) return;        // a little slop before the panes follow
+      drag.on = true;
+      clearTimeout(timer);
+      freezeFrame();
+    }
+    const dir = dy < 0 ? 1 : -1;          // dragging up pulls the next one in
+    if(dir !== drag.dir){                 // first move, or the drag crossed zero
+      drag.dir = dir;
+      stageIncoming(drag.baseIdx + dir);
+    }
+    positionPanes(dy, dir);
   });
   function endDrag(e, cancelled){
     if(!drag || e.pointerId !== drag.id) return;
-    const dy = e.clientY - drag.y0, dt = performance.now() - drag.t0;
-    const followed = drag.on;
-    drag = null;
-    if(!followed) return;
+    const d = drag; drag = null;
+    if(!d.on) return;
+    const dy = e.clientY - d.y0, dt = performance.now() - d.t0;
     const flick = dt < 600 && Math.abs(dy) > 48;
     const far = Math.abs(dy) > stageH()*0.25;
-    if(!cancelled && (flick || far)) slideTo(dy < 0 ? 1 : -1, dy);
-    else cancelSlide(dy);
+    if(!cancelled && (flick || far)) finishSlide(d.dir, dy);
+    else cancelSlide(dy, d.dir, d.baseIdx);
   }
   area.addEventListener('pointerup', e=> endDrag(e, false));
   area.addEventListener('pointercancel', e=> endDrag(e, true));

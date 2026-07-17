@@ -431,7 +431,10 @@ export function frame(now){
   }
   acc = Math.min(acc + (now - last), 250);   // cap catch-up after tab switch
   last = now;
-  while(acc >= 1000/60){ tick(); acc -= 1000/60; }
+  // holdSim: keep drawing (the watch feed slides a freshly staged level into
+  // view) but don't step — playback begins only once the slide releases it
+  if(G.holdSim) acc = 0;
+  else while(acc >= 1000/60){ tick(); acc -= 1000/60; }
   draw(now);
   requestAnimationFrame(frame);
 }

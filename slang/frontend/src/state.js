@@ -77,6 +77,8 @@ export const G = {
   designing: false,           // the fullscreen level designer is open
   replaying: false,           // a recorded run is being re-simulated (input locked)
   watching: false,            // the Watch Replays feed is driving playback (ui/watch.js)
+  holdSim: false,             // draw but don't tick — a staged replay waits at its first
+                              // frame until the watch feed's slide lands it in full view
   exporting: false,           // videoExport.js is driving tick+draw (frame() stands down)
 };
 
