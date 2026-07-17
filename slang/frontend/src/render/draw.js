@@ -404,6 +404,22 @@ export function draw(now){
   // biome weather in front of the world (snow / spores / bubbles)
   Tree.drawFront(ctx, {w:W, h:H, camX: G.camX, camY: G.camY, S, biome: G.biome, t:now});
 
+  // the world does not exist outside the designed level box — paint the void
+  // black so the edge reads as an edge. Only ever visible in the desktop wide
+  // view: the phone-format camera never sees past the bounds (all four rects
+  // are empty there). Endless modes climb forever, so their sky stays open.
+  {
+    const x0 = -G.camX*S, x1 = (G.lvlW - G.camX)*S, y1 = (G.lvlH - G.camY)*S;
+    ctx.fillStyle = '#000';
+    if(x0 > 0) ctx.fillRect(0, 0, x0, H);                    // left of the level
+    if(x1 < W) ctx.fillRect(x1, 0, W - x1, H);               // right of the level
+    if(y1 < H) ctx.fillRect(0, y1, W, H - y1);               // below the ground
+    if(G.gameMode !== 'endless'){
+      const y0 = -G.camY*S;
+      if(y0 > 0) ctx.fillRect(0, 0, W, y0);                  // above the level top
+    }
+  }
+
   // wind-puff charges — one pip per remaining tap (screen space, top-left)
   {
     ctx.font = '15px system-ui,sans-serif'; ctx.textAlign = 'left';

@@ -195,6 +195,18 @@
   /* the canvas and its end-of-run overlay share one box, so the overlay covers
      exactly the play area (not the tuning panel beside it) */
   #canvasWrap{position:relative;display:inline-flex;min-height:0}
+
+  /* ---- desktop wide view: the world fills the whole area under the bar. ----
+     Things render at the same size as the phone format (core.js resizes the
+     canvas backing store to match), the viewport just shows more world. The
+     toggle only exists on screens wide enough for it to mean something. */
+  #wideBtn{display:none}
+  @media (min-width:700px) and (min-height:500px){ #wideBtn{display:inline-flex} }
+  body.wide[data-view="play"] #playArea{padding:0;gap:0}
+  body.wide[data-view="play"] #canvasWrap{width:100%;height:100%}
+  body.wide[data-view="play"] #canvasWrap canvas{width:100%;height:100%;
+    aspect-ratio:auto;border-radius:0}
+  body.wide[data-view="play"] #msg, body.wide[data-view="play"] #msg .msgCard{border-radius:0}
   /* the end-of-run overlay: a dim, blurred backdrop with a raised card centred
      over the play area. #msg.win vs no-.win keys the celebratory/stark divergence */
   #msg{position:absolute;inset:0;border-radius:var(--card-radius);display:none;z-index:20;
@@ -458,6 +470,7 @@
     </div>
     <div id="barActions">
       <span id="playActions">
+        <button id="wideBtn" class="iconBtn" title="Fill the window with the game world" aria-label="Wide view"><span data-icon="expand"></span></button>
         <button id="autoBtn" title="Let the AI climb for you"><span data-icon="bot"></span> Auto</button>
         <button id="reset" class="iconBtn" title="Restart (R)" aria-label="Restart"><span data-icon="rotate-ccw"></span></button>
       </span>

@@ -7,12 +7,36 @@
 
 export const cv = document.getElementById('c');
 export const ctx = cv.getContext('2d');
-export const W = 480, H = 800, S = 50;                // 50 px per physics-meter
+export let W = 480, H = 800;                          // viewport, canvas px (desktop wide view resizes it)
+export const S = 50;                                  // 50 px per physics-meter
 const dpr = Math.min(window.devicePixelRatio || 1, 2);
 cv.width = W*dpr; cv.height = H*dpr;
 ctx.setTransform(dpr,0,0,dpr,0,0);
-export const mx = () => W/S, my = () => H/S;          // world size in meters (9.6 × 16)
+export const mx = () => W/S, my = () => H/S;          // VIEWPORT size in metres
+// design-format world size: one phone screen in metres. World GENERATION and
+// level defaults always use these fixed values, so a bigger desktop viewport
+// only ever shows more of the world — it never makes the world itself bigger.
+export const baseMX = 9.6, baseMY = 16;
 export const DT = 1/60;
+
+// desktop wide view: swap the canvas resolution (1 canvas px == 1 CSS px, so
+// everything renders at exactly the size it has in the 480-wide phone format)
+export function setViewSize(w, h){
+  W = w; H = h;
+  cv.width = W*dpr; cv.height = H*dpr;
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+}
+
+// camera clamps that stay sane when the viewport outgrows the level:
+// X centres the level in the view, Y anchors the ground to the bottom edge.
+export function camClampX(x, lvlW){
+  const over = lvlW - mx();
+  return over >= 0 ? Math.min(Math.max(x, 0), over) : over/2;
+}
+export function camClampY(y, lvlH){
+  const over = lvlH - my();
+  return over >= 0 ? Math.min(Math.max(y, 0), over) : over;
+}
 
 // start hang point sits exactly on the camera eye-line (my * CAM_LINE) so the
 // opening frame keeps the ground in view, and stays high enough that a full

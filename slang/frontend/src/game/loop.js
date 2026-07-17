@@ -4,7 +4,7 @@
 import RAPIER from '@dimforge/rapier2d-compat';
 import { G } from '../state.js';
 import { P } from '../config/params.js';
-import { DT, mx, my, SPIKE_H, CAM_LINE } from '../core.js';
+import { DT, mx, my, camClampX, camClampY, SPIKE_H, CAM_LINE } from '../core.js';
 import { MATERIALS } from '../render/art.js';
 import { distToSeg, polyWorldVerts } from './geometry.js';
 import {
@@ -257,14 +257,14 @@ export function tick(){
       // CAM_LINE keeps the axolotl low in the frame so most of the screen
       // shows the apples above — the ones the next jump is aimed at
       if(G.camParked && !axolotlAtRest()) G.camParked = false;   // it moved → resume follow
-      const want = Math.min(t.y - my()*CAM_LINE, 0);
+      const want = Math.min(t.y - my()*CAM_LINE, camClampY(0, G.lvlH));
       const falling = (G.state.mode==='flying' || G.state.mode==='grounded') && G.head.linvel().y > 1;
       // parked (panned while at rest): hold the view, don't ratchet toward the player
       if(!G.camParked && (want < G.camTarget || falling)) G.camTarget = want;
       // fly mode's wider shaft scrolls horizontally to keep the player in frame,
       // but NOT while aiming — the world must hold still under a pull-back sling
       if(G.endlessKind==='fly' && !G.camParked && G.state.mode!=='aiming')
-        G.camTargetX = Math.min(Math.max(t.x - mx()/2, 0), Math.max(G.lvlW - mx(), 0));
+        G.camTargetX = camClampX(t.x - mx()/2, G.lvlW);
       // generate up to whichever is higher — the target or a parked scout view —
       // so panning up to plan a shot actually shows what's up there
       const genTo = Math.min(G.camTarget, G.camY) - 15;
@@ -320,14 +320,19 @@ export function tick(){
     if(G.camParked && !axolotlAtRest()) G.camParked = false;   // it moved → resume follow
     if(!G.camParked){
       const t = G.head.translation();
-      G.camTargetX = Math.min(Math.max(t.x - mx()/2, 0), Math.max(G.lvlW - mx(), 0));
-      G.camTarget  = Math.min(Math.max(t.y - my()*0.5, 0), Math.max(G.lvlH - my(), 0));
+      G.camTargetX = camClampX(t.x - mx()/2, G.lvlW);
+      G.camTarget  = camClampY(t.y - my()*0.5, G.lvlH);
     }
   }
   // while peeking, the drag owns the camera; on release this lerp gently carries
   // the view back to the player — unless it's parked (panned while at rest), in
   // which case it holds until the axolotl moves
   if(!peek && !G.camParked){
+    // wide view: when the viewport outgrows the level the clamps become
+    // constants (X centred, Y ground-anchored) — re-assert them every tick so
+    // toggling mid-run glides the camera over instead of leaving it stale
+    if(G.lvlW < mx()) G.camTargetX = camClampX(G.camTargetX, G.lvlW);
+    if(G.lvlH < my()) G.camTarget  = Math.min(G.camTarget, G.lvlH - my());
     G.camX += (G.camTargetX - G.camX)*0.08;
     G.camY += (G.camTarget - G.camY)*0.08;
   }
@@ -416,6 +421,7 @@ function explodeGate(b, t){
 }
 
 export let last = performance.now(), acc = 0;
+let doneStill = 0;   // frames spent on the end screen (see freeze below)
 
 export function frame(now){
   // the designer overlay and any non-simulating view (home / levels / settings)
@@ -429,6 +435,19 @@ export function frame(now){
     requestAnimationFrame(frame);
     return;
   }
+  // the end-of-run overlay sits over a frozen scene: once the outro has played
+  // and the tumbling apples/confetti have had time to fade (~4 s), stop
+  // stepping and drawing entirely. The overlay's backdrop blur then goes
+  // static — repainting it every frame over the (wide-view-sized) canvas is
+  // what made the end-screen buttons laggy. Restart, replay or the next level
+  // all leave mode 'done', which resumes the loop instantly.
+  if(view==='play' && !G.replaying && G.state.mode==='done' && !G.outro){
+    if(++doneStill > 240){
+      last = now; acc = 0;
+      requestAnimationFrame(frame);
+      return;
+    }
+  } else doneStill = 0;
   acc = Math.min(acc + (now - last), 250);   // cap catch-up after tab switch
   last = now;
   // holdSim: keep drawing (the watch feed slides a freshly staged level into

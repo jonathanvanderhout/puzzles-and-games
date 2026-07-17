@@ -4,7 +4,7 @@
 import RAPIER from '@dimforge/rapier2d-compat';
 import { G } from '../state.js';
 import { P } from '../config/params.js';
-import { mx, my, DT, SPIKE_H, CAM_LINE } from '../core.js';
+import { my, DT, SPIKE_H, CAM_LINE } from '../core.js';
 import { attach, puff } from './mechanics.js';
 import { icon } from '../ui/icons.js';
 
@@ -35,13 +35,13 @@ export function autoThink(){
       const s = P.maxStretch * ti/TENSIONS;
       // pull-back point sits opposite the launch direction, past tongue rest length
       const ax = peg.x - cx*(P.hang + s), ay = peg.y - cy*(P.hang + s);
-      if(ax < r || ax > mx()-r) continue;
+      if(ax < r || ax > G.lvlW-r) continue;
       if(ay + r > G.spikeBase - SPIKE_H) continue;        // don't dip into the (rising) thorns
       let px = ax, py = ay, vx = cx*s*P.launch, vy = cy*s*P.launch;
       for(let i = 0; i < 240; i++){
         vy += P.gravity*DT; vx *= damp; vy *= damp;
         px += vx*DT; py += vy*DT;
-        if(px < r || px > mx()-r) break;                  // wall bounces are a gamble — pass
+        if(px < r || px > G.lvlW-r) break;                  // wall bounces are a gamble — pass
         if(py + r > G.spikeBase - SPIKE_H + 0.15) break;  // thorned
         let hit = null;
         for(const p of targets){
@@ -85,7 +85,7 @@ function flightCatches(t, v0){
   for(let i = 0; i < 240; i++){
     vy += P.gravity*DT; vx *= damp; vy *= damp;
     px += vx*DT; py += vy*DT;
-    if(px < r || px > mx()-r) return false;               // wall bounce — a gamble
+    if(px < r || px > G.lvlW-r) return false;               // wall bounce — a gamble
     if(py + r > G.spikeBase - SPIKE_H + 0.15) return false;
     for(const p of targets) if(Math.hypot(px-p.x, py-p.y) < CR) return true;
   }
@@ -111,7 +111,7 @@ function puffDir(t){
     for(let i = 0; i < 240; i++){
       vy += P.gravity*DT; vx *= damp; vy *= damp;
       px += vx*DT; py += vy*DT;
-      if(px < r || px > mx()-r) break;                    // wall bounces are a gamble — pass
+      if(px < r || px > G.lvlW-r) break;                    // wall bounces are a gamble — pass
       if(py + r > G.spikeBase - SPIKE_H + 0.15) break;    // thorned
       let hit = null;
       for(const p of targets){

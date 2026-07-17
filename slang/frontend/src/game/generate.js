@@ -5,7 +5,7 @@
 import RAPIER from '@dimforge/rapier2d-compat';
 import { G, ALL } from '../state.js';
 import { P } from '../config/params.js';
-import { mx, my, DT, START, FLY, GROUPS, trunksFor } from '../core.js';
+import { mx, my, baseMX, baseMY, camClampX, camClampY, DT, START, FLY, GROUPS, trunksFor } from '../core.js';
 import { Tree, BIOMES } from '../render/tree.js';
 import { MATERIALS } from '../render/art.js';
 import { triangulate, polyCentroid } from './geometry.js';
@@ -35,16 +35,16 @@ export function makeWorld(){
   const t = 0.5;
   if(G.gameMode==='endless'){
     // width is lvlW (fly mode widens it); the sky is open, walls run 1000 m up
-    wall(G.lvlW/2, my()+t, G.lvlW/2, t);      // floor only
+    wall(G.lvlW/2, baseMY+t, G.lvlW/2, t);      // floor only
     if(G.endlessKind==='fly'){
       // fly mode: half-screen-thick side walls — the playable shaft is inset
       // so the camera never clamps and the axolotl never drifts off-centre
       const p = FLY.WALL_PAD;
-      wall(p/2, my()-500, p/2, 501);            // left wall
-      wall(G.lvlW-p/2, my()-500, p/2, 501);     // right wall
+      wall(p/2, baseMY-500, p/2, 501);            // left wall
+      wall(G.lvlW-p/2, baseMY-500, p/2, 501);     // right wall
     } else {
-      wall(-t, my()-500, t, 501);           // left wall
-      wall(G.lvlW+t, my()-500, t, 501);       // right wall
+      wall(-t, baseMY-500, t, 501);           // left wall
+      wall(G.lvlW+t, baseMY-500, t, 501);       // right wall
     }
   } else {
     wall(G.lvlW/2, -t, G.lvlW/2, t);          // top
@@ -230,7 +230,7 @@ export function genPegsUpTo(yLimit){
       // stubs that stay put forever, and a few are wind apples that
       // recharge the tap-puff
       const roll = Math.random();
-      const p = {x:1.5+Math.random()*(mx()-3), y:G.genY+(Math.random()-0.5), lit:false,
+      const p = {x:1.5+Math.random()*(G.lvlW-3), y:G.genY+(Math.random()-0.5), lit:false,
                  type: roll<0.15 ? 'wood' : roll<0.24 ? 'wind' : 'apple'};
       G.pegs.push(p);
       G.branches.push(Tree.makeBranch(p, G.TRUNKS));
@@ -328,13 +328,13 @@ export function reset(){
   G.ticks = 0;
   beginAttempt();   // arm the input recorder (levels mode; no-op during replay)
   G.spikes = [];
-  G.spikeBase = my();          // ground thorns start at the floor (rise in fling)
+  G.spikeBase = baseMY;        // ground thorns start at the floor (rise in fling)
   G.shots = 0; G.windsSent = 0; G.startT = performance.now();   // per-attempt stats for the win screen
   if(G.gameMode==='endless'){
     const fly = G.endlessKind==='fly';
     // fly mode widens the shaft (and scrolls horizontally to follow the player)
-    G.lvlW = fly ? mx()*FLY.WIDTH_MULT : mx();
-    G.lvlH = my(); G.TRUNKS = trunksFor(G.lvlW);
+    G.lvlW = fly ? baseMX*FLY.WIDTH_MULT : baseMX;
+    G.lvlH = baseMY; G.TRUNKS = trunksFor(G.lvlW);
     // every endless run climbs a different biome (style only)
     const bk = Object.keys(BIOMES);
     G.biome = bk[Math.floor(Math.random()*bk.length)];
@@ -347,9 +347,9 @@ export function reset(){
     G.baseY = START.y + P.hang; G.minY = G.baseY; G.lastShownH = -1;
     if(fly) genFlyUpTo(-15); else genPegsUpTo(-15);
     G.apples = 0;
-    G.camY = 0; G.camTarget = 0;
+    G.camY = G.camTarget = camClampY(0, G.lvlH);
     // frame horizontally on the start (0 for the single-screen fling shaft)
-    G.camX = G.camTargetX = Math.min(Math.max(G.pegs[0].x - mx()/2, 0), Math.max(G.lvlW - mx(), 0));
+    G.camX = G.camTargetX = camClampX(G.pegs[0].x - mx()/2, G.lvlW);
   } else {
     G.level = Math.min(G.level, ALL().length-1);
     const L = G.testing ? G.testLevel : (G.communityLevel ? G.communityLevel.data : ALL()[G.level]);
@@ -357,7 +357,7 @@ export function reset(){
     if(!L){
       G.pegs = [{...START, lit:false}]; G.exit = null;
       G.blocks = []; G.polys = []; G.balls = []; G.circles = []; G.portals = []; G.coins = []; G.texts = []; G.redCoinTotal = 0;
-      G.lvlW = mx(); G.lvlH = my(); G.TRUNKS = [mx()/2]; G.biome = 'orchard';
+      G.lvlW = baseMX; G.lvlH = baseMY; G.TRUNKS = [baseMX/2]; G.biome = 'orchard';
       G.branches = [Tree.makeBranch(G.pegs[0], G.TRUNKS)];
       G.camX = G.camTargetX = 0; G.camY = G.camTarget = 0;
       makeWorld(); G.pegs[0].lit = true; attach(G.pegs[0], true);
@@ -368,7 +368,7 @@ export function reset(){
       document.getElementById('msg').style.display = 'none';
       return;
     }
-    G.lvlW = L.w || mx(); G.lvlH = L.h || my();
+    G.lvlW = L.w || baseMX; G.lvlH = L.h || baseMY;
     G.TRUNKS = L.trunks || [G.lvlW/2];
     G.biome = L.biome || 'orchard';
     G.pegs = L.pegs.map(p=>({...p, lit:false, base:{x:p.x, y:p.y}}));
@@ -385,8 +385,8 @@ export function reset(){
     // patrolling pegs float free — a tree branch can't follow them
     G.branches = G.pegs.filter(p=>!p.patrol).map(p=>Tree.makeBranch(p, G.TRUNKS));
     // open framed on the start apple, clamped inside the level
-    G.camX = G.camTargetX = Math.min(Math.max(G.pegs[0].x - mx()/2, 0), Math.max(G.lvlW - mx(), 0));
-    G.camY = G.camTarget  = Math.min(Math.max(G.pegs[0].y + P.hang - my()*0.5, 0), Math.max(G.lvlH - my(), 0));
+    G.camX = G.camTargetX = camClampX(G.pegs[0].x - mx()/2, G.lvlW);
+    G.camY = G.camTarget  = camClampY(G.pegs[0].y + P.hang - my()*0.5, G.lvlH);
   }
   makeWorld();
   G.pegs[0].lit = true;

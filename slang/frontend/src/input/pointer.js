@@ -6,7 +6,7 @@
 // -------------------------------------------------------------------
 import { G } from '../state.js';
 import { P } from '../config/params.js';
-import { cv, W, H, S, mx, my } from '../core.js';
+import { cv, W, H, S, mx, my, camClampX as coreClampX, camClampY as coreClampY } from '../core.js';
 import { puff, beginAim, cancelAim, release, nearSurface } from '../game/mechanics.js';
 import { manualReset } from '../game/generate.js';
 import { record } from '../game/replay.js';
@@ -46,11 +46,10 @@ function canPeek(){
   if(G.state.mode==='grounded') return axolotlAtRest();   // settled on a platform
   return false;
 }
-function clampCamX(x){ return Math.min(Math.max(x, 0), Math.max(G.lvlW - mx(), 0)); }
+function clampCamX(x){ return coreClampX(x, G.lvlW); }
 function clampCamY(y){
-  const maxY = Math.max(G.lvlH - my(), 0);
   // endless mode is open-topped: peek as far up as you like, never below ground
-  return G.gameMode==='endless' ? Math.min(y, maxY) : Math.min(Math.max(y, 0), maxY);
+  return G.gameMode==='endless' ? Math.min(y, coreClampY(y, G.lvlH)) : coreClampY(y, G.lvlH);
 }
 function startPeek(sx, sy){
   if(G.state.mode==='aiming' && !G.autoPlan){ record('cancel'); cancelAim(); }

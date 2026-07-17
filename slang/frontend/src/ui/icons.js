@@ -12,6 +12,7 @@
 // icon('settings') directly.
 import {
   ArrowLeft, RotateCcw, Bot, Settings, Volume2, VolumeX, Maximize, Minimize,
+  Expand, Shrink,
   User, Menu, ChevronRight, ChevronUp, ChevronDown, Clapperboard, Upload,
   Download, Target, Globe, Star,
   Clock, Flame, Trophy, Skull, Save, Pencil, X, Plus, Trash2, Wind, Timer, Check,
@@ -23,6 +24,7 @@ import {
 const NODES = {
   'arrow-left': ArrowLeft, 'rotate-ccw': RotateCcw, bot: Bot, settings: Settings,
   'volume-2': Volume2, 'volume-x': VolumeX, maximize: Maximize, minimize: Minimize,
+  expand: Expand, shrink: Shrink,
   user: User, menu: Menu, 'chevron-right': ChevronRight, 'chevron-up': ChevronUp,
   'chevron-down': ChevronDown, play: Play, clapperboard: Clapperboard,
   upload: Upload, download: Download, target: Target, globe: Globe, star: Star,

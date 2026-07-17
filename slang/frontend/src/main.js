@@ -12,7 +12,7 @@ import { PARAMS, P, DEFAULTS } from './config/params.js';
 import { STYLE, PRESETS } from './config/theme.js';
 import { sfx, toggleMute } from './audio/sfx.js';
 import { G, persistCustom, ALL } from './state.js';
-import { cv, ctx, W, H, S, mx, my, DT, START, CAM_LINE, SPIKE_H, FLY, GROUPS, PORTAL_R, trunksFor } from './core.js';
+import { cv, ctx, W, H, S, mx, my, setViewSize, DT, START, CAM_LINE, SPIKE_H, FLY, GROUPS, PORTAL_R, trunksFor } from './core.js';
 import { trackEvent, levelRefFor, ownedRecordForWin, coreSig, cleanLevel, apiPublishRecord, syncLevelToApi } from './net/tracking.js';
 import { progressFor, syncServerProgress } from './game/progress.js';
 import {
@@ -215,6 +215,42 @@ document.addEventListener('fullscreenchange', ()=>{
   fsBtn.innerHTML = icon(on ? 'minimize' : 'maximize');   // icon-only button in the bar
   fsBtn.title = on ? 'Exit fullscreen' : 'Fullscreen';
 });
+
+// Wide view (desktop experiment) — the canvas fills the whole area under the
+// bar and core.js resizes its backing store to match, so everything draws at
+// the phone-format size but the viewport shows more world. The world itself is
+// still generated at phone size (core baseMX/baseMY) — desktop sees more, it
+// doesn't get more.
+const wideBtn = document.getElementById('wideBtn');
+const playArea = document.getElementById('playArea');
+let wideView = false;
+function applyWideView(){
+  document.body.classList.toggle('wide', wideView);
+  wideBtn.classList.toggle('on', wideView);
+  wideBtn.innerHTML = icon(wideView ? 'shrink' : 'expand');
+  const om = {x: mx(), y: my()};
+  if(wideView && document.body.dataset.view === 'play'){
+    const r = playArea.getBoundingClientRect();
+    // ignore hidden/degenerate layouts — the observer fires again when visible
+    if(r.width > 100 && r.height > 100) setViewSize(Math.round(r.width), Math.round(r.height));
+  } else {
+    setViewSize(480, 800);   // phone format everywhere else (incl. the watch feed)
+  }
+  // anchor the camera through the size change: the horizontal centre and the
+  // bottom edge keep the same world points, so toggling reveals/hides the world
+  // around the current framing instead of snapping — the per-tick clamps in
+  // loop.js then glide the camera the short rest of the way
+  const dx = (mx() - om.x)/2, dy = my() - om.y;
+  if(dx || dy){
+    G.camX -= dx; G.camTargetX -= dx;
+    G.camY -= dy; G.camTarget  -= dy;
+  }
+}
+wideBtn.onclick = ()=>{ wideView = !wideView; applyWideView(); };
+new ResizeObserver(()=>{ if(wideView) applyWideView(); }).observe(playArea);
+// leaving the play view must hand the shared canvas back at phone size
+new MutationObserver(()=>{ if(wideView) applyWideView(); })
+  .observe(document.body, {attributes:true, attributeFilter:['data-view']});
 
 // Settings view — the peripheral utilities (sound, profile) live here, reached
 // from the Home screen's Settings button. Fullscreen moved to the app bar.
