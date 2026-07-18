@@ -189,7 +189,7 @@
     /* game area runs edge-to-edge: no gutter, no rounding against the bezel */
     #playArea,#watchArea{padding:0;gap:0}
     #canvasWrap canvas{width:min(100vw, calc((100vh - 116px) * 0.6));border-radius:0}
-    #msg, #msg .msgCard{border-radius:0}
+    #msg, #msg .msgCard, #canvasWrap.pnSliding{border-radius:0}
   }
 
   /* the canvas and its end-of-run overlay share one box, so the overlay covers
@@ -248,6 +248,27 @@
   .winTile .v{font-size:clamp(18px,4vw,23px);font-weight:700;color:var(--ink);
     font-variant-numeric:tabular-nums;line-height:1.1}
   .winTile .k{font-size:11px;opacity:.7;color:var(--ink-dim);white-space:nowrap}
+  /* --- next-level slide (ui/nextSlide.js): from the win screen the whole pane
+     can be pulled away shorts-style to bring the queue's next level in, exactly
+     like the watch feed. The outgoing frame freezes onto #playSnap (the win
+     card, being DOM, rides along live); the incoming level is staged for real
+     on the game canvas behind #playPeek — an opaque cover with the level's
+     name that goes transparent (.loaded) once staged, so the actual level art
+     slides in. While a slide is live the wrap clips like the watch stage; the
+     moving panes get .pnSlide transitions. */
+  #canvasWrap.pnSliding{overflow:hidden;border-radius:var(--card-radius);user-select:none}
+  body.wide[data-view="play"] #canvasWrap.pnSliding{border-radius:0}
+  #canvasWrap .pnSlide{transition:transform .24s ease-out,opacity .18s ease-out}
+  #playSnap{position:absolute;inset:0;z-index:17;display:none;width:100%;height:100%}
+  #playPeek{position:absolute;inset:0;z-index:18;display:none;flex-direction:column;
+    gap:6px;padding:18px 12px 10px;background:var(--bg);pointer-events:none;
+    text-shadow:0 1px 3px rgba(0,0,0,.55);transition:background-color .18s ease-out}
+  #playPeek.loaded{background:transparent}
+  #playPeek .peekBy{font-size:11.5px;letter-spacing:.08em;text-transform:uppercase;
+    color:var(--ink-dim)}
+  #playPeek .peekTitle{font-size:15px;font-weight:700;color:var(--blue);
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
   /* replay watermark: floats over the canvas while a recorded run plays back.
      Both badges are also the way OUT: clicking one stops the replay / cancels
      the render (same as pressing R) */
@@ -538,6 +559,8 @@
           </div>
           <div id="videoReady" style="display:none"><span class="vrLabel"><span data-icon="check"></span> Video ready</span><button id="videoShareBtn"><span data-icon="share-2"></span> Share</button><button id="videoSaveBtn"><span data-icon="download"></span> Save</button></div>
         </div></div>
+        <canvas id="playSnap"></canvas>
+        <div id="playPeek"><div class="peekBy"></div><div class="peekTitle"></div></div>
       </div>
     </div>
   </div>

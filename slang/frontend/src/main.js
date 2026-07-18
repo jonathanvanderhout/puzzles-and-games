@@ -21,13 +21,14 @@ import {
   patrolOffset, portalHop,
 } from './game/mechanics.js';
 import { genPegsUpTo, genFlyUpTo, reset, manualReset } from './game/generate.js';
-import { startReplay, endReplay } from './game/replay.js';
+import { startReplay, endReplay, currentReplay, loadReplay } from './game/replay.js';
 import { exportReplayVideo, abortExport, videoSupported } from './game/videoExport.js';
 import { startAutoShot, setAuto, autoBtn } from './game/autoclimb.js';
 import { CONTINUOUS_MODES, continuousMode } from './game/modes.js';
 import { frame } from './game/loop.js';
 import { buildLevelSelect, registerBrowserRefresh, createLevelBrowser } from './ui/levelBrowser.js';
 import { createWatchView } from './ui/watch.js';
+import { createNextSlide } from './ui/nextSlide.js';
 import { isWallMode, initWallMode } from './ui/wall.js';
 import { registerWinButtons, setVideoSupported } from './ui/winScreen.js';
 import { loadWordBank } from './ui/nameBuilder.js';
@@ -522,6 +523,7 @@ function playCommunityLevel(rec){        // rec: {apiId, data, title, creator}
   syncModeUI();
   reset();
   goPlay();
+  prefetchNeighbors();   // warm the queue's neighbours for the next-level slide
 }
 // play a level that lives in ALL() (a campaign level or one of your customs)
 function playIndex(idx){
@@ -600,17 +602,55 @@ const levelBrowser = createLevelBrowser({
   },
 });
 
-// win-screen "Next level" for community play: advance through the snapshotted list
-async function playNextCommunity(){
-  const nx = G.communityIdx + 1;
-  const entry = G.communityList[nx];
-  if(!entry) return;
-  try{
-    const full = await SlangAPI.getLevel(entry.level_id);
-    G.communityIdx = nx;
-    playCommunityLevel({ apiId: full.level_id, data: full.level_data,
-      title: full.title || entry.title, creator: full.creator_name });
-  }catch(e){ /* couldn't load the next one — leave the win screen up */ }
+// The win screen's queue: the neighbouring level in whatever list you're
+// playing through (dir = +1 next / -1 previous). Community play walks the
+// snapshotted browse list; campaign / your-own levels step by index through
+// ALL(), each staying within its own segment (mirroring win()'s hasNext).
+function levelStep(dir){
+  if(G.testing) return null;
+  if(G.communityLevel){
+    const i = G.communityIdx + dir;
+    if(G.communityIdx < 0 || !G.communityList[i]) return null;
+    return {community: i, title: G.communityList[i].title};
+  }
+  const n = G.level + dir;
+  if(G.level < G.LEVELS.length)
+    return (n >= 0 && n < G.LEVELS.length) ? {index: n, title: G.LEVELS[n].name} : null;
+  const ci = n - G.LEVELS.length;
+  return (ci >= 0 && ci < G.customLevels.length)
+    ? {index: n, title: G.customLevels[ci].name} : null;
+}
+// Stage a step's level right now, no network: campaign/your levels live in
+// ALL(); a community neighbour needs its json already prefetched into the
+// list entry (.full). Returns false when that json isn't in state yet.
+function stageStep(step){
+  if(step.community === undefined){ playIndex(step.index); return true; }
+  const entry = G.communityList[step.community];
+  const full = entry && entry.full;
+  if(!full) return false;
+  G.communityIdx = step.community;
+  playCommunityLevel({ apiId: full.level_id, data: full.level_data,
+    title: full.title || entry.title, creator: full.creator_name });
+  return true;
+}
+// pull a community step's full level json into state (G.communityList[i].full)
+async function ensureStepData(step){
+  if(step.community === undefined) return true;
+  const entry = G.communityList[step.community];
+  if(!entry) return false;
+  if(!entry.full){
+    try{ entry.full = await SlangAPI.getLevel(entry.level_id); }
+    catch(e){ return false; }
+  }
+  return true;
+}
+// warm both neighbours' json whenever a community level loads, so the
+// next-level slide can stage them synchronously (real level art, no cover)
+function prefetchNeighbors(){
+  for(const dir of [1, -1]){
+    const s = levelStep(dir);
+    if(s && s.community !== undefined) ensureStepData(s);
+  }
 }
 
 function cmOpen(){
@@ -661,12 +701,40 @@ async function loadSharedLevel(){
   }catch(e){ /* bad link or offline — stay on the Home screen */ }
 }
 loadSharedLevel();
+// From the win screen the whole pane can also be pulled away shorts-style
+// (wheel / drag / arrows, exactly like the watch feed) to slide the queue's
+// neighbouring level in — see ui/nextSlide.js for the transition itself.
+const nextSlide = createNextSlide({
+  // both neighbours resolved up front: staging one moves G, so steps can't be
+  // derived mid-gesture. ctx (incl. the won run's recording) is what restage
+  // needs to put a cancelled gesture back exactly as it was.
+  begin: ()=>{
+    const steps = {1: levelStep(1), '-1': levelStep(-1)};
+    if(!steps[1] && !steps[-1]) return null;
+    return { steps, ctx: {level: G.level, communityLevel: G.communityLevel,
+                          communityIdx: G.communityIdx, replay: currentReplay()} };
+  },
+  stage: stageStep,
+  ensureData: ensureStepData,
+  restage: (ctx)=>{
+    G.communityLevel = ctx.communityLevel;
+    G.communityIdx = ctx.communityIdx;
+    G.level = ctx.level;
+    syncModeUI();
+    reset();
+    // reset() re-armed the recorder and dropped the won run's replay — hand it
+    // back so Watch replay / Share video on the restored win screen still work
+    if(ctx.replay) loadReplay(ctx.replay);
+    setView('play');                          // refresh the bar label
+  },
+});
 // Win-screen actions. "Next level" depends on which list you're playing: a
 // community level walks the browsed community list; campaign / your-own levels
-// advance by index through ALL(). win() only shows the button when a next exists.
+// advance by index through ALL(). win() only shows the button when a next
+// exists; the button rides the same slide as the gesture.
 registerWinButtons({
   tryAgain: () => reset(),                    // replay the level you just beat
-  next: () => { G.communityLevel ? playNextCommunity() : playIndex(G.level + 1); },
+  next: () => nextSlide.slideTo(1),
   browse: cmOpen,
   editLevel: () => editBtn.click(),           // testing → jump back to the editor
   watchReplay: startReplay,                   // re-simulate the recorded attempt

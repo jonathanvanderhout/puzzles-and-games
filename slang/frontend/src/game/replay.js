@@ -54,6 +54,12 @@ export function finishRecording(){
 export function hasReplay(){ return !!saved; }
 export function replayTicks(){ return saved ? saved.endTick : 0; }
 
+// The finished attempt currently behind the "Watch replay" button. The
+// next-level slide stashes it before staging a neighbour level (whose reset()
+// re-arms the recorder and drops `saved`), and hands it back through
+// loadReplay() when a cancelled gesture restages the level that was won.
+export function currentReplay(){ return saved; }
+
 // Load a replay that came from the server (the Watch Replays feed) into the
 // "saved run" slot, exactly as if it had just been recorded here — startReplay
 // then plays it back through the same code path. Caller loads the level first.

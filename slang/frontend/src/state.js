@@ -19,7 +19,9 @@ export const G = {
   testing: false,             // editor "Test" runs an unsaved level
   testLevel: null,
   communityLevel: null,       // someone else's published level, played in place
-  communityList: [],          // the browsed community list you're playing through
+  communityList: [],          // the browsed community list you're playing through;
+                              // entries gain .full (the server's complete level json)
+                              // as neighbours are prefetched for the next-level slide
   communityIdx: -1,           // index of communityLevel within communityList
   lvlW: 9.6,                  // current world bounds in metres
   lvlH: 16,
