@@ -1038,16 +1038,41 @@ def create_replay(data: ReplayCreate):
             "created_at": created_at}
 
 
+# Hero-run ordering shared by /replays?sort=best and /feed: victories first,
+# starred runs next, then fastest (missing times last), newest as tiebreak.
+BEST_ORDER = "r.won DESC, r.star DESC, (r.time_ms IS NULL), r.time_ms ASC, r.id DESC"
+
+
 @app.get("/replays")
 def list_replays(
     limit: int = Query(20, ge=1, le=100),
     offset: int = Query(0, ge=0),
     won: bool | None = Query(None),
+    level_id: str | None = Query(None),
+    level_type: str | None = Query(None),
+    sort: str = Query("new"),
 ):
-    """The Watch Replays feed: newest first, metadata only (the blobs ride on
-    GET /replays/{id}, fetched one at a time as the viewer scrolls).
-    won=true/false narrows to victories/defeats; default is everything."""
-    won_clause = "" if won is None else f"WHERE r.won = {int(won)}"
+    """Replay metadata listing (the blobs ride on GET /replays/{id}).
+
+    won=true/false narrows to victories/defeats; level_id (+level_type)
+    scopes to one level's runs; sort=new (default) is newest first,
+    sort=best is the hero-run ordering."""
+    if sort not in ("new", "best"):
+        raise HTTPException(status_code=400, detail=f"Unknown sort: {sort}")
+    if level_type is not None and level_type not in LEVEL_TYPES:
+        raise HTTPException(status_code=400, detail=f"Unknown level_type: {level_type}")
+    where, params = [], []
+    if won is not None:
+        where.append("r.won = ?")
+        params.append(int(won))
+    if level_id is not None:
+        where.append("r.level_id = ?")
+        params.append(level_id)
+    if level_type is not None:
+        where.append("r.level_type = ?")
+        params.append(level_type)
+    won_clause = f"WHERE {' AND '.join(where)}" if where else ""
+    order = BEST_ORDER if sort == "best" else "r.id DESC"
     with get_db() as conn:
         cur = conn.cursor()
         cur.execute(f"""
@@ -1056,14 +1081,81 @@ def list_replays(
                    u.public_name AS player_name
             FROM replays r JOIN users u ON u.id = r.user_id
             {won_clause}
-            ORDER BY r.id DESC LIMIT ? OFFSET ?
-        """, (limit, offset))
+            ORDER BY {order} LIMIT ? OFFSET ?
+        """, (*params, limit, offset))
         rows = [dict(r) for r in cur.fetchall()]
         total = cur.execute(
-            f"SELECT COUNT(*) FROM replays r {won_clause}").fetchone()[0]
+            f"SELECT COUNT(*) FROM replays r {won_clause}", params).fetchone()[0]
     for r in rows:
         r["star"], r["won"] = bool(r["star"]), bool(r["won"])
     return {"replays": rows, "limit": limit, "offset": offset, "total": total}
+
+
+@app.get("/feed")
+def replay_feed(
+    limit: int = Query(20, ge=1, le=50),
+    offset: int = Query(0, ge=0),
+):
+    """The Watch feed: one card per level that has at least one replay.
+
+    Each card carries the level's identity, its replay count, and the
+    metadata of its hero run (BEST_ORDER pick) — the run that autoplays
+    when the viewer lands on the card. Featured levels lead; after that,
+    levels sort by most recent replay activity. Cards are self-contained:
+    user levels that were since deleted still appear (replays snapshot the
+    level), they just lose the live title/creator/featured joins.
+    """
+    with get_db() as conn:
+        cur = conn.cursor()
+        cur.execute(f"""
+            WITH ranked AS (
+                SELECT r.id, r.level_id, r.level_type, r.title, r.points,
+                       r.points_total, r.time_ms, r.star, r.won, r.created_at,
+                       u.public_name AS player_name,
+                       ROW_NUMBER() OVER (
+                           PARTITION BY r.level_id, r.level_type
+                           ORDER BY {BEST_ORDER}) AS rn,
+                       COUNT(*) OVER (
+                           PARTITION BY r.level_id, r.level_type) AS replay_count,
+                       MAX(r.id) OVER (
+                           PARTITION BY r.level_id, r.level_type) AS last_replay_id
+                FROM replays r JOIN users u ON u.id = r.user_id
+            )
+            SELECT ranked.*,
+                   COALESCE(l.title, ranked.title) AS level_title,
+                   COALESCE(l.featured, 0) AS featured,
+                   cu.public_name AS creator_name
+            FROM ranked
+            LEFT JOIN levels l
+                ON ranked.level_type = 'user' AND l.level_id = ranked.level_id
+            LEFT JOIN users cu ON cu.id = l.creator_id
+            WHERE ranked.rn = 1
+            ORDER BY featured DESC, last_replay_id DESC
+            LIMIT ? OFFSET ?
+        """, (limit, offset))
+        rows = [dict(r) for r in cur.fetchall()]
+        total = cur.execute(
+            "SELECT COUNT(*) FROM (SELECT DISTINCT level_id, level_type FROM replays)"
+        ).fetchone()[0]
+    cards = []
+    for r in rows:
+        cards.append({
+            "level_id": r["level_id"],
+            "level_type": r["level_type"],
+            "title": r["level_title"],
+            "creator_name": r["creator_name"],
+            "featured": bool(r["featured"]),
+            "replay_count": r["replay_count"],
+            "hero": {
+                "id": r["id"], "level_id": r["level_id"],
+                "level_type": r["level_type"], "title": r["title"],
+                "points": r["points"], "points_total": r["points_total"],
+                "time_ms": r["time_ms"], "star": bool(r["star"]),
+                "won": bool(r["won"]), "created_at": r["created_at"],
+                "player_name": r["player_name"],
+            },
+        })
+    return {"cards": cards, "limit": limit, "offset": offset, "total": total}
 
 
 @app.get("/replays/{replay_id}")

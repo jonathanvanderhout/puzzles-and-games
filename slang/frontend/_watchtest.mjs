@@ -73,22 +73,21 @@ if (!(mine.won === true && mine.points === 1 && mine.points_total === 1 && mine.
   fail('uploaded replay metadata wrong: ' + JSON.stringify(mine));
 console.log(`upload: replay #${mine.id} stored (${mine.points}/${mine.points_total}, ${mine.time_ms}ms, star)`);
 
-// ---- 2. seed a second replay via the API (same blob, different player) ----
+// ---- 2. seed more replays via the API: a losing second run of the same
+// level (horizontal axis) and a run on a different level (vertical axis) ----
 await page.evaluate(async (id) => {
   const full = await (await fetch('/api/replays/' + id)).json();
-  await fetch('/api/replays', {
+  const seed = (body) => fetch('/api/replays', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      secret_id: 'watchtest-other-player', level_id: full.level_id,
-      level_type: full.level_type, title: 'Seeded Copy', level_data: full.level_data,
-      replay: full.replay, points: 0, points_total: 1, time_ms: 999,
-      star: false, won: false,
+      secret_id: 'watchtest-other-player', level_type: full.level_type,
+      level_data: full.level_data, replay: full.replay,
+      points: 0, points_total: 1, time_ms: 999, star: false, won: false, ...body,
     }),
   });
+  await seed({ level_id: full.level_id, title: full.title });      // 2nd run, same level
+  await seed({ level_id: 'watchtest-b', title: 'Other Level' });   // newest activity
 }, mine.id);
-// feed size (the scratch DB may hold rows from earlier runs — don't assume 2)
-const N = Math.min(await page.evaluate(async () =>
-  (await (await fetch('/api/replays')).json()).total), 50);
 
 // ---- 3. open the feed from Home and check playback ------------------------
 await page.click('#barBack');            // play → levels
@@ -111,33 +110,57 @@ const opened = await page.evaluate(async () => {
   };
 });
 if (!opened.docked) fail('canvas not docked into the watch view');
-if (opened.title !== 'Seeded Copy') fail('newest-first: expected "Seeded Copy", got ' + opened.title);
-if (!opened.by.includes(`1/${N}`)) fail('counter missing from caption: ' + opened.by);
+// the seeded "Other Level" replay is the newest activity and nothing in the
+// scratch DB is featured, so its card leads the feed
+if (opened.title !== 'Other Level') fail('feed order: expected "Other Level" first, got ' + opened.title);
+if (!/\d+ runs?$/.test(opened.by)) fail('caption should end with the run count: ' + opened.by);
+if (/\d+\/\d+/.test(opened.by)) fail('old n/N feed counter leaked into the caption: ' + opened.by);
 if (!opened.badgeHidden) fail('REPLAY badge should be hidden while the feed plays');
 console.log(`feed open: playing "${opened.title}" (${opened.by})`);
 
-// ---- 4. auto-advance: replay ends → the next one starts on its own --------
-await page.waitForFunction((N) =>
-  (document.querySelector('#watchInfo .wBy')?.textContent || '').includes(`2/${N}`),
-  N, { timeout: 20000 }).catch(() => fail('feed did not auto-advance'));
+// ---- 4. vertical: next level card -----------------------------------------
+await page.click('#watchNext');
+await page.waitForFunction(() =>
+  document.querySelector('#watchInfo .wTitle')?.textContent === 'WatchTest',
+  null, { timeout: 8000 }).catch(() => fail('next did not land on the WatchTest card'));
 await page.waitForFunction(async () => {
   const { G } = await import('/src/state.js');
   return G.replaying;
 });
 const second = await page.evaluate(() => ({
-  title: document.querySelector('#watchInfo .wTitle')?.textContent,
+  by: document.querySelector('#watchInfo .wBy')?.textContent,
+  run: document.querySelector('#watchInfo .wRun')?.textContent,
+  won: !!document.querySelector('#watchInfo .wChip.won'),
   msgShown: document.getElementById('msg').style.display === 'flex',
 }));
-if (second.title !== 'WatchTest') fail('auto-advance landed on ' + second.title);
 if (second.msgShown) fail('win/death end screen leaked into the watch feed');
-console.log('auto-advance: second replay playing, no end screen leaked');
+if (!/2 runs/.test(second.by)) fail('WatchTest card should count 2 runs: ' + second.by);
+if (!second.won) fail('hero run should be the winning one (won chip missing)');
+console.log(`next level: "WatchTest" card (${second.by}), hero is the win`);
 
-// ---- 5. manual step back ---------------------------------------------------
+// ---- 5. horizontal: step to the level's other run -------------------------
+// let the vertical slide fully settle first (stepRun ignores clicks mid-slide)
+await page.waitForFunction(() =>
+  document.getElementById('watchPeek').style.display === 'none' &&
+  document.getElementById('watchSnap').style.display === 'none');
+await page.click('#runNext');
+await page.waitForFunction(() =>
+  /run 2\/\d+/.test(document.querySelector('#watchInfo .wRun')?.textContent || ''),
+  null, { timeout: 8000 }).catch(() => fail('runNext did not step to run 2'));
+const other = await page.evaluate(() => ({
+  title: document.querySelector('#watchInfo .wTitle')?.textContent,
+  lost: !!document.querySelector('#watchInfo .wChip.lost'),
+}));
+if (other.title !== 'WatchTest') fail('run step changed the level card: ' + other.title);
+if (!other.lost) fail('second-best run should be the seeded loss (lost chip missing)');
+console.log('run step: same card, now on the seeded losing run');
+
+// ---- 5b. vertical prev: back to the first card ----------------------------
 await page.click('#watchPrev');
-await page.waitForFunction((N) =>
-  (document.querySelector('#watchInfo .wBy')?.textContent || '').includes(`1/${N}`),
-  N, { timeout: 8000 }).catch(() => fail('manual prev did not step back to the first replay'));
-console.log('manual prev: stepped back to 1/' + N);
+await page.waitForFunction(() =>
+  document.querySelector('#watchInfo .wTitle')?.textContent === 'Other Level',
+  null, { timeout: 8000 }).catch(() => fail('manual prev did not step back to the first card'));
+console.log('manual prev: stepped back to "Other Level"');
 
 // ---- 6. "Play this level" drops into real play ----------------------------
 await page.waitForFunction(() => !document.getElementById('watchTry')?.disabled);
@@ -156,7 +179,7 @@ const tryState = await page.evaluate(async () => {
   };
 });
 if (!tryState.inPlayArea) fail('canvas not returned to the play view');
-if (tryState.community !== 'Seeded Copy') fail('wrong level loaded: ' + tryState.community);
+if (tryState.community !== 'Other Level') fail('wrong level loaded: ' + tryState.community);
 console.log(`try level: live play of "${tryState.community}" (bar: "${tryState.label}")`);
 
 // ---- 7. reopen the feed, leave via Back — everything restored -------------

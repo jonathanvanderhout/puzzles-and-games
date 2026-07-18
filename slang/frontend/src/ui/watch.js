@@ -1,10 +1,17 @@
 // watch.js — the "Watch replays" feed: shorts-style playback of stored runs.
 //
 // The server keeps every finished attempt's input recording (see replay.js /
-// POST /replays); this view pulls the feed and plays one replay after another
-// on the real game canvas — each record carries the level exactly as it was
-// played plus the physics snapshot, so playback is the same deterministic
-// re-simulation as the end screen's "Watch replay" button.
+// POST /replays); this view pulls the feed and plays replays on the real game
+// canvas — each record carries the level exactly as it was played plus the
+// physics snapshot, so playback is the same deterministic re-simulation as
+// the end screen's "Watch replay" button.
+//
+// The feed is two-axis. Vertically it moves between LEVELS: GET /feed serves
+// one card per level (featured first, then recent activity), each autoplaying
+// that level's hero run, with further pages appended as the viewer nears the
+// end of the loaded window. Horizontally (←/→, h/l, sideways drag, the little
+// arrows in the info bar) it steps between RUNS of the current level, best
+// first — fetched lazily on the first sideways move.
 //
 // There is only one canvas and one physics world, so watching works like a
 // TV: opening the feed borrows #canvasWrap into this view's dock and drives
@@ -31,11 +38,16 @@ const SLIDE_MS = 240;         // matches the .wSlide transition in index.html
 export function createWatchView(cfg){
   const { area, stage, dock, info, msg } = cfg.els;
 
+  const PAGE = 20;              // feed cards fetched per page
+
   let active = false;           // the feed owns the canvas right now
-  let feed = [];                // metadata rows from GET /replays
-  let idx = 0;                  // which row is playing
+  let cards = [];               // level cards from GET /feed (vertical axis)
+  let total = 0;                // server's total card count (are there more pages?)
+  let fetchingMore = false;     // next-page fetch in flight
+  let idx = 0;                  // which card is showing
   let full = null;              // the full record behind the current playback
   let token = 0;                // cancels stale fetches (close / rapid skips)
+  let ahead = {id: 0, promise: null};  // lookahead: the next card's hero record
   let timer = 0;                // pending auto-advance
   let prevCtx = null;           // what was loaded before the feed took over
   let snapP = null, snapMats = null;   // tuning to restore (replays stomp P)
@@ -55,7 +67,13 @@ export function createWatchView(cfg){
     stage.style.display = text ? 'none' : '';
   }
 
-  function renderInfo(meta, loaded){
+  // the card at slot i (the loaded window wraps around) and the run a card
+  // is currently showing — its hero until the viewer steps sideways, which
+  // lazily fills card.runs (see ensureRuns)
+  const cardAt = i => cards[((i % cards.length) + cards.length) % cards.length];
+  const runOf = card => card.runs ? card.runs[card.runIdx] : card.hero;
+
+  function renderInfo(card, meta, loaded){
     const chips = [];
     if(meta.points_total > 0)
       chips.push(`<span class="wChip">${spriteImg('apple', 13)} ${meta.points}/${meta.points_total}</span>`);
@@ -63,16 +81,29 @@ export function createWatchView(cfg){
     chips.push(meta.won
       ? `<span class="wChip won">${icon('check')} won</span>`
       : `<span class="wChip lost">${icon('skull')} wiped out</span>`);
+    const byline = [];
+    if(card.creator_name) byline.push(`by ${escapeHtml(card.creator_name)}`);
+    byline.push(card.replay_count === 1 ? '1 run' : `${card.replay_count} runs`);
+    const player = escapeHtml(meta.player_name || 'Someone');
+    const runRow = card.replay_count > 1
+      ? `<button id="runPrev" class="wRunBtn" title="Previous run" aria-label="Previous run">‹</button>` +
+        `<span>${player} · run ${card.runs ? card.runIdx+1 : 1}/${card.runs ? card.runs.length : card.replay_count}</span>` +
+        `<button id="runNext" class="wRunBtn" title="Next run" aria-label="Next run">›</button>`
+      : `<span>${player}</span>`;
     info.innerHTML =
       `<div class="wTop">` +
-        `<div class="wTitle">${escapeHtml(meta.title || 'Untitled level')}</div>` +
+        `<div class="wTitle">${escapeHtml(card.title || meta.title || 'Untitled level')}</div>` +
         `<button id="watchTry">${icon('play')} Play this level</button>` +
       `</div>` +
-      `<div class="wBy">${escapeHtml(meta.player_name || 'Someone')} · ${idx+1}/${feed.length}</div>` +
+      `<div class="wBy">${byline.join(' · ')}</div>` +
+      `<div class="wRun">${runRow}</div>` +
       `<div class="wChips">${chips.join('')}</div>`;
     const tryBtn = info.querySelector('#watchTry');
     tryBtn.disabled = !loaded;
     tryBtn.onclick = ()=>{ if(full) cfg.onTryLevel(full); };
+    const rp = info.querySelector('#runPrev'), rn = info.querySelector('#runNext');
+    if(rp) rp.onclick = ()=> stepRun(-1);
+    if(rn) rn.onclick = ()=> stepRun(1);
   }
 
   // playback position as a hairline at the bottom of the game area — driven
@@ -98,23 +129,84 @@ export function createWatchView(cfg){
     }, NEXT_DELAY);
   }
 
-  // drop a record that can't be fetched/parsed and keep the feed rolling
+  // drop a record that can't be fetched/parsed and keep the feed rolling:
+  // another run of the same level if there is one, otherwise the whole card
   function skipBroken(){
-    feed.splice(idx, 1);
-    if(!feed.length){ showMsg('No replays yet — finish a level and yours will appear here!'); return; }
+    const card = cards[idx];
+    if(card && card.runs && card.runs.length > 1){
+      card.runs.splice(card.runIdx, 1);
+      card.runIdx %= card.runs.length;
+    }else{
+      cards.splice(idx, 1);
+    }
+    if(!cards.length){ showMsg('No replays yet — finish a level and yours will appear here!'); return; }
+    playAt(idx);
+  }
+
+  // full record fetch, answered from the lookahead cache when it hits
+  function fetchFull(id){
+    if(ahead.id === id && ahead.promise)
+      return ahead.promise.then(r => r || SlangAPI.getReplay(id));
+    return SlangAPI.getReplay(id);
+  }
+  // while a card plays, quietly pull the next card's run so the swipe lands
+  // on an already-loaded record
+  function prefetchNext(){
+    if(cards.length < 2) return;
+    const m = runOf(cardAt(idx + 1));
+    if(ahead.id === m.id) return;
+    ahead = {id: m.id, promise: SlangAPI.getReplay(m.id).catch(()=>null)};
+  }
+
+  // approaching the end of the loaded window: append the next page of cards.
+  // Offset pagination over a live feed can shift, so duplicates are dropped;
+  // a failed fetch just leaves the window wrapping until the next try.
+  async function maybeFetchMore(){
+    if(fetchingMore || cards.length >= total || cards.length - idx > 5) return;
+    fetchingMore = true;
+    try{
+      const r = await SlangAPI.getFeed({limit: PAGE, offset: cards.length});
+      if(!active) return;
+      total = r.total;
+      for(const c of (r.cards || [])){
+        if(!cards.some(x => x.level_id === c.level_id && x.level_type === c.level_type))
+          cards.push(c);
+      }
+    }catch(e){ /* best-effort */ }
+    finally{ fetchingMore = false; }
+  }
+
+  // the horizontal axis: other runs of the current level, best first.
+  // The list is fetched once per card, on first sideways step.
+  async function ensureRuns(card){
+    if(card.runs) return;
+    const r = await SlangAPI.getReplays({
+      level_id: card.level_id, level_type: card.level_type, sort: 'best', limit: 20});
+    const runs = r.replays || [];
+    card.runs = runs.length ? runs : [card.hero];
+    card.runIdx = Math.max(0, card.runs.findIndex(x => x.id === card.hero.id));
+  }
+  async function stepRun(dir){
+    if(!active || !cards.length || animating || drag) return;
+    const card = cards[idx];
+    try{ await ensureRuns(card); }
+    catch(e){ return; }                    // can't list runs — stay on the hero
+    if(!active || cards[idx] !== card || card.runs.length < 2) return;
+    card.runIdx = ((card.runIdx + dir) % card.runs.length + card.runs.length) % card.runs.length;
     playAt(idx);
   }
 
   async function playAt(i){
-    if(!active || !feed.length) return;
-    idx = ((i % feed.length) + feed.length) % feed.length;   // the feed wraps around
+    if(!active || !cards.length) return;
+    idx = ((i % cards.length) + cards.length) % cards.length;   // the loaded window wraps
     clearTimeout(timer);
-    const meta = feed[idx];
+    const card = cards[idx];
+    const meta = runOf(card);
     full = null;
-    renderInfo(meta, false);
+    renderInfo(card, meta, false);
     const t = ++token;
     let r;
-    try{ r = await SlangAPI.getReplay(meta.id); }
+    try{ r = await fetchFull(meta.id); }
     catch(e){ if(t===token && active) skipBroken(); return; }
     if(t !== token || !active) return;
     endReplay();                // stop whatever was still playing…
@@ -129,7 +221,9 @@ export function createWatchView(cfg){
     G.gameMode = 'levels';
     onReplayEnd(handleEnd);
     startReplay();
-    renderInfo(meta, true);
+    renderInfo(card, meta, true);
+    prefetchNext();
+    maybeFetchMore();
   }
 
   async function open(){
@@ -149,14 +243,16 @@ export function createWatchView(cfg){
     showMsg('Loading replays…');
     const t = ++token;
     let r;
-    try{ r = await SlangAPI.getReplays({limit: 50}); }
+    try{ r = await SlangAPI.getFeed({limit: PAGE}); }
     catch(e){
       if(t===token && active) showMsg('Could not reach the server — try again later.');
       return;
     }
     if(t !== token || !active) return;
-    feed = (r.replays || []);
-    if(!feed.length){ showMsg('No replays yet — finish a level and yours will appear here!'); return; }
+    cards = (r.cards || []);
+    total = r.total || cards.length;
+    ahead = {id: 0, promise: null};
+    if(!cards.length){ showMsg('No replays yet — finish a level and yours will appear here!'); return; }
     showMsg('');
     trackProgress();
     playAt(0);
@@ -197,9 +293,11 @@ export function createWatchView(cfg){
   const stageH = ()=> stage.clientHeight || 1;
 
   function fillPeek(i){
-    const m = feed[((i % feed.length) + feed.length) % feed.length];
-    peekTitle.textContent = m.title || 'Untitled level';
-    peekBy.textContent = m.player_name || 'Someone';
+    const card = cardAt(i);
+    peekTitle.textContent = card.title || card.hero.title || 'Untitled level';
+    peekBy.textContent = card.creator_name
+      ? `by ${card.creator_name}`
+      : (card.hero.player_name || 'Someone');
   }
 
   // freeze the outgoing frame; the live canvas is now free to restage
@@ -283,7 +381,7 @@ export function createWatchView(cfg){
   }
 
   function slideTo(dir, fromDy = 0){
-    if(!active || !feed.length || animating || drag) return;
+    if(!active || !cards.length || animating || drag) return;
     clearTimeout(timer);                  // no auto-advance mid-slide
     freezeFrame();
     stageIncoming(idx + dir);
@@ -294,10 +392,13 @@ export function createWatchView(cfg){
   cfg.els.next.onclick = ()=> slideTo(1);
 
   // shorts gestures: wheel steps, vertical drag follows the pointer — with the
-  // incoming replay staged (and uncovered) the moment a direction exists
+  // incoming replay staged (and uncovered) the moment a direction exists.
+  // A drag commits to an axis on its first real movement: vertical slides
+  // between levels, horizontal steps between runs of the same level (a plain
+  // cut on release — no pane-follow, the sideways move is deliberately quiet).
   let lastWheel = 0;
   area.addEventListener('wheel', e=>{
-    if(!active || !feed.length) return;
+    if(!active || !cards.length) return;
     e.preventDefault();
     const now = performance.now();
     if(now - lastWheel < 450) return;     // one step per flick, not per wheel notch
@@ -305,20 +406,22 @@ export function createWatchView(cfg){
     slideTo(e.deltaY > 0 ? 1 : -1);
   }, {passive: false});
   area.addEventListener('pointerdown', e=>{
-    if(!active || !feed.length || animating) return;
+    if(!active || !cards.length || animating) return;
     if(e.target && e.target.closest && e.target.closest('button')) return;
-    drag = {id: e.pointerId, y0: e.clientY, t0: performance.now(), on: false, dir: 0, baseIdx: idx};
+    drag = {id: e.pointerId, x0: e.clientX, y0: e.clientY, t0: performance.now(),
+            on: false, axis: 0, dir: 0, baseIdx: idx};
     try{ area.setPointerCapture(e.pointerId); }catch(_){ /* touch may be gone already */ }
   });
   area.addEventListener('pointermove', e=>{
     if(!drag || e.pointerId !== drag.id) return;
-    const dy = e.clientY - drag.y0;
+    const dy = e.clientY - drag.y0, dx = e.clientX - drag.x0;
     if(!drag.on){
-      if(Math.abs(dy) < 6) return;        // a little slop before the panes follow
+      if(Math.abs(dy) < 6 && Math.abs(dx) < 6) return;   // a little slop before committing
+      drag.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
       drag.on = true;
-      clearTimeout(timer);
-      freezeFrame();
+      if(drag.axis === 'y'){ clearTimeout(timer); freezeFrame(); }
     }
+    if(drag.axis === 'x') return;         // horizontal resolves on release
     const dir = dy < 0 ? 1 : -1;          // dragging up pulls the next one in
     if(dir !== drag.dir){                 // first move, or the drag crossed zero
       drag.dir = dir;
@@ -330,6 +433,11 @@ export function createWatchView(cfg){
     if(!drag || e.pointerId !== drag.id) return;
     const d = drag; drag = null;
     if(!d.on) return;
+    if(d.axis === 'x'){
+      const dx = e.clientX - d.x0;
+      if(!cancelled && Math.abs(dx) > 48) stepRun(dx < 0 ? 1 : -1);
+      return;
+    }
     const dy = e.clientY - d.y0, dt = performance.now() - d.t0;
     const flick = dt < 600 && Math.abs(dy) > 48;
     const far = Math.abs(dy) > stageH()*0.25;
@@ -342,6 +450,8 @@ export function createWatchView(cfg){
     if(!active || (e.target && /INPUT|SELECT|TEXTAREA/.test(e.target.tagName))) return;
     if(e.key==='ArrowDown' || e.key==='PageDown' || e.key==='j'){ e.preventDefault(); slideTo(1); }
     else if(e.key==='ArrowUp' || e.key==='PageUp' || e.key==='k'){ e.preventDefault(); slideTo(-1); }
+    else if(e.key==='ArrowRight' || e.key==='l'){ e.preventDefault(); stepRun(1); }
+    else if(e.key==='ArrowLeft' || e.key==='h'){ e.preventDefault(); stepRun(-1); }
   });
 
   return { open, close, isOpen: ()=> active };

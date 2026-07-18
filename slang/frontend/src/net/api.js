@@ -120,9 +120,19 @@ export const SlangAPI = (function () {
         body: JSON.stringify({ secret_id: this.secretId, ...payload }),
       });
     }
-    // feed listing (metadata only); the full record is fetched per watch
-    getReplays({ limit = 50, offset = 0 } = {}) {
-      return this._fetch(`/replays?${new URLSearchParams({ limit, offset })}`);
+    // replay metadata listing; the full record is fetched per watch.
+    // level_id/level_type scope to one level's runs; sort: 'new' | 'best'
+    getReplays({ limit = 50, offset = 0, level_id, level_type, sort } = {}) {
+      const q = new URLSearchParams({ limit, offset });
+      if (level_id) q.set('level_id', level_id);
+      if (level_type) q.set('level_type', level_type);
+      if (sort) q.set('sort', sort);
+      return this._fetch(`/replays?${q}`);
+    }
+    // the Watch feed: one card per level (featured first, then recent
+    // activity), each carrying its hero run's metadata
+    getFeed({ limit = 20, offset = 0 } = {}) {
+      return this._fetch(`/feed?${new URLSearchParams({ limit, offset })}`);
     }
     getReplay(id) { return this._fetch(`/replays/${id}`); }
 
