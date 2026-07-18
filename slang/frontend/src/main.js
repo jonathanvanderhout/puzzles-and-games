@@ -35,7 +35,7 @@ import { loadWordBank } from './ui/nameBuilder.js';
 import { showAdminStats } from './ui/adminStats.js';
 import { hydrateIcons, icon } from './ui/icons.js';
 import { hydrateSprites, spriteImg } from './ui/sprites.js';
-import './input/pointer.js';   // side-effect: pointer/keyboard/reset/again wiring
+import { clearTouches } from './input/pointer.js';   // side-effect: pointer/keyboard/reset/again wiring
 await RAPIER.init();
 
 
@@ -822,6 +822,7 @@ const editBtn = document.getElementById('editBtn');
 editBtn.onclick = ()=>{
   if(G.designing){ Designer.close(); G.designing = false; syncModeUI(); return; }
   G.designing = true;
+  clearTouches();            // a held finger must not survive into the editor
   G.communityLevel = null;   // leave community-play when opening the editor
   syncLevelUrl(null);
   Designer.open({

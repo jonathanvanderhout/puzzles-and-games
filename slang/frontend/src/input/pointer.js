@@ -20,6 +20,9 @@ function pointer(e){
 // view to scout the level; on release the camera eases back to the player ----
 export let peek = null;          // {sx, sy, x0, y0} — drag origin + camera at grab
 const touchPts = new Map();      // live touch pointers (two = peek gesture)
+// a mode transition (replay start/end, designer open) invalidates any gesture
+// in progress — drop the tracked fingers and the peek so nothing carries across
+export function clearTouches(){ touchPts.clear(); peek = null; }
 // relative aiming: a drag can start ANYWHERE on screen, not just on the axolotl.
 // aimOrigin is where the finger went down; aimRest is the pouch's rest spot at
 // that moment. The pull = aimRest + (finger - aimOrigin), so the axolotl rides
@@ -65,18 +68,19 @@ function movePeek(sx, sy){
   G.camY = clampCamY(peek.y0 - (sy-peek.sy)*PEEK_GAIN*(H/r.height)/S);
 }
 function down(e){
+  // touch bookkeeping runs before ANY mode guard: if G.replaying/G.designing
+  // flips between a finger's down and its up, an entry stranded in touchPts
+  // would make every later single touch read as "second finger" all session
+  if(e.pointerType==='touch') touchPts.set(e.pointerId, {x:e.clientX, y:e.clientY});
   if(G.designing || G.replaying) return;   // a replay owns the input stream
-  if(e.pointerType==='touch'){
-    touchPts.set(e.pointerId, {x:e.clientX, y:e.clientY});
-    if(touchPts.size === 2){
-      // second finger lands → camera peek from the fingers' midpoint
-      if(canPeek()){
-        const [a,b] = [...touchPts.values()];
-        startPeek((a.x+b.x)/2, (a.y+b.y)/2);
-      }
-      e.preventDefault();
-      return;
+  if(e.pointerType==='touch' && touchPts.size === 2){
+    // second finger lands → camera peek from the fingers' midpoint
+    if(canPeek()){
+      const [a,b] = [...touchPts.values()];
+      startPeek((a.x+b.x)/2, (a.y+b.y)/2);
     }
+    e.preventDefault();
+    return;
   }
   if(e.button === 2){ if(canPeek()) startPeek(e.clientX, e.clientY); e.preventDefault(); return; }
   if(peek) return;                       // panning — no aiming or puffing
@@ -102,9 +106,10 @@ function down(e){
   }
 }
 function move(e){
+  const tracked = e.pointerType==='touch' && touchPts.has(e.pointerId);
+  if(tracked) touchPts.set(e.pointerId, {x:e.clientX, y:e.clientY});
   if(G.designing || G.replaying) return;
-  if(e.pointerType==='touch' && touchPts.has(e.pointerId)){
-    touchPts.set(e.pointerId, {x:e.clientX, y:e.clientY});
+  if(tracked){
     if(peek && touchPts.size >= 2){
       const [a,b] = [...touchPts.values()];
       movePeek((a.x+b.x)/2, (a.y+b.y)/2);
@@ -124,11 +129,11 @@ function move(e){
   }
 }
 function up(e){
-  if(G.designing || G.replaying) return;
   if(e.pointerType==='touch'){
     touchPts.delete(e.pointerId);
     if(peek && touchPts.size < 2) peek = null;   // camera eases home from here
   }
+  if(G.designing || G.replaying) return;
   if(e.button === 2 && peek){ peek = null; e.preventDefault(); return; }
   if(G.state.mode!=='aiming' || G.autoPlan) return;   // the AI owns its own shot
   record('release', G.aim);

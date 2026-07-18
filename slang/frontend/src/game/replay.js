@@ -15,6 +15,7 @@ import { SlangAPI } from '../net/api.js';
 import { currentLevelRef, cleanLevel } from '../net/tracking.js';
 import { beginAim, release, puff, cancelAim } from './mechanics.js';
 import { reset, manualReset } from './generate.js';
+import { clearTouches } from '../input/pointer.js';
 import { showDeath, showReplayButton, showEditButton } from '../ui/winScreen.js';
 
 let rec = null;     // in-flight recording for the current attempt
@@ -100,6 +101,7 @@ export function onReplayEnd(fn){ endListener = fn; }
 
 export function startReplay(){
   if(!saved) return;
+  clearTouches();
   G.replaying = true;
   play = {events: saved.events, idx: 0, endTick: saved.endTick};
   // restore the exact physics the run was played under (sliders may have
@@ -118,6 +120,7 @@ export function startReplay(){
 export function endReplay(){
   if(!G.replaying) return;
   G.replaying = false;
+  clearTouches();
   play = null;
   badge.style.display = 'none';
   if(endListener){ const fn = endListener; endListener = null; fn(); }

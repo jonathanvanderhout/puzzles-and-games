@@ -3,7 +3,42 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<title>Axolotl Apple Climb</title>
+<title>Axolotl Apple Climb — free physics slingshot climbing game</title>
+<meta name="description" content="Sling an axolotl from apple to apple in this free browser physics game. Endless climbs, hand-built levels, a level editor, and a feed of player replays. No download — plays on phone and desktop." />
+<!-- TODO: replace https://axolotl-apple-climb.example with the real deployed origin (canonical + og:url + og:image below) -->
+<link rel="canonical" href="https://axolotl-apple-climb.example/" />
+<meta name="theme-color" content="#0e1420" />
+<!-- social preview (Open Graph: Reddit, Discord, Facebook, iMessage…) -->
+<meta property="og:type" content="website" />
+<meta property="og:site_name" content="Axolotl Apple Climb" />
+<meta property="og:title" content="Axolotl Apple Climb" />
+<meta property="og:description" content="Sling an axolotl from apple to apple. Endless climbs, hand-built levels, a level editor, and player replays — free in your browser, phone or desktop." />
+<meta property="og:url" content="https://axolotl-apple-climb.example/" />
+<meta property="og:image" content="https://axolotl-apple-climb.example/og-image.png" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta property="og:image:alt" content="An axolotl mid-flight between apples in Axolotl Apple Climb" />
+<!-- X / Twitter card -->
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="Axolotl Apple Climb" />
+<meta name="twitter:description" content="Sling an axolotl from apple to apple. Endless climbs, hand-built levels, a level editor, and player replays — free in your browser." />
+<meta name="twitter:image" content="https://axolotl-apple-climb.example/og-image.png" />
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "VideoGame",
+  "name": "Axolotl Apple Climb",
+  "url": "https://axolotl-apple-climb.example/",
+  "image": "https://axolotl-apple-climb.example/og-image.png",
+  "description": "A free browser physics game: sling an axolotl from apple to apple with a stretchy tongue. Endless climbing modes (Fling and Fly), a hand-built campaign, community levels with a built-in editor, and a replay feed of other players' runs.",
+  "genre": ["Physics", "Arcade", "Platformer"],
+  "gamePlatform": ["Web Browser", "Mobile Web"],
+  "operatingSystem": "Any",
+  "applicationCategory": "Game",
+  "playMode": "SinglePlayer",
+  "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}
+}
+</script>
 <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png" />
 <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
 <link rel="icon" type="image/png" sizes="64x64" href="/favicon.png" />
@@ -131,6 +166,19 @@
 
   /* ============================ view switching =========================== */
   /* every view fills the area under the bar; only the active one is shown */
+  /* desktop scrollbars — quiet slate to match the app chrome. Standards props
+     cover Firefox + modern Chrome; the ::-webkit-* rules cover Safari (each
+     browser picks whichever set it understands). Mouse/trackpad only — phones
+     keep their native overlay scrollbars. */
+  @media (pointer:fine){
+    *{scrollbar-width:thin;scrollbar-color:var(--line-hi) transparent}
+    ::-webkit-scrollbar{width:10px;height:10px}
+    ::-webkit-scrollbar-track{background:transparent}
+    ::-webkit-scrollbar-thumb{background:var(--line2);border-radius:8px;
+      border:2px solid var(--bg)}
+    ::-webkit-scrollbar-thumb:hover{background:var(--line-hi)}
+    ::-webkit-scrollbar-corner{background:transparent}
+  }
   .view{position:absolute;inset:0;display:none;flex-direction:column}
   body[data-view="home"] #home,
   body[data-view="play"] #stage,
@@ -140,7 +188,10 @@
   body[data-view="settings"] #settings{display:flex}
 
   /* =============================== HOME =================================== */
-  #home{align-items:center;justify-content:center;padding:24px 20px;overflow-y:auto;
+  /* NO justify-content:center here: when homeInner overflows (about text),
+     flex centering clips the top unreachably — homeInner's margin:auto does
+     the centering instead and degrades to a normal scroll when tall */
+  #home{align-items:center;padding:24px 20px;overflow-y:auto;
     background:radial-gradient(120% 80% at 50% -10%, var(--bg-glow) 0%, var(--bg) 60%)}
   .homeInner{display:flex;flex-direction:column;align-items:center;gap:22px;
     width:100%;max-width:400px;margin:auto}
@@ -173,6 +224,17 @@
   .homeFoot button:hover{background:var(--surface);color:var(--ink)}
   .homeBest{font-size:12.5px;color:var(--muted)}
   .homeBest b{color:var(--accent)}
+  /* about / how-to-play prose — real indexable content below the fold; styled
+     like fine print so it reads as a footer, never competing with the cards */
+  .homeAbout{width:100%;margin-top:34px;padding-top:14px;border-top:1px solid var(--line);
+    color:var(--muted);font-size:11.5px;line-height:1.6}
+  .homeAbout h2{margin:14px 0 3px;font-size:11.5px;font-weight:700;color:var(--ink-dim);
+    text-transform:uppercase;letter-spacing:.06em}
+  .homeAbout h2:first-child{margin-top:0}
+  .homeAbout p{margin:0 0 8px}
+  .homeAbout ul{margin:0 0 8px;padding-left:16px}
+  .homeAbout li{margin:2px 0}
+  .homeAbout b{color:var(--ink-dim);font-weight:600}
 
   /* =============================== PLAY =================================== */
   .iconBtn{width:34px;height:34px;padding:0;display:inline-flex;align-items:center;
@@ -488,6 +550,7 @@
 </style>
 </head>
 <body data-view="home">
+<noscript><p style="padding:16px;color:#cdd6e4;background:#0e1420">Axolotl Apple Climb is a free browser physics game — sling an axolotl from apple to apple, climb endless levels, build your own, and watch other players' replays. It needs JavaScript to run: please enable it and reload.</p></noscript>
 <div id="app">
 
   <!-- ============ persistent app bar (present on every view) ============ -->
@@ -545,6 +608,34 @@
         <button id="settingsBtn" title="Sound, profile, fullscreen"><span data-icon="settings"></span> Settings</button>
       </div>
       <div class="homeBest">Best climb <b id="homeBest">0</b> m</div>
+
+      <!-- static, crawlable description of the game — the only real text
+           content on an otherwise canvas-rendered page, so search engines
+           (and people skimming a link preview) know what this is -->
+      <section class="homeAbout">
+        <h2>What is Axolotl Apple Climb?</h2>
+        <p>A <b>free physics game in your browser</b> — no download, no
+        sign-up, on phones and desktops. You're an axolotl with a stretchy
+        tongue: latch onto an apple, pull back, and let go. The sling fires you
+        through the anchor point, and momentum does the rest.</p>
+
+        <h2>How to play</h2>
+        <ul>
+          <li><b>Drag anywhere and release</b> to aim the sling — pull further for more power.</li>
+          <li><b>Tap while airborne</b> for a puff of wind toward your finger. Puffs are limited — collect blue wind apples to stock up.</li>
+          <li><b>Two-finger drag</b> (right-drag with a mouse) pans the view while you're resting, to scout before a shot.</li>
+          <li>Keyboard: arrows or WASD puff, R restarts.</li>
+        </ul>
+
+        <h2>Modes</h2>
+        <p><b>Fling</b>: sling apple to apple and climb forever — after your
+        first launch a thorn floor rises beneath you. <b>Fly</b>: wall-climb
+        through spikes and grab coins. <b>Levels</b>: a hand-built campaign
+        plus featured and community stages — collect every apple and red coin
+        for a star. Build your own level in the <b>editor</b> and publish it,
+        or open <b>Watch replays</b> for a feed of other players' recorded
+        runs, wins and wipeouts alike.</p>
+      </section>
     </div>
   </div>
 
