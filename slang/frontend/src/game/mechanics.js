@@ -12,7 +12,7 @@ import { trackEvent, currentLevelRef, ownedRecordForWin, apiPublishRecord, renam
 import { isBankName, openNameBuilder } from '../ui/nameBuilder.js';
 import { recordWin } from './progress.js';
 import { updateHud } from '../ui/hud.js';
-import { showWin, showReplayButton, showEditButton, showShareLevelButton } from '../ui/winScreen.js';
+import { showWin, showReplayButton, showEditButton, showShareLevelButton, showVoteButton } from '../ui/winScreen.js';
 import { finishRecording, hasReplay, endReplay, submitReplay } from './replay.js';
 import { scheduleOutro } from './loop.js';
 
@@ -401,6 +401,9 @@ export function win(){
     showEditButton(G.testing);      // playtest → one-click back to the editor
     showPublishOnWin(publishRec);   // offer to publish a beaten unpublished draft
     showShareLevelButton(shareId);
+    // rating is earned feedback: beating a community level is what unlocks
+    // the thumbs-up (campaign and your own local levels aren't rateable)
+    showVoteButton(G.communityLevel ? G.communityLevel.apiId : null);
   });
 }
 

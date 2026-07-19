@@ -9,6 +9,7 @@
 
 import { icon } from './icons.js';
 import { spriteImg } from './sprites.js';
+import { SlangAPI } from '../net/api.js';
 
 const msg       = document.getElementById('msg');
 const msgtext   = document.getElementById('msgtext');
@@ -81,6 +82,47 @@ shareLevelBtn.onclick = async ()=>{
   }
 };
 
+// Upvote this level — a thumbs-up at the foot of the win card, shown only for
+// community levels you just beat. The server counts each account once no matter
+// how often the button is hit; this localStorage set only remembers which levels
+// this device already thumbed so the button opens in its voted state.
+const voteRow = document.getElementById('voteRow');
+const voteBtn = document.getElementById('voteBtn');
+const VOTED_KEY = 'slang_voted_levels';
+function votedSet(){
+  try{ return new Set(JSON.parse(localStorage.getItem(VOTED_KEY)) || []); }
+  catch(e){ return new Set(); }
+}
+function rememberVote(id){
+  try{ localStorage.setItem(VOTED_KEY, JSON.stringify([...votedSet().add(id)])); }
+  catch(e){ /* private mode — server still remembers */ }
+}
+function setVoted(v){
+  voteBtn.disabled = v;
+  voteBtn.classList.toggle('voted', v);
+  voteBtn.innerHTML = v ? icon('check') + ' Upvoted'
+                        : icon('thumbs-up') + ' Upvote this level';
+}
+// callers pass the server level_id of a beaten community level, or null to hide
+export function showVoteButton(levelId){
+  voteLevelId = levelId || null;
+  voteRow.style.display = voteLevelId ? '' : 'none';
+  if(voteLevelId) setVoted(votedSet().has(voteLevelId));
+}
+let voteLevelId = null;
+voteBtn.onclick = async ()=>{
+  if(!voteLevelId) return;
+  const id = voteLevelId;
+  voteBtn.disabled = true;
+  try{
+    await SlangAPI.voteLevel(id, true);   // idempotent — a repeat is a no-op
+    rememberVote(id);
+    if(id === voteLevelId) setVoted(true);
+  }catch(e){
+    if(id === voteLevelId) voteBtn.disabled = false;   // offline — allow a retry
+  }
+};
+
 // pretty-print a completion time: "12.4s" under a minute, "1:23" beyond
 function fmtTime(ms){
   const s = ms/1000;
@@ -118,6 +160,7 @@ export function showWin(info){
   replayBtn.style.display = 'none';          // callers re-show it via showReplayButton
   shareBtn.style.display = 'none';
   showShareLevelButton(null);                // callers re-show it when shareable
+  showVoteButton(null);                      // callers re-show it for community levels
   videoReady.style.display = 'none';
   againBtn.textContent = 'Try again';
   msg.classList.add('win');
@@ -134,6 +177,7 @@ export function showDeath(info){
   replayBtn.style.display = 'none';          // callers re-show it via showReplayButton
   shareBtn.style.display = 'none';
   showShareLevelButton(null);
+  showVoteButton(null);                      // rating is for beaten levels only
   videoReady.style.display = 'none';
   msgtext.textContent = info.text;
   againBtn.textContent = info.againLabel;

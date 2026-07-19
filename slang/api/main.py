@@ -22,7 +22,8 @@ enforced server-side in this file; the client merely hides or shows buttons.
 Deliberately dependency-light (stdlib sqlite3, like the marble-run api it's
 modelled on) so it stays trivial to run and commit alongside the game.
 """
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from datetime import datetime, timedelta
@@ -35,6 +36,7 @@ import re
 import secrets
 import string
 import random
+import time
 
 from dotenv import load_dotenv
 
@@ -75,7 +77,66 @@ MAX_REPLAY_TITLE = 80                      # display title riding on a replay
 MAX_TIME_MS = 24 * 60 * 60 * 1000          # nobody plays one attempt for a day
 MAX_STATS_JSON = 2000                      # serialized stats blob size cap
 
+# --- Rate limiting ---------------------------------------------------------
+# Every endpoint is deliberately unauthenticated (the secret_id IS the
+# account), so without a brake anyone with curl can flood the DB with users,
+# draft levels and 400KB replay rows for free. This is a per-IP token bucket,
+# in-process and stdlib-only like everything else here. Limits are per minute,
+# generous enough that no real player ever sees a 429 (rapid-reset play peaks
+# around 30 writes/min); 0 disables a limit. If the API sits behind a reverse
+# proxy, set TRUST_PROXY=1 so the client IP comes from X-Forwarded-For —
+# without a proxy that header is attacker-controlled, so it's off by default.
+RATE_WRITES_PER_MIN = int(os.getenv("RATE_LIMIT_WRITES") or 120)
+RATE_READS_PER_MIN = int(os.getenv("RATE_LIMIT_READS") or 300)
+TRUST_PROXY = (os.getenv("TRUST_PROXY") or "").lower() in {"1", "true", "yes", "on"}
+_buckets: dict = {}          # (kind, ip) → [tokens, last_refill_monotonic]
+
+
+def _client_ip(request: Request) -> str:
+    if TRUST_PROXY:
+        fwd = request.headers.get("x-forwarded-for")
+        if fwd:
+            return fwd.split(",")[0].strip()
+    return request.client.host if request.client else "?"
+
+
+def rate_limited(kind: str, ip: str) -> bool:
+    """Take one token from (kind, ip)'s bucket; True means over the limit.
+    Runs on the event loop (no await between read and write), so the plain
+    dict needs no lock."""
+    per_min = RATE_WRITES_PER_MIN if kind == "write" else RATE_READS_PER_MIN
+    if per_min <= 0:
+        return False
+    now = time.monotonic()
+    # cap memory under an address-rotating flood: drop idle buckets in bulk
+    if len(_buckets) > 20_000:
+        stale = [k for k, v in _buckets.items() if now - v[1] > 120]
+        for k in stale:
+            del _buckets[k]
+    key = (kind, ip)
+    bucket = _buckets.get(key)
+    if bucket is None:
+        bucket = _buckets[key] = [float(per_min), now]
+    tokens = min(per_min, bucket[0] + (now - bucket[1]) * per_min / 60.0)
+    bucket[1] = now
+    if tokens < 1.0:
+        bucket[0] = tokens
+        return True
+    bucket[0] = tokens - 1.0
+    return False
+
+
 app = FastAPI(title="Slang API")
+
+
+@app.middleware("http")
+async def rate_limit_middleware(request: Request, call_next):
+    kind = "write" if request.method in ("POST", "PUT", "DELETE") else "read"
+    if rate_limited(kind, _client_ip(request)):
+        return JSONResponse({"detail": "Too many requests — slow down"}, status_code=429)
+    return await call_next(request)
+
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],          # tighten to the game's origin in production
@@ -283,6 +344,28 @@ def init_db():
         # featured: hand-picked by the admin; surfaces in the browser's Featured tab
         if "featured" not in cols:
             cur.execute("ALTER TABLE levels ADD COLUMN featured INTEGER NOT NULL DEFAULT 0")
+        # votes: denormalised thumbs-up counter (level_votes is the source of
+        # truth) so browsing/sorting by rating never counts the votes table
+        if "votes" not in cols:
+            cur.execute("ALTER TABLE levels ADD COLUMN votes INTEGER NOT NULL DEFAULT 0")
+
+        # One thumbs-up per player per level, enforced by the primary key —
+        # the vote route's INSERT OR IGNORE makes a repeat vote a no-op.
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS level_votes (
+                user_id INTEGER NOT NULL,
+                level_id TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                PRIMARY KEY (user_id, level_id),
+                FOREIGN KEY (user_id) REFERENCES users (id)
+            )
+        """)
+        # rebuild the levels.votes read model in case it drifted (cheap: both
+        # tables are small next to interactions)
+        cur.execute("""
+            UPDATE levels SET votes = COALESCE(
+                (SELECT COUNT(*) FROM level_votes v WHERE v.level_id = levels.level_id), 0)
+        """)
 
         # Every gameplay touch. level_id references a game slug OR a user
         # level_id; level_type disambiguates. Kept append-only on purpose.
@@ -420,6 +503,7 @@ def init_db():
             )
         """)
 
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_votes_level ON level_votes (level_id)")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_levels_creator ON levels (creator_id)")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_levels_created ON levels (created_at)")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_levels_published ON levels (published)")
@@ -630,6 +714,15 @@ class LevelPublish(BaseModel):
 class LevelFeature(BaseModel):
     secret_id: str                # must be the admin
     featured: bool = True
+
+
+class LevelUnpublish(BaseModel):
+    secret_id: str                # must be the admin
+
+
+class LevelVote(BaseModel):
+    secret_id: str
+    vote: bool = True             # false takes a thumbs-up back
 
 
 class ReplayCreate(BaseModel):
@@ -878,9 +971,78 @@ def feature_level(level_id: str, data: LevelFeature):
     return {"status": "success", "level_id": level_id, "featured": bool(data.featured)}
 
 
+@app.post("/levels/{level_id}/unpublish")
+def unpublish_level(level_id: str, data: LevelUnpublish):
+    """Take a published level down (back to draft). Admin only — the
+    moderation lever: a level's NAME is word-bank-safe by construction, but
+    its geometry is user content and needs a takedown path. Unfeatures it in
+    the same stroke so a takedown can't leave the level pre-staged in
+    Featured. The creator keeps the draft — this hides, it doesn't destroy."""
+    require_admin(data.secret_id)
+    with get_db() as conn:
+        cur = conn.cursor()
+        cur.execute("SELECT 1 FROM levels WHERE level_id = ?", (level_id,))
+        if not cur.fetchone():
+            raise HTTPException(status_code=404, detail="Level not found")
+        cur.execute("UPDATE levels SET published = 0, featured = 0, updated_at = ? "
+                    "WHERE level_id = ?", (now_iso(), level_id))
+        conn.commit()
+    return {"status": "success", "level_id": level_id, "published": False}
+
+
+@app.post("/levels/{level_id}/vote")
+def vote_level(level_id: str, data: LevelVote):
+    """Thumbs-up a community level (vote=false takes it back). Idempotent:
+    the (user, level) primary key on level_votes means voting twice is a
+    no-op, and the denormalised levels.votes counter only moves when a vote
+    row actually appears or disappears — all in one transaction, so the
+    counter can't drift under concurrent taps."""
+    user = get_or_create_user(data.secret_id)
+    with get_db() as conn:
+        cur = conn.cursor()
+        cur.execute("SELECT published FROM levels WHERE level_id = ?", (level_id,))
+        level = cur.fetchone()
+        if not level:
+            raise HTTPException(status_code=404, detail="Level not found")
+        if not level["published"]:
+            raise HTTPException(status_code=400, detail="Only published levels can be upvoted")
+        if data.vote:
+            cur.execute(
+                "INSERT OR IGNORE INTO level_votes (user_id, level_id, created_at) "
+                "VALUES (?, ?, ?)",
+                (user["id"], level_id, now_iso()),
+            )
+        else:
+            cur.execute("DELETE FROM level_votes WHERE user_id = ? AND level_id = ?",
+                        (user["id"], level_id))
+        changed = cur.execute("SELECT changes()").fetchone()[0]
+        if changed:
+            cur.execute("UPDATE levels SET votes = votes + ? WHERE level_id = ?",
+                        (1 if data.vote else -1, level_id))
+        votes = cur.execute("SELECT votes FROM levels WHERE level_id = ?",
+                            (level_id,)).fetchone()[0]
+        conn.commit()
+    return {"status": "success", "level_id": level_id,
+            "voted": bool(data.vote), "votes": votes}
+
+
+@app.get("/users/{secret_id}/votes")
+def get_user_votes(secret_id: str):
+    """The level_ids this player has upvoted — lets a signed-in client render
+    already-voted state across devices. O(levels voted) via the primary key."""
+    user = get_user_by_secret(secret_id)
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    with get_db() as conn:
+        cur = conn.cursor()
+        cur.execute("SELECT level_id FROM level_votes WHERE user_id = ?", (user["id"],))
+        ids = [r["level_id"] for r in cur.fetchall()]
+    return {"level_ids": ids, "count": len(ids)}
+
+
 @app.get("/levels")
 def list_levels(
-    sort: str = Query("new", pattern="^(new|played|completed|hardest)$"),
+    sort: str = Query("new", pattern="^(new|played|completed|hardest|top)$"),
     limit: int = Query(20, ge=1, le=100),
     offset: int = Query(0, ge=0),
     featured: bool = Query(False),
@@ -891,7 +1053,7 @@ def list_levels(
     their total, `failures` is deaths+resets, `win_rate` is wins / plays.
 
     sort: new (default) · played (most plays) · completed (most wins) ·
-          hardest (lowest win rate).
+          hardest (lowest win rate) · top (most upvotes).
     featured=true narrows to admin-picked levels (still published-only).
     """
     # sorting + pagination happen in SQL over the level_stats counters, so a
@@ -903,6 +1065,7 @@ def list_levels(
         # lowest win rate first, but only among levels with enough plays to
         # mean something; unplayed levels sink to the bottom
         "hardest": "(q.plays >= 3) DESC, COALESCE(win_rate, 1) ASC, q.failures DESC",
+        "top": "q.votes DESC, q.plays DESC, q.created_at DESC",
     }[sort]
     with get_db() as conn:
         cur = conn.cursor()
@@ -915,7 +1078,7 @@ def list_levels(
                         THEN ROUND(CAST(q.completes AS REAL) / q.plays, 3)
                    END AS win_rate
             FROM (
-                SELECT l.level_id, l.title, l.created_at, l.featured,
+                SELECT l.level_id, l.title, l.created_at, l.featured, l.votes,
                        u.public_name AS creator_name,
                        COALESCE(s.deaths, 0)    AS deaths,
                        COALESCE(s.resets, 0)    AS resets,
@@ -950,7 +1113,7 @@ def get_level(level_id: str):
         cur = conn.cursor()
         cur.execute("""
             SELECT l.level_id, l.title, l.level_data, l.published, l.featured,
-                   l.created_at, u.public_name AS creator_name
+                   l.votes, l.created_at, u.public_name AS creator_name
             FROM levels l JOIN users u ON l.creator_id = u.id
             WHERE l.level_id = ?
         """, (level_id,))
@@ -964,6 +1127,7 @@ def get_level(level_id: str):
         "creator_name": level["creator_name"],
         "published": bool(level["published"]),
         "featured": bool(level["featured"]),
+        "votes": level["votes"],
         "created_at": level["created_at"],
         "stats": level_stats(level_id, "user"),
     }
@@ -984,6 +1148,9 @@ def delete_level(level_id: str, data: LevelDelete):
         if level["creator_id"] != user["id"]:
             raise HTTPException(status_code=403, detail="Not authorized to delete this level")
         cur.execute("DELETE FROM levels WHERE level_id = ?", (level_id,))
+        # votes are a live tally, not history — clear them so a future level
+        # that happens to reuse this level_id can't inherit stale thumbs-ups
+        cur.execute("DELETE FROM level_votes WHERE level_id = ?", (level_id,))
         conn.commit()
     return {"status": "success", "level_id": level_id}
 

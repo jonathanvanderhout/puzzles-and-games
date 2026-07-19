@@ -156,7 +156,7 @@ export function createLevelBrowser(cfg){
       card.className = 'cmCard';
       card.setAttribute('aria-label',
         `${S.verb} ${lv.title || 'Untitled'} by ${lv.creator_name || 'Unknown'} — `
-        + `${lv.plays||0} plays, ${cmPct(lv.win_rate)} win rate`);
+        + `${lv.votes||0} upvotes, ${lv.plays||0} plays, ${cmPct(lv.win_rate)} win rate`);
       // the featured mark only decorates the general community list — inside the
       // Featured tab it would just repeat the tab's own name on every card
       const feat = (lv.featured && source!=='featured')
@@ -167,6 +167,7 @@ export function createLevelBrowser(cfg){
           <div class="by">by ${escapeHtml(lv.creator_name || 'Unknown')}</div>
         </div>
         <div class="stats">
+          <div><span class="n">${lv.votes||0}</span><span class="lbl">${icon('thumbs-up')}</span></div>
           <div><span class="n">${lv.plays||0}</span><span class="lbl">plays</span></div>
           <div><span class="n">${cmPct(lv.win_rate)}</span><span class="lbl">win rate</span></div>
           <div><span class="n">${lv.failures||0}</span><span class="lbl">failures</span></div>

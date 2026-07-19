@@ -170,6 +170,16 @@ export const SlangAPI = (function () {
     cachedWordBank() {
       try { return JSON.parse(localStorage.getItem(BANK_KEY)) || null; } catch (e) { return null; }
     }
+    // Thumbs-up a published community level (vote:false takes it back).
+    // Idempotent server-side — the (user, level) pair can only ever count once.
+    voteLevel(levelId, vote = true) {
+      return this._fetch(`/levels/${levelId}/vote`, {
+        method: 'POST',
+        body: JSON.stringify({ secret_id: this.secretId, vote: !!vote }),
+      });
+    }
+    // level_ids this account has upvoted (for rendering voted state)
+    getMyVotes() { return this._fetch(`/users/${this.secretId}/votes`); }
     getLevels({ sort = 'new', limit = 20, offset = 0, featured = false } = {}) {
       const q = new URLSearchParams({ sort, limit, offset });
       if (featured) q.set('featured', 'true');
@@ -180,6 +190,14 @@ export const SlangAPI = (function () {
       return this._fetch(`/levels/${levelId}/feature`, {
         method: 'POST',
         body: JSON.stringify({ secret_id: this.secretId, featured: !!featured }),
+      });
+    }
+    // moderation takedown: flips someone's published level back to a draft
+    // (they keep it; it just leaves public browsing). Admin only, server-enforced.
+    unpublishLevel(levelId) {
+      return this._fetch(`/levels/${levelId}/unpublish`, {
+        method: 'POST',
+        body: JSON.stringify({ secret_id: this.secretId }),
       });
     }
     getAdminStats() { return this._fetch(`/admin/${this.secretId}/stats`); }

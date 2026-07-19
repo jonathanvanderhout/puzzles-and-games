@@ -1,0 +1,21 @@
+# One container, host networking, game on http://localhost:5005.
+# The host nginx proxies to that port; it must pass X-Forwarded-For
+# (proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;) because
+# TRUST_PROXY=1 makes the per-IP rate limiter read it.
+#
+# The SQLite db is a bind mount: it lives at ./data/slang.db on the host.
+# ADMIN_SECRET/ADMIN_NAME come from a .env file next to this compose file
+# (or the shell environment); unset means no admin account exists.
+services:
+  slang:
+    build: .
+    image: slang
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      PORT: "5005"
+      TRUST_PROXY: "1"
+      ADMIN_SECRET: ${ADMIN_SECRET:-}
+      ADMIN_NAME: ${ADMIN_NAME:-}
+    volumes:
+      - ./data:/app/data

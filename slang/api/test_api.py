@@ -21,6 +21,10 @@ os.environ["DATABASE_NAME"] = DB_PATH
 os.environ["GAME_LEVELS_DIR"] = LEVELS_DIR
 os.environ["ADMIN_SECRET"] = "admin-secret-for-tests"   # load_dotenv won't override
 os.environ["ADMIN_NAME"] = "TheGardener"
+# the suite fires hundreds of requests from one client — switch the per-IP
+# rate limiter off globally; its own section re-enables it with tiny limits
+os.environ["RATE_LIMIT_WRITES"] = "0"
+os.environ["RATE_LIMIT_READS"] = "0"
 
 from fastapi.testclient import TestClient  # noqa: E402
 import main  # noqa: E402
@@ -511,6 +515,99 @@ main.STORE_REPLAYS = True
 
 body = client.get(f"/admin/{ADMIN_SECRET}/stats").json()
 check(body.get("replays", {}).get("total") == 3, "admin stats count replays")
+
+# --- votes ------------------------------------------------------------------
+section("Votes")
+# plain_id and free_id were both published above; free_id stays at zero votes
+r = client.post(f"/levels/{plain_id}/vote", json={"secret_id": USER_SECRET})
+check(r.status_code == 200 and r.json()["voted"] is True and r.json()["votes"] == 1,
+      "first upvote counts")
+r = client.post(f"/levels/{plain_id}/vote", json={"secret_id": USER_SECRET})
+check(r.json()["votes"] == 1, "same user voting again is a no-op (still 1)")
+r = client.post(f"/levels/{plain_id}/vote", json={"secret_id": OTHER_SECRET})
+check(r.json()["votes"] == 2, "second user's vote counts (2)")
+
+check(client.get(f"/levels/{plain_id}").json()["votes"] == 2,
+      "level record carries its vote count")
+top = client.get("/levels?sort=top").json()
+check(top["levels"][0]["level_id"] == plain_id and top["levels"][0]["votes"] == 2,
+      "sort=top ranks the most-voted level first")
+check("votes" in top["levels"][-1], "listing carries votes on every level")
+
+r = client.get(f"/users/{USER_SECRET}/votes")
+check(r.status_code == 200 and r.json()["level_ids"] == [plain_id],
+      "user's voted-level list round-trips")
+
+r = client.post(f"/levels/{plain_id}/vote",
+                json={"secret_id": OTHER_SECRET, "vote": False})
+check(r.json()["voted"] is False and r.json()["votes"] == 1, "un-vote takes the thumb back")
+r = client.post(f"/levels/{plain_id}/vote",
+                json={"secret_id": OTHER_SECRET, "vote": False})
+check(r.json()["votes"] == 1, "un-voting twice is a no-op")
+
+r = client.post("/levels/nope000/vote", json={"secret_id": USER_SECRET})
+check(r.status_code == 404, "voting on an unknown level 404s")
+r = client.post("/levels", json={"secret_id": USER_SECRET,
+                                 "title": "Mossy Newt Gully", "level_data": SAMPLE_LEVEL})
+draft_id = r.json()["level_id"]
+r = client.post(f"/levels/{draft_id}/vote", json={"secret_id": USER_SECRET})
+check(r.status_code == 400, "voting on a draft rejected 400")
+
+# the counter is a rebuildable read model: init_db recomputes it from level_votes
+conn = sqlite3.connect(DB_PATH)
+conn.execute("UPDATE levels SET votes = 99 WHERE level_id = ?", (plain_id,))
+conn.commit()
+conn.close()
+main.init_db()
+check(client.get(f"/levels/{plain_id}").json()["votes"] == 1,
+      "init_db rebuilds levels.votes from level_votes")
+
+# deleting a level clears its vote rows so the id can't inherit stale votes
+r = client.request("DELETE", f"/levels/{draft_id}", json={"secret_id": USER_SECRET})
+check(r.status_code == 200, "cleanup: draft deleted")
+conn = sqlite3.connect(DB_PATH)
+n = conn.execute("SELECT COUNT(*) FROM level_votes WHERE level_id = ?",
+                 (draft_id,)).fetchone()[0]
+check(n == 0, "deleted level leaves no vote rows behind")
+conn.close()
+
+# --- admin takedown (unpublish) ---------------------------------------------
+section("Unpublish (admin takedown)")
+check(client.get(f"/levels/{plain_id}").json()["published"] is True,
+      "precondition: level is live")
+client.post(f"/levels/{plain_id}/feature", json={"secret_id": ADMIN_SECRET})
+r = client.post(f"/levels/{plain_id}/unpublish", json={"secret_id": USER_SECRET})
+check(r.status_code == 403, "creator cannot unpublish via the takedown route")
+r = client.post(f"/levels/{plain_id}/unpublish", json={"secret_id": ADMIN_SECRET})
+check(r.status_code == 200 and r.json()["published"] is False, "admin takes the level down")
+lv = client.get(f"/levels/{plain_id}").json()
+check(lv["published"] is False and lv["featured"] is False,
+      "takedown unpublishes AND unfeatures")
+listed = [l["level_id"] for l in client.get("/levels?sort=new&limit=100").json()["levels"]]
+check(plain_id not in listed, "taken-down level leaves public browsing")
+mine = client.get(f"/users/{USER_SECRET}/levels").json()["levels"]
+check(any(l["level_id"] == plain_id and l["published"] is False for l in mine),
+      "creator keeps the level as a draft (hidden, not destroyed)")
+r = client.post("/levels/nope000/unpublish", json={"secret_id": ADMIN_SECRET})
+check(r.status_code == 404, "unpublishing an unknown level 404s")
+
+# --- rate limiting -----------------------------------------------------------
+section("Rate limiting")
+main.RATE_WRITES_PER_MIN = 5
+main._buckets.clear()
+codes = [client.post("/interactions", json={
+    "secret_id": USER_SECRET, "level_id": "forest-1",
+    "level_type": "game", "event": "load"}).status_code for _ in range(8)]
+check(codes[:5] == [200] * 5 and codes[5:] == [429] * 3,
+      "write burst over the limit answers 429")
+check(client.get("/levels").status_code == 200,
+      "reads have their own bucket (unlimited here) and stay up")
+main.RATE_WRITES_PER_MIN = 0
+main._buckets.clear()
+check(client.post("/interactions", json={
+    "secret_id": USER_SECRET, "level_id": "forest-1",
+    "level_type": "game", "event": "load"}).status_code == 200,
+      "limit 0 disables the limiter")
 
 # --- summary --------------------------------------------------------------
 print(f"\n{'='*40}")

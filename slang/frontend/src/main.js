@@ -578,6 +578,23 @@ const levelBrowser = createLevelBrowser({
       }catch(err){ b.disabled = false; }
     };
     card.appendChild(b);
+    // …and a takedown button: unpublish someone's level (they keep the draft).
+    // The moderation lever for level GEOMETRY — names are word-bank-safe, but
+    // what's drawn with pegs isn't. Confirm first; this hides a live level.
+    const d = document.createElement('button');
+    d.className = 'cmFeat down';
+    d.title = 'Unpublish this level (moderation)';
+    d.innerHTML = icon('x');
+    d.onclick = async (e)=>{
+      e.stopPropagation();                 // don't also play the level
+      if(!confirm(`Unpublish “${info.item.title || 'Untitled'}”? It goes back to a private draft.`)) return;
+      d.disabled = true;
+      try{
+        await SlangAPI.unpublishLevel(info.item.level_id);
+        levelBrowser.renderSource();       // re-pull; the card disappears
+      }catch(err){ d.disabled = false; }
+    };
+    card.appendChild(d);
   },
   // campaign levels are ALL()[i]; your own levels sit right after them
   isCurrent: (kind, i)=>

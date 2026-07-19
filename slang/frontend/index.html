@@ -381,6 +381,15 @@
   /* Try again sits beside other actions in the primary row — breathing room on
      all sides so a hurried retry tap can't land on its neighbours */
   #msgbtns #again{margin:6px 9px}
+  /* upvote row — the card's quiet last word, pushed to the foot of the view
+     and fenced off from the action rows so "rate this level" never reads as
+     part of the what-next choices */
+  #voteRow{display:flex;justify-content:center;width:100%;margin-top:auto;
+    padding-top:16px;border-top:1px solid var(--line)}
+  #voteRow button{color:var(--ink-dim);transition:background .12s,border-color .12s,color .12s}
+  #voteRow button:hover{color:var(--ink)}
+  #voteBtn.voted{background:var(--accent-bg);border-color:var(--accent-line);color:var(--accent)}
+  #voteBtn:disabled{cursor:default}
   @keyframes msgFade{from{opacity:0}to{opacity:1}}
   @media (prefers-reduced-motion:reduce){ #msg,.msgCard{animation:none} }
 
@@ -468,6 +477,9 @@
     border-radius:var(--btn-radius);color:var(--muted);cursor:pointer;opacity:.6}
   .cmFeat:hover{opacity:1}
   .cmFeat.on{color:#ffcf6a;border-color:rgba(255,207,106,.45);opacity:1}
+  /* the admin takedown button rides beside the ✦ toggle; danger-red on hover
+     so unpublishing never looks like just another toggle */
+  .cmFeat.down:hover{color:var(--danger);border-color:var(--danger)}
   .cmCard .stats{display:flex;gap:14px;flex-shrink:0;text-align:center;font-size:11px}
   .cmCard .stats .n{font-size:15px;font-weight:700;color:var(--accent);display:block;
     font-variant-numeric:tabular-nums;line-height:1.1}
@@ -654,6 +666,7 @@
             <div class="msgSec"><button id="replayBtn" style="display:none"><span data-icon="clapperboard"></span> Watch replay</button><button id="shareBtn" style="display:none"><span data-icon="video"></span> Share video</button><button id="shareLevelBtn" style="display:none"><span data-icon="link"></span> Share level</button><button id="winBrowse" style="display:none"><span data-icon="menu"></span> Levels</button><button id="editLevelBtn" style="display:none"><span data-icon="pencil"></span> Edit level</button></div>
           </div>
           <div id="videoReady" style="display:none"><span class="vrLabel"><span data-icon="check"></span> Video ready</span><button id="videoShareBtn"><span data-icon="share-2"></span> Share</button><button id="videoSaveBtn"><span data-icon="download"></span> Save</button></div>
+          <div id="voteRow" style="display:none"><button id="voteBtn"><span data-icon="thumbs-up"></span> Upvote this level</button></div>
         </div></div>
         <canvas id="playSnap"></canvas>
         <div id="playPeek"><div class="peekBy"></div><div class="peekTitle"></div></div>
@@ -673,6 +686,7 @@
       <div id="cmSorts" role="tablist" aria-label="Sort community levels" style="display:none">
         <button data-sort="new" class="on"><span data-icon="clock"></span> Recent</button>
         <button data-sort="played"><span data-icon="flame"></span> Most played</button>
+        <button data-sort="top"><span data-icon="thumbs-up"></span> Top rated</button>
         <button data-sort="completed"><span data-icon="trophy"></span> Most beaten</button>
         <button data-sort="hardest"><span data-icon="skull"></span> Hardest</button>
       </div>
