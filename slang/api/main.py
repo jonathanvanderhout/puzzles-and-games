@@ -594,49 +594,77 @@ def sanitize_level_texts(level_data: dict, admin: bool):
 
 # --- Game-level (file) helpers -------------------------------------------
 # The API only reads these; a separate offline tool writes the JSON files.
-def _game_level_path(slug: str) -> Path:
-    if not SLUG_RE.match(slug or "") or len(slug) > 64:
-        raise HTTPException(status_code=400, detail="Invalid slug (use lowercase letters, digits, hyphens)")
-    return GAME_LEVELS_DIR / f"{slug}.json"
-
-
-def _read_game_level(slug: str) -> dict:
-    path = _game_level_path(slug)
-    if not path.exists():
-        raise HTTPException(status_code=404, detail="Game level not found")
-    try:
-        return json.loads(path.read_text())
-    except (json.JSONDecodeError, OSError) as e:
-        raise HTTPException(status_code=500, detail=f"Corrupt game level file: {e}")
-
+# Layout: game_levels/<campaign>/<slug>.json — one subdirectory per campaign,
+# each with an optional _campaign.json meta ({"title", "order"}) that names it
+# and fixes its position (Tutorial first, then the rest). Loose *.json files
+# directly in game_levels/ still work and form an untitled campaign, so a flat
+# pre-campaign checkout serves unchanged. Level slugs (filenames) are globally
+# unique across campaigns — they key player progress, so moving a file between
+# campaign dirs preserves progress but renaming it resets it.
 
 # Every client fetches the full campaign at startup, so don't re-read and
 # re-parse every file per request — cache the parsed docs, keyed on a cheap
 # stat() snapshot of the directory so the offline tool's edits show up.
-_game_levels_cache = {"snap": None, "docs": []}
+_game_levels_cache = {"snap": None, "docs": [], "campaigns": []}
+
+
+def _scan_game_levels():
+    paths = sorted(GAME_LEVELS_DIR.glob("*.json")) + sorted(GAME_LEVELS_DIR.glob("*/*.json"))
+    snap = tuple((str(p.relative_to(GAME_LEVELS_DIR)), p.stat().st_mtime_ns, p.stat().st_size)
+                 for p in paths)
+    if snap == _game_levels_cache["snap"]:
+        return
+    metas, docs = {}, []
+    for path in paths:
+        try:
+            doc = json.loads(path.read_text())
+        except (json.JSONDecodeError, OSError):
+            continue
+        campaign = path.parent.name if path.parent != GAME_LEVELS_DIR else ""
+        if path.name == "_campaign.json":
+            metas[campaign] = doc
+            continue
+        docs.append({
+            "slug": path.stem,
+            "campaign": campaign,
+            "title": doc.get("title"),
+            "order": doc.get("order", 0),
+            "updated_at": doc.get("updated_at"),
+            "level_data": doc.get("level_data"),
+        })
+    def ckey(slug):
+        m = metas.get(slug, {})
+        return (m.get("order", 0), slug)
+    docs.sort(key=lambda d: (*ckey(d["campaign"]), d["order"], d["slug"]))
+    seen = sorted({d["campaign"] for d in docs}, key=ckey)
+    campaigns = [{
+        "slug": c,
+        "title": metas.get(c, {}).get("title") or c.replace("-", " ").title(),
+        "order": metas.get(c, {}).get("order", 0),
+        "count": sum(1 for d in docs if d["campaign"] == c),
+    } for c in seen]
+    for d in docs:
+        d["campaign_title"] = next(c["title"] for c in campaigns if c["slug"] == d["campaign"])
+    _game_levels_cache.update(snap=snap, docs=docs, campaigns=campaigns)
 
 
 def _game_level_docs() -> list[dict]:
-    paths = sorted(GAME_LEVELS_DIR.glob("*.json"))
-    snap = tuple((p.name, p.stat().st_mtime_ns, p.stat().st_size) for p in paths)
-    if snap != _game_levels_cache["snap"]:
-        docs = []
-        for path in paths:
-            try:
-                doc = json.loads(path.read_text())
-            except (json.JSONDecodeError, OSError):
-                continue
-            docs.append({
-                "slug": path.stem,
-                "title": doc.get("title"),
-                "order": doc.get("order", 0),
-                "updated_at": doc.get("updated_at"),
-                "level_data": doc.get("level_data"),
-            })
-        docs.sort(key=lambda d: (d["order"], d["slug"]))
-        _game_levels_cache["snap"] = snap
-        _game_levels_cache["docs"] = docs
+    _scan_game_levels()
     return _game_levels_cache["docs"]
+
+
+def _game_campaigns() -> list[dict]:
+    _scan_game_levels()
+    return _game_levels_cache["campaigns"]
+
+
+def _read_game_level(slug: str) -> dict:
+    if not SLUG_RE.match(slug or "") or len(slug) > 64:
+        raise HTTPException(status_code=400, detail="Invalid slug (use lowercase letters, digits, hyphens)")
+    for d in _game_level_docs():
+        if d["slug"] == slug:
+            return dict(d)
+    raise HTTPException(status_code=404, detail="Game level not found")
 
 
 # --- Interaction aggregation ---------------------------------------------
@@ -840,7 +868,10 @@ def get_user_levels(secret_id: str):
 # --- Routes: game levels (read-only; files placed by a separate tool) -----
 @app.get("/game-levels")
 def list_game_levels(full: bool = Query(False)):
-    """Public campaign listing, ordered by each level's `order` then slug.
+    """Public campaign listing: campaigns in their _campaign.json order, levels
+    within each by `order` then slug. `levels` stays one flat list (each entry
+    tagged with its campaign) so clients that predate campaigns keep working;
+    `campaigns` carries the per-campaign titles/counts for grouped UIs.
 
     Pass ?full=true to include each level's `level_data` (what the game needs
     to actually build the level); the default lightweight listing omits it.
@@ -848,7 +879,7 @@ def list_game_levels(full: bool = Query(False)):
     docs = _game_level_docs()
     out = [d if full else {k: v for k, v in d.items() if k != "level_data"}
            for d in docs]
-    return {"levels": out, "count": len(out)}
+    return {"levels": out, "count": len(out), "campaigns": _game_campaigns()}
 
 
 @app.get("/game-levels/{slug}")

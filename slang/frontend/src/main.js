@@ -499,7 +499,10 @@ async function loadGameLevels(){
     const r = await SlangAPI.getGameLevels();
     G.LEVELS = (r.levels || []).map(l => ({...(l.level_data || {}),
       name: (l.level_data && l.level_data.name) || l.title || l.slug,
-      slug: l.slug}));
+      slug: l.slug,
+      // campaign title, for the browser's section headers; the flat list is
+      // already ordered campaign-by-campaign server-side
+      campaign: l.campaign_title || ''}));
     buildLevelSelect();
     // refresh if already in levels mode — but never yank a replay-driven view
     if(G.gameMode==='levels' && !G.testing && !G.watching) reset();

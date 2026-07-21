@@ -63,10 +63,12 @@ USER_SECRET = "player-secret-001"
 OTHER_SECRET = "player-secret-002"
 
 
-def write_game_level(slug, doc):
-    """Simulate the separate offline tool that writes canonical level files."""
-    os.makedirs(LEVELS_DIR, exist_ok=True)
-    with open(os.path.join(LEVELS_DIR, f"{slug}.json"), "w") as f:
+def write_game_level(slug, doc, campaign=None):
+    """Simulate the separate offline tool that writes canonical level files.
+    campaign=<slug> drops the file in a campaign subdirectory instead of flat."""
+    d = os.path.join(LEVELS_DIR, campaign) if campaign else LEVELS_DIR
+    os.makedirs(d, exist_ok=True)
+    with open(os.path.join(d, f"{slug}.json"), "w") as f:
         json.dump(doc, f)
 
 
@@ -116,6 +118,25 @@ check("level_data" not in r.json()["levels"][0], "default listing omits level_da
 r = client.get("/game-levels?full=true")
 first = r.json()["levels"][0]
 check(first["level_data"]["name"] == "Test Level", "full=true includes level_data")
+
+# campaign subdirectories: each is a named group; _campaign.json sets title +
+# position; the flat listing orders campaign-first and tags every level
+write_game_level("_campaign", {"title": "Intro", "order": -1}, campaign="intro")
+write_game_level("intro-1", {"title": "Intro 1", "order": 0, "level_data": SAMPLE_LEVEL},
+                 campaign="intro")
+r = client.get("/game-levels")
+body = r.json()
+check([lv["slug"] for lv in body["levels"]] == ["intro-1", "forest-2", "forest-1"],
+      "campaign order ranks groups before level order")
+check(body["levels"][0]["campaign"] == "intro"
+      and body["levels"][0]["campaign_title"] == "Intro", "levels tagged with their campaign")
+check(any(c["slug"] == "intro" and c["title"] == "Intro" and c["count"] == 1
+          for c in body["campaigns"]), "campaigns listed with title and count")
+check(all(lv["slug"] != "_campaign" for lv in body["levels"]),
+      "_campaign.json meta is not a level")
+r = client.get("/game-levels/intro-1")
+check(r.status_code == 200 and r.json()["campaign"] == "intro",
+      "single fetch finds a level inside a campaign dir")
 
 # there is NO write path through the API anymore
 r = client.put("/game-levels/forest-3", json={"secret_id": USER_SECRET, "level_data": SAMPLE_LEVEL})

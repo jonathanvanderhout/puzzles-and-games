@@ -114,10 +114,24 @@ export function createLevelBrowser(cfg){
       showMsg(hasApi() ? S.campaignLoading : S.campaignOffline);
       return;
     }
+    // levels arrive campaign-by-campaign; a header opens each named group and
+    // numbering restarts inside it ("3. …" is level 3 *of that campaign*)
+    let group = null, n = 0;
     items.forEach((L,i)=>{
+      if((L.campaign || '') !== group){
+        group = L.campaign || '';
+        n = 0;
+        if(group){
+          const h = document.createElement('div');
+          h.className = 'cmGroup';
+          h.textContent = group;
+          list.appendChild(h);
+        }
+      }
+      n++;
       const current = isCurrent('campaign', i);
       const card = simpleCard({
-        title: `${i+1}. ${L.name || 'Level'}`,
+        title: `${n}. ${L.name || 'Level'}`,
         badge: current ? {cls:'now', text:'Now'} : null,
         marks: marksHtml(progressFor('campaign', L, i)),
         current, onPlay: ()=> onSelect({kind:'campaign', index:i, level:L}),
