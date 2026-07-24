@@ -119,7 +119,7 @@ const st = {
   lvl: null,
   cam: {x:9.6, y:12, scale:42},
   sel: [],                       // [{type:'poly'|'peg'|'exit', i}]
-  snapOn: true, snapSize: 0.2,
+  snapOn: true, snapSize: 0.1,
   mode: 'idle', drag: null,
   keys: {},
   mat: 'wood',
@@ -335,7 +335,7 @@ function buildDOM(){
       </div>
       <label>Biome (style only)</label>
       <select id="sdBiome"></select>
-      <div class="chk"><input type="checkbox" id="sdSnap" checked><span>Grid snap (0.2 m)</span></div>
+      <div class="chk"><input type="checkbox" id="sdSnap" checked><span>Grid snap (0.1 m)</span></div>
       <div class="sec">
         <label style="margin-top:0">Create</label>
         <div class="duo">
@@ -2000,12 +2000,12 @@ function draw(now){
     if(o.att){
       // arm rig: pivot strut pin→◎, then the attachment axle bracketed on the shape
       drawPinJoint(ctx, o.pin.x*sc, o.pin.y*sc, o.att.x*sc, o.att.y*sc, sc,
-                   {motor: !!(o.motor && o.motor.speed), spin: now*0.002});
+                   {motor: !!(o.motor && o.motor.speed), spin: now*0.002*Math.sign(o.motor?.speed||0)});
       drawPinJoint(ctx, o.att.x*sc, o.att.y*sc, c.x*sc, c.y*sc, sc,
-                   {motor: !!(o.attMotor && o.attMotor.speed), spin: now*0.002});
+                   {motor: !!(o.attMotor && o.attMotor.speed), spin: now*0.002*Math.sign(o.attMotor?.speed||0)});
     } else {
       drawPinJoint(ctx, o.pin.x*sc, o.pin.y*sc, c.x*sc, c.y*sc, sc,
-                   {motor: !!(o.motor && o.motor.speed), spin: now*0.002});
+                   {motor: !!(o.motor && o.motor.speed), spin: now*0.002*Math.sign(o.motor?.speed||0)});
     }
   }
 

@@ -91,6 +91,14 @@ export const GROUPS = {
   // anchoring is a pure geometry query, so attaching to dynamic polys is
   // unaffected. Restored to `world` the instant the head goes dynamic again.
   aim:   (0x0001<<16) | 0x0000,   // player while aiming: hit nothing
+  // spinners (any pinned dynamic shape — driven or free-swinging) sweep THROUGH
+  // fixed designer polygons AND the world boundary walls, so an arm/wheel doesn't
+  // jam against static geometry it overlaps. Those colliders sit in the `phase`
+  // membership bit (0x0008); the spinner is the one collider that filters that bit
+  // out. They still hit the player, enemies and any dynamic/kinematic body, and
+  // every other body's 0xFFFF filter keeps hitting them exactly as before.
+  phase:   (0x0008<<16) | 0xFFFF,                 // fixed polys + boundary walls
+  spinner: (0x0001<<16) | (0xFFFF & ~0x0008),     // spinner shapes (pinned dynamic)
 };
 
 export const PORTAL_R = 0.55;      // teleport trigger radius

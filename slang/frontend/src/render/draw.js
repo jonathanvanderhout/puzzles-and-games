@@ -448,14 +448,6 @@ export function draw(now){
     }
   }
 
-  // grounded: pulsing ring shows it's grabbable in place
-  if(G.state.mode==='grounded'){
-    ctx.beginPath(); ctx.setLineDash([5,5]);
-    ctx.arc(hx, hy, P.headRadius*S + 7 + Math.sin(G.ticks*0.1)*2, 0, 7);
-    ctx.strokeStyle='rgba(142,240,160,.5)'; ctx.lineWidth=2; ctx.stroke();
-    ctx.setLineDash([]);
-  }
-
   // the axolotl — its tongue replaces the rope
   {
     let axState = 'grounded', tongue = null, tension = 0;

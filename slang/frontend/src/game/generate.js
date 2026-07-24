@@ -15,15 +15,28 @@ import { trackEvent, currentLevelRef } from '../net/tracking.js';
 import { recordPlay } from './progress.js';
 import { updateHud } from '../ui/hud.js';
 
+// spinner: any pinned dynamic shape (driven by a motor or swinging free). Its
+// shape colliders join GROUPS.spinner so they pass through fixed polys + walls.
+function isSpinner(def){
+  return def.body==='dynamic' && !!def.pin;
+}
+// collision group for a designer poly/ball shape: spinners phase through fixed
+// polys + boundary walls; fixed polys carry the `phase` bit; else world.
+function shapeGroup(def, isPoly){
+  if(isSpinner(def)) return GROUPS.spinner;
+  if(isPoly && def.body!=='dynamic' && def.body!=='kinematic') return GROUPS.phase;
+  return GROUPS.world;
+}
+
 export function makeWorld(){
   G.world = new RAPIER.World({x:0, y:P.gravity});
   G.world.timestep = DT;
   G.wallColliders = [];
-  const wall = (x,y,hw,hh,mat)=>{
+  const wall = (x,y,hw,hh,mat,bound)=>{
     const M = mat && MATERIALS[mat];
     const b = G.world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(x,y));
     const desc = RAPIER.ColliderDesc.cuboid(hw,hh)
-      .setCollisionGroups(GROUPS.world)
+      .setCollisionGroups(bound ? GROUPS.phase : GROUPS.world)
       .setRestitution(M ? M.restitution : P.restitution)
       .setFriction(M ? M.friction : P.floorFriction)
       .setFrictionCombineRule(M && M.fRule==='min'
@@ -35,22 +48,22 @@ export function makeWorld(){
   const t = 0.5;
   if(G.gameMode==='endless'){
     // width is lvlW (fly mode widens it); the sky is open, walls run 1000 m up
-    wall(G.lvlW/2, baseMY+t, G.lvlW/2, t);      // floor only
+    wall(G.lvlW/2, baseMY+t, G.lvlW/2, t, null, true);      // floor only
     if(G.endlessKind==='fly'){
       // fly mode: half-screen-thick side walls — the playable shaft is inset
       // so the camera never clamps and the axolotl never drifts off-centre
       const p = FLY.WALL_PAD;
-      wall(p/2, baseMY-500, p/2, 501);            // left wall
-      wall(G.lvlW-p/2, baseMY-500, p/2, 501);     // right wall
+      wall(p/2, baseMY-500, p/2, 501, null, true);            // left wall
+      wall(G.lvlW-p/2, baseMY-500, p/2, 501, null, true);     // right wall
     } else {
-      wall(-t, baseMY-500, t, 501);           // left wall
-      wall(G.lvlW+t, baseMY-500, t, 501);       // right wall
+      wall(-t, baseMY-500, t, 501, null, true);           // left wall
+      wall(G.lvlW+t, baseMY-500, t, 501, null, true);       // right wall
     }
   } else {
-    wall(G.lvlW/2, -t, G.lvlW/2, t);          // top
-    wall(G.lvlW/2, G.lvlH+t, G.lvlW/2, t);      // bottom
-    wall(-t, G.lvlH/2, t, G.lvlH/2);          // left
-    wall(G.lvlW+t, G.lvlH/2, t, G.lvlH/2);      // right
+    wall(G.lvlW/2, -t, G.lvlW/2, t, null, true);          // top
+    wall(G.lvlW/2, G.lvlH+t, G.lvlW/2, t, null, true);      // bottom
+    wall(-t, G.lvlH/2, t, G.lvlH/2, null, true);          // left
+    wall(G.lvlW+t, G.lvlH/2, t, G.lvlH/2, null, true);      // right
     for(const b of G.blocks) wall(b.x, b.y, b.hw, b.hh, b.mat);
   }
 
@@ -66,9 +79,10 @@ export function makeWorld(){
              : RAPIER.RigidBodyDesc.fixed();
     bd.setTranslation(c.x, c.y);
     const body = G.world.createRigidBody(bd);
+    const grp = shapeGroup(pl, true);
     for(const tri of triangulate(local)){
       const desc = RAPIER.ColliderDesc.triangle(tri[0], tri[1], tri[2])
-        .setCollisionGroups(GROUPS.world)
+        .setCollisionGroups(grp)
         .setRestitution(M.restitution)
         .setFriction(M.friction)
         .setDensity(M.density || 1)
@@ -184,7 +198,7 @@ function makeBallBody(bl){
   bd.setTranslation(bl.x, bl.y);
   const body = G.world.createRigidBody(bd);
   const desc = RAPIER.ColliderDesc.ball(bl.r || 0.6)
-    .setCollisionGroups(GROUPS.world)
+    .setCollisionGroups(shapeGroup(bl, false))
     .setRestitution(M.restitution)
     .setFriction(M.friction)
     .setDensity(M.density || 1)
