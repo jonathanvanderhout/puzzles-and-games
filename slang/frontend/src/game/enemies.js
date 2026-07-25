@@ -1,9 +1,9 @@
 // Enemy ball behaviours. Every enemy circle carries a `kind`:
-//   passive — the original free-rolling spiked boulder (no brain at all)
-//   ghost   — no gravity, no collisions; drifts through walls toward the player
-//   rolly   — a passive ball with a motor: torques itself toward the player
+//   passive: the original free-rolling spiked boulder (no brain at all)
+//   ghost: no gravity, no collisions; drifts through walls toward the player
+//   rolly, a passive ball with a motor: torques itself toward the player
 //             whenever it's sitting on a surface
-//   jumper  — sits still until the player comes close, telegraphs an aim
+//   jumper: sits still until the player comes close, telegraphs an aim
 //             wind-up, then launches itself at them like a sling shot
 // All of it is a pure function of sim state + G.ticks, so replays stay exact.
 import RAPIER from '@dimforge/rapier2d-compat';
@@ -13,20 +13,20 @@ import { DT } from '../core.js';
 
 export const ENEMY = {
   ghostSpeed: 1.35,   // cruise speed toward the player (m/s)
-  ghostSteer: 0.04,   // velocity lerp per tick — floaty, not darty
+  ghostSteer: 0.04,   // velocity lerp per tick, floaty, not darty
   rollyAccel: 26,     // angular acceleration budget (rad/s²)
   rollyMaxSpin: 9,    // top angular speed (rad/s)
   jumpRange: 4.2,     // player proximity that arms the jump (m)
   jumpAim: 48,        // wind-up ticks (the visible telegraph)
   jumpCool: 75,       // recovery ticks after landing before it can re-arm
-  jumpTime: 0.55,     // intended flight time (s) — sets the launch arc
+  jumpTime: 0.55,     // intended flight time (s), sets the launch arc
   jumpMax: 12.5,      // launch speed cap (m/s)
 };
 
 export const ENEMY_KINDS = ['passive', 'ghost', 'rolly', 'jumper'];
 
 // grounded test: a short ray straight down (gravity is +y), ignoring the
-// enemy's own body — true when it's resting on the floor, a shape, a peg…
+// enemy's own body: true when it's resting on the floor, a shape, a peg…
 function onSurface(cb){
   const bt = cb.body.translation();
   const r = cb.def.r || 0.45;
@@ -81,7 +81,7 @@ function jumperTick(cb){
     J.t++;
     J.dir = {x: dx/(d||1), y: dy/(d||1)};    // live-tracking telegraph
     J.charge = J.t / ENEMY.jumpAim;
-    if(d > ENEMY.jumpRange*1.5){             // player slipped away — stand down
+    if(d > ENEMY.jumpRange*1.5){             // player slipped away, stand down
       J.phase = 'idle'; J.t = 0; J.charge = 0;
     } else if(J.t >= ENEMY.jumpAim){
       // ballistic launch: pick velocities that land on the player after

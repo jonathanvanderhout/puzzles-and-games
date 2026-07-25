@@ -1,6 +1,6 @@
 // E2E for the next-level slide on the COMMUNITY queue (needs the API proxied
 // under /api): publishes three levels, enters the middle one through the real
-// level browser, wins it, and slides to the next — checking the neighbours'
+// level browser, wins it, and slides to the next, checking the neighbours'
 // full json was prefetched into G.communityList so staging is synchronous.
 import pw from '/home/jonathan/.npm/_npx/e41f203b7505f1fb/node_modules/playwright/index.js';
 const { chromium } = pw;
@@ -56,7 +56,7 @@ async function pollFor(cond, msg, timeout = 8000){
   for(;;){
     const s = await state();
     if (cond(s)) return s;
-    if (Date.now() - t0 > timeout) fail(msg + ' — last: ' + JSON.stringify(s));
+    if (Date.now() - t0 > timeout) fail(msg + ', last: ' + JSON.stringify(s));
     await page.waitForTimeout(90);
   }
 }
@@ -68,7 +68,7 @@ await pollFor(() => true, 'boot');
 await page.click('#levelsCard');
 await page.click('#cmTabs [data-src="community"]');
 await pollFor(s => s.cards >= 3, 'community list did not load');
-// newest-first: [Coin Cog Beam, Acorn Kite Rope, Apple Vine Nest] — take the middle
+// newest-first: [Coin Cog Beam, Acorn Kite Rope, Apple Vine Nest], take the middle
 await page.evaluate(() => document.querySelectorAll('#cmList .cmCard')[1].click());
 let s = await pollFor(s => s.view === 'play' && s.mode === 'resting',
   'did not enter the community level');

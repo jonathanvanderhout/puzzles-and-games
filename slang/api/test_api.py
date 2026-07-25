@@ -3,7 +3,7 @@ Thorough, dependency-light tests for the Slang API.
 
 Runs against a THROWAWAY temp database and temp game-levels directory (set via
 env before importing the app), so it never touches real data. Uses FastAPI's
-TestClient — no running server needed.
+TestClient: no running server needed.
 
     python test_api.py        # exits non-zero if anything fails
 """
@@ -21,7 +21,7 @@ os.environ["DATABASE_NAME"] = DB_PATH
 os.environ["GAME_LEVELS_DIR"] = LEVELS_DIR
 os.environ["ADMIN_SECRET"] = "admin-secret-for-tests"   # load_dotenv won't override
 os.environ["ADMIN_NAME"] = "TheGardener"
-# the suite fires hundreds of requests from one client — switch the per-IP
+# the suite fires hundreds of requests from one client, switch the per-IP
 # rate limiter off globally; its own section re-enables it with tiny limits
 os.environ["RATE_LIMIT_WRITES"] = "0"
 os.environ["RATE_LIMIT_READS"] = "0"
@@ -165,7 +165,7 @@ check(r.json()["level_data"]["name"] == "Test Level", "user level data round-tri
 check(r.json()["published"] is False, "draft reports published=false")
 check(r.json()["stats"]["plays"] == 0, "fresh level has zero stats")
 
-# a draft is private — not in public browsing
+# a draft is private, not in public browsing
 r = client.get("/levels?sort=new")
 check(r.json()["total"] == 0, "drafts are hidden from public browsing")
 
@@ -174,7 +174,7 @@ r = client.get(f"/users/{USER_SECRET}/levels")
 check(r.status_code == 200 and r.json()["count"] == 1, "creator sees their draft")
 check(r.json()["levels"][0]["published"] is False, "creator's level shows draft status")
 
-# re-save (designer edit) updates in place — no duplicate row
+# re-save (designer edit) updates in place, no duplicate row
 edited = dict(SAMPLE_LEVEL, name="Test Level v2")
 r = client.put(f"/levels/{level_id}", json={"secret_id": USER_SECRET, "title": "Windy Otter Orchard", "level_data": edited})
 check(r.status_code == 200, "update (re-save) 200")

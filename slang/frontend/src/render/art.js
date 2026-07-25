@@ -1,10 +1,10 @@
-// art.js — the axolotl character + apple sprites.
+// art.js: the axolotl character + apple sprites.
 // Everything scales to `r`, the physics ball radius in px (headRadius * S).
 'use strict';
 const TAU = Math.PI*2;
 
 // ====================================================================
-// MATERIALS — what a surface is made of. Physics + look in one place,
+// MATERIALS: what a surface is made of. Physics + look in one place,
 // shared by the game runtime and the level designer.
 // fRule:'min' lets low friction win the contact (ice actually slides);
 // rRule:'max' lets high restitution win (bouncy actually launches).
@@ -20,7 +20,7 @@ const MATERIALS = {
 
 // spiked fringe around a polygon outline (the deadly THORNS look).
 // pts are in px, spikes point outward; S = px per meter. cx,cy are unused now
-// (kept for call-site compatibility) — the outward direction comes from the
+// (kept for call-site compatibility): the outward direction comes from the
 // polygon winding, which stays correct on concave edges where a centroid test
 // would flip a spike inward inside a notch.
 function drawSpikeFringe(ctx, pts, cx, cy, S){
@@ -42,7 +42,7 @@ function drawSpikeFringe(ctx, pts, cx, cy, S){
     if(len < 1e-3) continue;
     const ux = dx/len, uy = dy/len;
     const nx = w*uy, ny = -w*ux;                    // outward normal
-    // at least one spike per edge — short edges (e.g. a ball's rim facets) used
+    // at least one spike per edge, short edges (e.g. a ball's rim facets) used
     // to fall through the stepping loop and get no spikes at all
     const n = Math.max(1, Math.round(len/step));
     const hw = Math.min(half, len/(2*n)*0.9);       // base stays within its slot
@@ -59,7 +59,7 @@ function drawSpikeFringe(ctx, pts, cx, cy, S){
   }
 }
 
-// deterministic per-shape RNG — textures are re-drawn every frame, so they
+// deterministic per-shape RNG: textures are re-drawn every frame, so they
 // must come out identical each time or the surface shimmers
 function texRng(seed){
   let s = (Math.imul(seed|0, 2654435761) >>> 0) || 1;
@@ -67,16 +67,16 @@ function texRng(seed){
 }
 
 // ====================================================================
-// paintMaterial(ctx, mat, path, b, S, o) — the one shared look for every
+// paintMaterial(ctx, mat, path, b, S, o), the one shared look for every
 // material surface: blocks, designer polygons and material balls all call
 // this so the game and the editor render identically.
 //   path  Path2D of the shape, in the ctx's current coordinate space
-//   b     {x0,y0,x1,y1} the path's bounds (px) — drives gradients + texture
+//   b     {x0,y0,x1,y1} the path's bounds (px), drives gradients + texture
 //   S     px per metre, so texture features keep their world size
 //   o.round  the shape is a disc (wood switches to end-grain rings)
 //   o.seed   texture variation seed; defaults to one derived from the bounds
 // Flat fill → clipped texture → outline stroke. Deliberately no lighting
-// (no gradients, bevels or sheens) — the game's look is flat + textured.
+// (no gradients, bevels or sheens): the game's look is flat + textured.
 // ====================================================================
 function paintMaterial(ctx, mat, path, b, S, o={}){
   const M = MATERIALS[mat] || MATERIALS.stone;
@@ -181,7 +181,7 @@ function paintMaterial(ctx, mat, path, b, S, o={}){
     }
   }
   else if(mat === 'ice'){
-    // internal fractures — slanted streaks, some forked
+    // internal fractures: slanted streaks, some forked
     ctx.strokeStyle = 'rgba(200,240,255,.3)'; ctx.lineWidth = 1.5;
     const nst = Math.min(6, Math.max(2, Math.round(w/(1.1*S))));
     for(let i=0;i<nst;i++){
@@ -215,7 +215,7 @@ function paintMaterial(ctx, mat, path, b, S, o={}){
     }
   }
   else if(mat === 'thorns'){
-    // dark mottling + curling bramble scratches with barbs — the surface
+    // dark mottling + curling bramble scratches with barbs, the surface
     // itself should look unfriendly, not just the fringe
     ctx.fillStyle = 'rgba(20,8,14,.18)';
     const nm = Math.min(10, Math.max(3, Math.round(w*h/(S*S*1.2))));
@@ -250,16 +250,16 @@ function paintMaterial(ctx, mat, path, b, S, o={}){
 
 // ====================================================================
 // drawAxolotl(ctx, opts)
-//   x, y      px — centre of the physics ball
-//   r         px — physics ball radius; art scales to it
-//   t         ms — clock for ambient animation (breathing, gill sway, blink)
+//   x, y      px: centre of the physics ball
+//   r         px: physics ball radius; art scales to it
+//   t         ms: clock for ambient animation (breathing, gill sway, blink)
 //   state     'resting' | 'aiming' | 'flying' | 'grounded' | 'win' | 'ko'
-//   tongue    {x,y} px | null — peg / anchor the tongue is holding (replaces the rope)
-//   tension   0..1  — aiming pull; straightens the tongue, squashes the body,
+//   tongue    {x,y} px | null: peg / anchor the tongue is holding (replaces the rope)
+//   tension   0..1: aiming pull; straightens the tongue, squashes the body,
 //                     puts on the determined face
-//   vx, vy    px/s  — velocity while flying: tilt, stretch, gills stream back
+//   vx, vy    px/s, velocity while flying: tilt, stretch, gills stream back
 //   showTongue        master toggle (the "no tongue" art variant)
-//   seed      any number — de-syncs ambient animation between instances
+//   seed      any number: de-syncs ambient animation between instances
 // ====================================================================
 function drawAxolotl(ctx, o){
   const r = o.r, state = o.state || 'resting';
@@ -324,7 +324,7 @@ function drawAxolotl(ctx, o){
     eyes = 'x'; mouth = 'o'; blink = 0;
   }
 
-  // mouth in world space (local (0, .34) through the same transform) — the
+  // mouth in world space (local (0, .34) through the same transform), the
   // tongue is drawn last, in world space, so it lies over the body
   const mw = {
     x: o.x - Math.sin(ang)*0.34*sy*r,
@@ -535,12 +535,12 @@ function axTongueLimp(ctx, mouth, r, flip){
 }
 
 // ====================================================================
-// drawAppleSprite(ctx, x, y, r, opts) — the pegs.
-//   r      px — visual apple radius
-//   fade   0..1 — falling/harvested apples fade out
-//   angle  rad — tumble while falling
+// drawAppleSprite(ctx, x, y, r, opts): the pegs.
+//   r      px: visual apple radius
+//   fade   0..1: falling/harvested apples fade out
+//   angle  rad: tumble while falling
 // ====================================================================
-// drawWoodPeg — a sawn-off branch stub seen end-on: sturdy, permanent.
+// drawWoodPeg, a sawn-off branch stub seen end-on: sturdy, permanent.
 function drawWoodPeg(ctx, x, y, r, o={}){
   ctx.save();
   ctx.translate(x, y);
@@ -559,7 +559,7 @@ function drawWoodPeg(ctx, x, y, r, o={}){
   ctx.restore();
 }
 
-// drawWindApple — an airy, translucent-blue apple full of wind. Collecting
+// drawWindApple: an airy, translucent-blue apple full of wind. Collecting
 // one grants puff charges.
 function drawWindApple(ctx, x, y, r, o={}){
   ctx.save();
@@ -571,7 +571,7 @@ function drawWindApple(ctx, x, y, r, o={}){
   ctx.beginPath(); ctx.moveTo(0,-r*0.7); ctx.quadraticCurveTo(r*0.15,-r*1.2, r*0.35,-r*1.45); ctx.stroke();
   ctx.fillStyle = '#8fd4e8';
   ctx.beginPath(); ctx.ellipse(r*0.62,-r*1.22, r*0.5, r*0.26, -0.5, 0, TAU); ctx.fill();
-  // fruit — sky-blue and glassy
+  // fruit: sky-blue and glassy
   const g = ctx.createRadialGradient(-r*0.35,-r*0.35, r*0.15, 0,0, r*1.15);
   g.addColorStop(0,'#eaf9ff'); g.addColorStop(.45,'#8fd0f2'); g.addColorStop(1,'#4c8fc4');
   ctx.fillStyle = g;
@@ -586,7 +586,7 @@ function drawWindApple(ctx, x, y, r, o={}){
 }
 
 // ====================================================================
-// Coins — collected by flying THROUGH them (not attachment points).
+// Coins: collected by flying THROUGH them (not attachment points).
 //   red  coin → scores like an apple      blue coin → grants puffs
 // Both spin around their vertical axis; pass {spin} to animate, {fade}/{angle}
 // to tumble away once harvested (same treatment as a picked apple).
@@ -615,14 +615,14 @@ function coinFace(ctx, x, y, r, o, c){
   ctx.rotate(o.angle || 0);
 
   // spin around the vertical axis. cos<0 means we're looking at the reverse,
-  // so front and back get different emblems and the light flips — that plus the
+  // so front and back get different emblems and the light flips, that plus the
   // edge peeking out to one side is what actually reads as a turning coin.
   const spin  = o.spin || 0;
   const cf    = Math.cos(spin);
   const front = cf >= 0;
   const sx    = Math.max(0.06, Math.abs(cf));   // disc narrows as it turns edge-on
   // the faces sit half the coin's thickness in front of its axis, so the one
-  // we see slides sideways as it turns — enters one side, exits the other.
+  // we see slides sideways as it turns, enters one side, exits the other.
   // That sweep is what makes the spin read as a full turn instead of a rock.
   const ex    = r * 0.14 * Math.sin(spin);
   const faceX = front ? ex : -ex;
@@ -650,7 +650,7 @@ function coinFace(ctx, x, y, r, o, c){
   ctx.strokeStyle = c.rimHi; ctx.lineWidth = Math.max(1, r*0.1);   // rim sheen
   ctx.beginPath(); ctx.arc(0,0,r*0.88, front?-2.5:-1.1, front?-0.4:1.0); ctx.stroke();
 
-  // emblem — a unique device on each face
+  // emblem: a unique device on each face
   ctx.fillStyle = c.mark; ctx.strokeStyle = c.mark;
   ctx.lineCap = 'round';
   if(front){
@@ -689,7 +689,7 @@ function drawWindCoin(ctx, x, y, r, o={}){
 }
 
 // ---- teleport portals ----
-// Warm ring pair — deliberately NOT the exit vortex's blue spiral. Both ends
+// Warm ring pair: deliberately NOT the exit vortex's blue spiral. Both ends
 // of a pair share a colour; extra pairs cycle the palette.
 const PORTAL_COLS = ['#ff9d5c', '#c07bff', '#ffd75c', '#7bffc9'];
 function drawPortalRing(ctx, x, y, r, col, spin){
@@ -708,7 +708,7 @@ function drawPortalRing(ctx, x, y, r, col, spin){
   ctx.restore();
 }
 
-// drawMaterialBall — a designer circle made of a MATERIAL (the round sibling of
+// drawMaterialBall: a designer circle made of a MATERIAL (the round sibling of
 // the polygons; NOT the enemy ball). r and (x,y) in px; o.S = px per metre so
 // the thorn fringe scales like the polygon one; o.angle = live body rotation.
 function drawMaterialBall(ctx, x, y, r, mat, o={}){
@@ -723,7 +723,7 @@ function drawMaterialBall(ctx, x, y, r, mat, o={}){
     for(let i=0;i<16;i++){ const a = i/16*TAU; pts.push({x:Math.cos(a)*r, y:Math.sin(a)*r}); }
     drawSpikeFringe(ctx, pts, 0, 0, S);
   }
-  // texture in body-local space so it rides the roll; seed only from r — the
+  // texture in body-local space so it rides the roll; seed only from r: the
   // live translation can't feed the seed or the texture reshuffles every frame
   const path = new Path2D(); path.arc(0, 0, r, 0, TAU);
   paintMaterial(ctx, mat, path, {x0:-r, y0:-r, x1:r, y1:r}, S, {round:true, seed:r});
@@ -737,7 +737,7 @@ function drawMaterialBall(ctx, x, y, r, mat, o={}){
   ctx.restore();
 }
 
-// drawPinJoint — the art for a spinner's fixed anchor: a metal strut from the
+// drawPinJoint, the art for a spinner's fixed anchor: a metal strut from the
 // pin out to the body's centre (visible when the pin sits outside the shape)
 // and an axle plate over the pin. A motor-driven axle gets an amber gear ring
 // that turns with the body so "driven" reads at a glance.
@@ -778,13 +778,13 @@ function drawPinJoint(ctx, px, py, bx, by, S, o={}){
   ctx.beginPath(); ctx.arc(px, py, Math.max(1.5, r*0.3), 0, TAU); ctx.fill();
 }
 
-// drawEnemyBall — the enemy critter family, dispatched on o.kind:
-//   passive (default) — the grumpy spiked boulder
-//   rolly   — same boulder plus an amber motor tread (amber = driven,
+// drawEnemyBall, the enemy critter family, dispatched on o.kind:
+//   passive (default): the grumpy spiked boulder
+//   rolly: same boulder plus an amber motor tread (amber = driven,
 //             matching the spinner-axle convention)
-//   ghost   — a translucent floater with a wavy skirt (o.t animates the
+//   ghost: a translucent floater with a wavy skirt (o.t animates the
 //             waft, o.face aims the pupils at the player)
-//   jumper  — a spring-legged pouncer; o.charge (0→1) crouches it and
+//   jumper: a spring-legged pouncer; o.charge (0→1) crouches it and
 //             o.aim {x,y} draws the wind-up telegraph toward the player
 // All kept muted so hazards don't out-shout the apples and the player.
 function drawEnemyBall(ctx, x, y, r, o={}){
@@ -794,7 +794,7 @@ function drawEnemyBall(ctx, x, y, r, o={}){
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(o.angle || 0);
-  // ring of sharp spikes poking past the rim — reads as "deadly", and they
+  // ring of sharp spikes poking past the rim, reads as "deadly", and they
   // sweep visibly as the ball rolls. Drawn first so the body overlaps their base.
   const N = 9;
   ctx.fillStyle = '#7a3448';
@@ -816,7 +816,7 @@ function drawEnemyBall(ctx, x, y, r, o={}){
   ctx.beginPath(); ctx.arc(0,0,r,0,TAU); ctx.fill();
   ctx.strokeStyle = '#2a1420'; ctx.lineWidth = Math.max(1.5, r*0.1); ctx.stroke();
   if(kind==='rolly'){
-    // amber tread lugs between the spikes — the game's "motor-driven" colour,
+    // amber tread lugs between the spikes, the game's "motor-driven" colour,
     // sweeping with the roll so the drive reads at a glance
     ctx.strokeStyle = '#ffd75c'; ctx.lineCap = 'butt';
     ctx.lineWidth = Math.max(1.5, r*0.09);
@@ -824,7 +824,7 @@ function drawEnemyBall(ctx, x, y, r, o={}){
       const a = (i+0.5)/N*TAU;
       ctx.beginPath(); ctx.arc(0, 0, r*0.88, a-0.13, a+0.13); ctx.stroke();
     }
-    // and a hub ring low on the face (clear of the eyes) — the axle
+    // and a hub ring low on the face (clear of the eyes), the axle
     ctx.lineWidth = Math.max(1.2, r*0.07);
     ctx.globalAlpha = 0.8;
     ctx.beginPath(); ctx.arc(0, r*0.55, r*0.24, 0, TAU); ctx.stroke();
@@ -849,7 +849,7 @@ function drawEnemyBall(ctx, x, y, r, o={}){
   ctx.restore();
 }
 
-// ghost enemy: a pale translucent floater — dome top, wavy skirt below,
+// ghost enemy: a pale translucent floater, dome top, wavy skirt below,
 // hollow eyes tracking the player. o.t (ticks) drives the waft; o.face
 // (−1/0/1) slides the pupils toward the player.
 function drawGhostEnemy(ctx, x, y, r, o={}){
@@ -891,7 +891,7 @@ function drawGhostEnemy(ctx, x, y, r, o={}){
 
 // jumper enemy: the boulder-critter on spring legs. o.charge (0→1) crouches
 // the body onto compressing springs; o.aim {x,y} (unit vector) draws the
-// wind-up telegraph — a line of dots toward the player that brightens as
+// wind-up telegraph: a line of dots toward the player that brightens as
 // the launch nears. Telegraph is drawn before the body rotation so it always
 // points at the player in world space.
 function drawJumperEnemy(ctx, x, y, r, o={}){
@@ -911,7 +911,7 @@ function drawJumperEnemy(ctx, x, y, r, o={}){
   }
   // spring legs: zigzags that compress as the crouch deepens. Drawn before
   // the body rotation so the feet always plant downward while the boulder-body
-  // still rolls — otherwise the feet would spin up over the head.
+  // still rolls: otherwise the feet would spin up over the head.
   const legTop = r*0.55, legLen = r*(0.75 - ch*0.4);
   ctx.strokeStyle = '#8a94ad'; ctx.lineWidth = Math.max(1.5, r*0.11);
   ctx.lineJoin = 'round'; ctx.lineCap = 'round';
@@ -955,7 +955,7 @@ function drawJumperEnemy(ctx, x, y, r, o={}){
     ctx.moveTo(s*r*0.1, -r*(0.48 - ch*0.06)); ctx.lineTo(s*r*0.5, -r*(0.32 + ch*0.06));
     ctx.stroke();
   }
-  // tight little mouth — it's concentrating
+  // tight little mouth: it's concentrating
   ctx.strokeStyle = '#241420'; ctx.lineWidth = Math.max(1.2, r*0.09);
   ctx.beginPath(); ctx.moveTo(-r*0.14, r*0.4); ctx.lineTo(r*0.14, r*0.4); ctx.stroke();
   ctx.restore();
@@ -981,16 +981,16 @@ function drawAppleSprite(ctx, x, y, r, o={}){
   ctx.restore();
 }
 
-// The level exit: a round burrow door set into the world — the frog going home.
+// The level exit: a round burrow door set into the world, the frog going home.
 // Closed, it breathes a soft warm seam-glow so it still reads as "get here"; on a
 // win it swings open on a left hinge and pours friendly yellow light out. `open`
 // runs 0→1 over the win beat; `t` drives the idle beacon pulse. Everything is
 // screen-space (ex,ey,R already in px), so both the game and the designer can
-// share it — the designer just passes its own camera scale.
+// share it: the designer just passes its own camera scale.
 function drawDoor(ctx, ex, ey, R, t, open){
   ctx.save();
 
-  // warm light — an always-on beacon that swells into a friendly yellow flood as
+  // warm light: an always-on beacon that swells into a friendly yellow flood as
   // the door opens (this is the win celebration; replaces the old confetti burst)
   const beacon = 0.14 + Math.sin(t*0.05)*0.05;
   const glow = beacon + open*0.9;
@@ -1006,7 +1006,7 @@ function drawDoor(ctx, ex, ey, R, t, open){
   ctx.beginPath(); ctx.ellipse(ex, ey+R*1.02, R*1.25, R*0.32, 0, 0, 7);
   ctx.fillStyle='rgba(20,14,6,0.28)'; ctx.fill();
 
-  // earthy frame — now a lit ring: sun from upper-left, shade at lower-right
+  // earthy frame, now a lit ring: sun from upper-left, shade at lower-right
   const fw = R*0.18;
   const fg = ctx.createLinearGradient(ex-R, ey-R, ex+R, ey+R);
   fg.addColorStop(0,'#6b5733'); fg.addColorStop(0.5,'#4a3b24'); fg.addColorStop(1,'#2e2413');
@@ -1025,7 +1025,7 @@ function drawDoor(ctx, ex, ey, R, t, open){
     ctx.strokeStyle='rgba(30,22,10,0.5)'; ctx.lineWidth=1; ctx.stroke();
   }
 
-  // the doorway mouth — a dark recess with real depth falloff
+  // the doorway mouth: a dark recess with real depth falloff
   const mouth = ctx.createRadialGradient(ex, ey, R*0.2, ex, ey, R);
   mouth.addColorStop(0,'#1a140d'); mouth.addColorStop(0.8,'#241c14'); mouth.addColorStop(1,'#0f0b06');
   ctx.beginPath(); ctx.arc(ex,ey,R,0,7);
@@ -1068,13 +1068,13 @@ function drawDoor(ctx, ex, ey, R, t, open){
 
     ctx.save();
     ctx.beginPath(); ctx.arc(0,0,dr,0,7); ctx.clip();
-    // woody planks with a mossy green wash — reads across every biome
+    // woody planks with a mossy green wash, reads across every biome
     const wg = ctx.createLinearGradient(-dr,-dr,dr,dr);
     wg.addColorStop(0,'#7a663c'); wg.addColorStop(0.45,'#6d5a34'); wg.addColorStop(1,'#443719');
     ctx.fillStyle=wg; ctx.fillRect(-dr,-dr,dr*2,dr*2);
     ctx.fillStyle='rgba(92,120,58,0.14)'; ctx.fillRect(-dr,-dr,dr*2,dr*2);
 
-    // subtle wood grain — wavering vertical strokes between the seams
+    // subtle wood grain: wavering vertical strokes between the seams
     ctx.strokeStyle='rgba(46,36,18,0.28)'; ctx.lineWidth=1;
     for(let gx=-dr*0.85; gx<dr; gx+=dr*0.14){
       ctx.beginPath();
@@ -1117,7 +1117,7 @@ function drawDoor(ctx, ex, ey, R, t, open){
     ctx.beginPath(); ctx.arc(0,0,dr-2.5,0,7);
     ctx.strokeStyle='rgba(255,230,170,0.15)'; ctx.lineWidth=1; ctx.stroke();
 
-    // brass knob, centred hobbit-style — now with backplate, shading and a glint
+    // brass knob, centred hobbit-style: now with backplate, shading and a glint
     ctx.beginPath(); ctx.arc(0,0,R*0.15,0,7);
     ctx.fillStyle='rgba(20,14,6,0.35)'; ctx.fill();          // backplate shadow
     const kg = ctx.createRadialGradient(-R*0.03,-R*0.035,0, 0,0, R*0.11);
@@ -1160,7 +1160,7 @@ function drawGateBadge(ctx, x, y, px, n){
   if(ctx.roundRect) ctx.roundRect(-hw, -hh, hw*2, hh*2, hh);
   else ctx.rect(-hw, -hh, hw*2, hh*2);
   ctx.fill(); ctx.stroke();
-  // tiny flat apple — badge scale is too small for the sprite's shading
+  // tiny flat apple: badge scale is too small for the sprite's shading
   const ax = -cw/2 + ar;
   ctx.fillStyle = '#ee4b4b';
   ctx.beginPath(); ctx.arc(ax, px*0.1, ar, 0, TAU); ctx.fill();

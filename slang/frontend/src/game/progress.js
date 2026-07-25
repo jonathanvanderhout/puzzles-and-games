@@ -1,4 +1,4 @@
-// Per-level player progress — the data behind the level browser's played ✓ and
+// Per-level player progress: the data behind the level browser's played ✓ and
 // all-apples ★ marks. Keyed "type:id" using the same refs interaction tracking
 // logs under (see net/tracking.js), so local marks and server history agree.
 //
@@ -25,7 +25,7 @@ function entry(ref){
 export function progressFor(ref){
   return (ref && store[keyOf(ref)]) || null;
 }
-// an attempt ended without a win (death / manual reset) — still "played"
+// an attempt ended without a win (death / manual reset), still "played"
 export function recordPlay(ref){
   if(!ref) return;
   entry(ref).plays++;
@@ -41,7 +41,7 @@ export function recordWin(ref, {star, timeMs}={}){
 }
 
 // Merge the server's per-account progress into the local store (best-effort).
-// Counts merge by max, star/best-time by "keep the better one" — so replaying
+// Counts merge by max, star/best-time by "keep the better one", so replaying
 // on a second device never loses marks earned on the first.
 export async function syncServerProgress(){
   if(!SlangAPI) return;
@@ -56,5 +56,5 @@ export async function syncServerProgress(){
       if(bt!=null && (p.bestMs==null || bt < p.bestMs)) p.bestMs = bt;
     }
     persist();
-  }catch(e){ /* offline — local progress still works */ }
+  }catch(e){ /* offline: local progress still works */ }
 }

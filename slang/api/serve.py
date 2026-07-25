@@ -1,4 +1,4 @@
-# serve.py — production entry point for the single-image deployment.
+# serve.py: production entry point for the single-image deployment.
 #
 # The frontend always talks same-origin under /api (see
 # frontend/src/net/api.js); in dev the Vite server strips that prefix and

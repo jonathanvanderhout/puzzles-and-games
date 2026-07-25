@@ -7,7 +7,7 @@ in a scrollable feed.
 ## Vision
 
 - Record a player's run (down to mouse movements while aiming) and let them watch it back exactly.
-- Build **verified, shareable leaderboards with ghosts** on community levels — a claimed
+- Build **verified, shareable leaderboards with ghosts** on community levels, a claimed
   record can be re-simulated and confirmed, so fake scores can't poison a competitive scene.
 - A **TikTok-style vertical feed** of top replays: scroll through great runs, and tap
   "try to beat it" to load the exact level with the ghost overlaid and race it.
@@ -22,7 +22,7 @@ The simulation is already a **fixed-timestep, wall-clock-free** system:
 - Accumulator loop at a pinned 60 Hz: `src/game/loop.js:310-322`, `world.timestep = DT` (`DT = 1/60`, `src/game/generate.js:18`, `src/core.js:15`).
 - `tick()` reads **no wall-clock time**. All in-sim time is derived from `G.ticks`
   (e.g. `patrolOffset(p.patrol, G.ticks*DT)`). `performance.now()` is used only for loop
-  pacing and the stats timer — never inside the physics.
+  pacing and the stats timer, never inside the physics.
 
 So the sim is effectively a **pure function of `(initial state, per-tick input)`**.
 Determinism is mostly about capturing and re-injecting input at the right ticks, not
@@ -34,10 +34,10 @@ re-architecting the engine.
 
 1. **Human input applied asynchronously** (the core work). Physics-mutating input happens
    *outside* the tick, at DOM-event time:
-   - Grab / start-aim — `src/input/pointer.js:85-104` (`setBodyType` kinematic + `G.state='aiming'`)
-   - Aim movement — `src/input/pointer.js:125` sets `G.aim`, consumed next tick by `clampAim()` at `src/game/loop.js:90`
-   - Release — `up()` → `release()` (`src/game/mechanics.js:91`, launch velocity from `G.aim`)
-   - Puffs — `down()` / keydown → `puff()` (`src/game/mechanics.js:162`, `applyImpulse`)
+   - Grab / start-aim, `src/input/pointer.js:85-104` (`setBodyType` kinematic + `G.state='aiming'`)
+   - Aim movement, `src/input/pointer.js:125` sets `G.aim`, consumed next tick by `clampAim()` at `src/game/loop.js:90`
+   - Release, `up()` → `release()` (`src/game/mechanics.js:91`, launch velocity from `G.aim`)
+   - Puffs, `down()` / keydown → `puff()` (`src/game/mechanics.js:162`, `applyImpulse`)
    - Note: the auto-climber's release is already tick-synchronous (`src/game/loop.js:57`); only *human* input is async.
 2. **Live-tunable params.** Everything reads `P.*` live; gravity is re-applied every tick
    (`src/game/loop.js:44`). A slider moved mid-run changes the physics → need a `P`
@@ -45,19 +45,19 @@ re-architecting the engine.
 
 ### Cosmetic only (optional, for pixel-exact playback)
 
-3. **Death ragdoll** — `src/game/loop.js:342-343` uses `Math.random()` for the death-hop
-   impulse. Fires *after* `G.state='done'`, so it never changes the outcome — the only
+3. **Death ragdoll**, `src/game/loop.js:342-343` uses `Math.random()` for the death-hop
+   impulse. Fires *after* `G.state='done'`, so it never changes the outcome, the only
    random thing touching a physics body.
-4. **Particles** — `burst` / `puff` streaks / `portalHop` / `breakPoly` randoms
+4. **Particles**: `burst` / `puff` streaks / `portalHop` / `breakPoly` randoms
    (`src/game/mechanics.js`) write to `G.particles` / `G.winds`, which **never feed back
    into physics**. Purely visual.
 
 ### Not a factor for hand-built levels
 
-5. **Procedural generation** — all `Math.random()` in `src/game/generate.js` is
+5. **Procedural generation**: all `Math.random()` in `src/game/generate.js` is
    `genPegsUpTo` / `genFlyUpTo`, i.e. **endless mode only**. Loading a hand-built level
    maps its JSON deterministically with zero randomness. (Endless would additionally need
-   a seeded PRNG — out of scope unless wanted.)
+   a seeded PRNG, out of scope unless wanted.)
 
 Body-creation order in `makeWorld` / `reset` is deterministic array iteration, so RAPIER
 gets identical inputs in identical order.
@@ -68,14 +68,14 @@ The feed needs dozens of replays autoplaying smoothly on any device while scroll
 Re-simulating Rapier per feed card is wasteful and reintroduces cross-device determinism
 risk for *viewing*. So split into two artifacts:
 
-1. **Input record** — tick-stamped aim samples + discrete actions (`grab`, `release`,
+1. **Input record**: tick-stamped aim samples + discrete actions (`grab`, `release`,
    `puff(dir)`), plus level id/JSON + `P` snapshot (+ RNG seed if seeding). Tiny,
    authoritative, **re-simulatable**. Powers server verification and the live ghost race.
-2. **Render trace** (derived) — decimated per-tick axolotl pose (`x, y, angle`, ~every
+2. **Render trace** (derived): decimated per-tick axolotl pose (`x, y, angle`, ~every
    2nd–3rd tick) plus the existing `G.trail` (`src/game/loop.js:191`). Pure coordinates,
-   **no physics to play back** — just lerp a sprite along recorded poses.
+   **no physics to play back**, just lerp a sprite along recorded poses.
 
-**Key consequence:** viewing a replay becomes animating recorded points — bit-identical
+**Key consequence:** viewing a replay becomes animating recorded points, bit-identical
 on any device, no Rapier needed. Determinism only has to hold in two narrow places:
 (a) the **server verifying** a submitted input record on one canonical build, and (b) a
 player's **own live attempt** being recorded consistently. The 90% case (scroll + watch)
@@ -83,7 +83,7 @@ sidesteps determinism entirely.
 
 ## Freebies that fall out of this
 
-- **Thumbnails are free.** The render trace *is* the trajectory — render `G.trail` as a
+- **Thumbnails are free.** The render trace *is* the trajectory, render `G.trail` as a
   glowing arc over the level for a distinctive, information-dense feed card. A clever
   2-shot run reads differently from a flailing 11-shot run at a glance.
 - **"Try to beat it" is instant.** The input record carries the level id + `P` snapshot,
@@ -110,11 +110,11 @@ possible?" into a measured yes/no in an afternoon.
 
 ## Sequencing (two parallel tracks)
 
-**Track A — the feed (physics-free, demoable fast):**
+**Track A, the feed (physics-free, demoable fast):**
 - Render-trace recorder → render a ghost from a trace → trajectory-thumbnail card →
   scrollable list. Doesn't depend on determinism being perfect.
 
-**Track B — integrity:**
+**Track B, integrity:**
 - Determinism-proof harness → tick-synchronized input record → server-side verification of
   input records → ranked/trusted leaderboard.
 
@@ -122,7 +122,7 @@ Track A gets the fun; Track B makes it trustworthy before opening the floodgates
 
 ### Input capture options (Track B)
 
-- **Clean:** an *intent queue* — input handlers enqueue intents (`grab`, `aim(x,y)`,
+- **Clean:** an *intent queue*: input handlers enqueue intents (`grab`, `aim(x,y)`,
   `release`, `puff(dir)`); `tick()` drains it at one fixed point. Record = the per-tick
   queue; replay = feed the same queue. Standard deterministic-lockstep pattern.
 - **Lighter:** tick-stamp the existing handlers `(G.ticks, action, payload)` and sample
@@ -149,7 +149,7 @@ input records **server-side on one canonical build**, and keep the feed on rende
 - Seeded RNG for exact visuals + record camera for exact viewport: **~half a day, optional.**
 - Persistence / share format + scrubber UI: separate; sizes with the player's polish.
 
-Low risk overall — the hard prerequisite (fixed-timestep, wall-clock-free sim) is done.
+Low risk overall: the hard prerequisite (fixed-timestep, wall-clock-free sim) is done.
 
 ## Open decisions
 
@@ -157,8 +157,8 @@ Low risk overall — the hard prerequisite (fixed-timestep, wall-clock-free sim)
    pixel-exact (seed RNG, capture particles + death ragdoll + camera). The former roughly
    halves the work.
 2. **Ghost interaction:** re-simulatable ghost that can *collide/interact* with the live
-   run (needs cross-device determinism — hard) vs a translucent, non-colliding **shadow**
-   you race (render trace is enough — easy). Recommendation: **shadow for v1**
+   run (needs cross-device determinism, hard) vs a translucent, non-colliding **shadow**
+   you race (render trace is enough, easy). Recommendation: **shadow for v1**
    (Trackmania / Mario Kart style).
 3. **Where replays are watched:** same-session only vs saved/shared across devices. Drives
    whether server-side canonical verification (or `enhanced-determinism`) is required.

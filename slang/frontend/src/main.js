@@ -41,14 +41,14 @@ await RAPIER.init();
 
 // PARAMS/P/DEFAULTS live in config/params.js; P is the live tuning table the
 // game reads at use-site, mutated in place by the sliders below.
-// MATERIALS comes from art.js — shared with the level designer.
+// MATERIALS comes from art.js: shared with the level designer.
 //
 // All the mutable game state (levels, world contents, climb/camera, run stats,
 // physics handles, launch state machine) lives in state.js as the `G` object.
 // See there for the field-by-field notes on what each holds. Comments below stay
 // with the code that reads/writes each field.
 
-// The shipped campaign is NOT hardcoded — it lives as one JSON file per level in
+// The shipped campaign is NOT hardcoded, it lives as one JSON file per level in
 // the API's game_levels/ dir, fetched on load by loadGameLevels() into G.LEVELS.
 // Each level carries a `slug` (its filename) used as its interaction-tracking id.
 
@@ -87,13 +87,13 @@ function setView(v){
   if(v === 'home') document.getElementById('homeBest').textContent = G.bestH;  // refresh the menu stat
 }
 function goPlay(){ setView('play'); }
-// leaving Play discards an in-flight video and ends any running replay —
+// leaving Play discards an in-flight video and ends any running replay,
 // G.replaying must never outlive the run it belongs to, or the next level
 // (any mode) starts with the old replay still injecting input
 function goHome(){ abortExport(); endReplay(); setView('home'); }
 // Back steps to the next more fundamental area, not always the front door:
 // from Play it returns to the selector you launched from (the level browser
-// for level play, the Continuous selector for endless) — except while
+// for level play, the Continuous selector for endless), except while
 // playtesting a level you're designing, where "back" means back to the
 // editor you came from (reopening it restores the level under test). Every
 // other view sits one step off Home.
@@ -116,11 +116,20 @@ document.addEventListener('keydown', e=>{
   if(e.key==='Escape' && v==='watch'){ watchView.close(); goHome(); }
 });
 
+// The shared-link id, read ONCE at boot: the mode UI below syncs the address
+// bar during setup (clearing ?level=), which would otherwise wipe the deep link
+// before loadSharedLevel() ever gets to look at it.
+const SHARED_LEVEL_ID = new URLSearchParams(location.search).get('level');
+let sharedPending = !!SHARED_LEVEL_ID;
+
 // Keep the address bar shareable: while a server-hosted community level is
-// loaded the URL carries ?level=<id> — the exact link the win screen's Share
-// button hands out — so copying from the navbar works too. Cleared for every
+// loaded the URL carries ?level=<id>: the exact link the win screen's Share
+// button hands out, so copying from the navbar works too. Cleared for every
 // other mode. replaceState, so none of this pollutes Back-button history.
 function syncLevelUrl(id){
+  // don't drop a deep link that's still being fetched, the link stays in the
+  // address bar (and survives a reload) until the level loads or fails
+  if(!id && sharedPending) return;
   const u = new URL(location.href);
   if(id) u.searchParams.set('level', id);
   else u.searchParams.delete('level');
@@ -128,7 +137,7 @@ function syncLevelUrl(id){
 }
 
 // A "mode key" is either 'levels' or one of the CONTINUOUS_MODES keys (which are
-// exactly the G.endlessKind values) — so setMode/pickMode take any mode uniformly.
+// exactly the G.endlessKind values), so setMode/pickMode take any mode uniformly.
 function modeKey(){ return G.gameMode==='levels' ? 'levels' : G.endlessKind; }
 function syncModeUI(){
   syncLevelUrl(G.communityLevel ? G.communityLevel.apiId : null);
@@ -176,7 +185,7 @@ function buildModeCards(){
     const card = document.createElement('button');
     card.className = 'modeCard';
     card.dataset.mode = m.key;
-    card.setAttribute('aria-label', `Play ${m.name} — ${m.desc}`);
+    card.setAttribute('aria-label', `Play ${m.name}: ${m.desc}`);
     card.innerHTML =
       `<span class="mcIcon">${spriteImg(m.sprite, 30)}</span>` +
       `<span class="mcText"><span class="mcName">${m.name}</span>` +
@@ -199,7 +208,7 @@ document.getElementById('mute').onclick = (e)=>{
   e.currentTarget.innerHTML = (m ? icon('volume-x') : icon('volume-2')) + (m ? ' Muted' : ' Sound');
 };
 
-// Fullscreen — the game plays best without the mobile browser chrome eating
+// Fullscreen: the game plays best without the mobile browser chrome eating
 // screen space and hijacking edge swipes. Toggling must happen inside the tap.
 const fsBtn = document.getElementById('fsBtn');
 const fsTarget = document.documentElement;
@@ -217,10 +226,10 @@ document.addEventListener('fullscreenchange', ()=>{
   fsBtn.title = on ? 'Exit fullscreen' : 'Fullscreen';
 });
 
-// Wide view (desktop experiment) — the canvas fills the whole area under the
+// Wide view (desktop experiment): the canvas fills the whole area under the
 // bar and core.js resizes its backing store to match, so everything draws at
 // the phone-format size but the viewport shows more world. The world itself is
-// still generated at phone size (core baseMX/baseMY) — desktop sees more, it
+// still generated at phone size (core baseMX/baseMY), desktop sees more, it
 // doesn't get more.
 const wideBtn = document.getElementById('wideBtn');
 const playArea = document.getElementById('playArea');
@@ -232,14 +241,14 @@ function applyWideView(){
   const om = {x: mx(), y: my()};
   if(wideView && document.body.dataset.view === 'play'){
     const r = playArea.getBoundingClientRect();
-    // ignore hidden/degenerate layouts — the observer fires again when visible
+    // ignore hidden/degenerate layouts: the observer fires again when visible
     if(r.width > 100 && r.height > 100) setViewSize(Math.round(r.width), Math.round(r.height));
   } else {
     setViewSize(480, 800);   // phone format everywhere else (incl. the watch feed)
   }
   // anchor the camera through the size change: the horizontal centre and the
   // bottom edge keep the same world points, so toggling reveals/hides the world
-  // around the current framing instead of snapping — the per-tick clamps in
+  // around the current framing instead of snapping, the per-tick clamps in
   // loop.js then glide the camera the short rest of the way
   const dx = (mx() - om.x)/2, dy = my() - om.y;
   if(dx || dy){
@@ -253,12 +262,12 @@ new ResizeObserver(()=>{ if(wideView) applyWideView(); }).observe(playArea);
 new MutationObserver(()=>{ if(wideView) applyWideView(); })
   .observe(document.body, {attributes:true, attributeFilter:['data-view']});
 
-// Settings view — the peripheral utilities (sound, profile) live here, reached
+// Settings view: the peripheral utilities (sound, profile) live here, reached
 // from the Home screen's Settings button. Fullscreen moved to the app bar.
 document.getElementById('settingsBtn').onclick = ()=> setView('settings');
 
 // player identity: the clickable name (shown on levels they share). Falls back
-// to a local "Guest" label if the API is unreachable — the game never blocks.
+// to a local "Guest" label if the API is unreachable, the game never blocks.
 const nameBtn = document.getElementById('nameBtn');
 function refreshNameBtn(){
   const name = SlangAPI && SlangAPI.getPublicName();
@@ -268,11 +277,11 @@ function refreshNameBtn(){
 }
 nameBtn.onclick = ()=>{
   if(!SlangAPI) return;
-  if(!SlangAPI.getPublicName()){        // offline / not yet initialised — retry
+  if(!SlangAPI.getPublicName()){        // offline / not yet initialised, retry
     SlangAPI.initUser().then(refreshNameBtn);
     return;
   }
-  // switching accounts in the profile modal can gain/lose admin — re-check both
+  // switching accounts in the profile modal can gain/lose admin, re-check both
   SlangAPI.showNameChanger(()=>{ refreshNameBtn(); refreshAdminUI(); });
 };
 refreshNameBtn();
@@ -289,7 +298,7 @@ if(SlangAPI) SlangAPI.initUser().then(()=>{
   // the level browser in case it's already showing
   syncServerProgress().then(buildLevelSelect);
 }).catch(()=>{});
-// the words a level may be named from — server-owned, so fetch before the
+// the words a level may be named from, server-owned, so fetch before the
 // designer needs them (the picker also falls back to the cached copy)
 loadWordBank();
 
@@ -395,7 +404,7 @@ function buildSliders(){
 }
 
 // The Style tab: the visual twin of buildSliders(). Each STYLE entry is a CSS
-// custom property on :root — colours get a native swatch, numbers a slider —
+// custom property on :root, colours get a native swatch, numbers a slider,
 // and editing writes straight to documentElement.style so the whole app
 // re-themes live. Defaults are snapshotted from the authored :root values here.
 const root = document.documentElement;
@@ -484,7 +493,7 @@ function wirePanelTabs(){
 
 // Levels are browsed through the "☰ Levels" modal (Campaign / Community / Yours).
 // buildLevelSelect() (in ui/levelBrowser.js) refreshes that browser if it happens
-// to be open (e.g. after saving/removing a custom level) — we register how here,
+// to be open (e.g. after saving/removing a custom level): we register how here,
 // once the levelBrowser instance below exists.
 registerBrowserRefresh(() => {
   if(document.body.dataset.view === 'levels') levelBrowser.renderSource();
@@ -504,18 +513,18 @@ async function loadGameLevels(){
       // already ordered campaign-by-campaign server-side
       campaign: l.campaign_title || ''}));
     buildLevelSelect();
-    // refresh if already in levels mode — but never yank a replay-driven view
+    // refresh if already in levels mode, but never yank a replay-driven view
     if(G.gameMode==='levels' && !G.testing && !G.watching) reset();
-  }catch(e){ /* offline — no campaign, game still fully playable */ }
+  }catch(e){ /* offline: no campaign, game still fully playable */ }
 }
 loadGameLevels();
 
 // ===================================================================
-// Level browser — one modal, three sources of levels:
-//   Campaign  — the shipped LEVELS (played by index into ALL())
-//   Community — other players' published levels (SlangAPI.getLevels + getLevel,
+// Level browser, one modal, three sources of levels:
+//   Campaign: the shipped LEVELS (played by index into ALL())
+//   Community: other players' published levels (SlangAPI.getLevels + getLevel,
 //               played via communityLevel so stats land on the server level_id)
-//   Yours     — your own local custom levels (also indices into ALL())
+//   Yours: your own local custom levels (also indices into ALL())
 // ===================================================================
 function playCommunityLevel(rec){        // rec: {apiId, data, title, creator}
   if(G.designing){ Designer.close(); G.designing = false; }
@@ -546,7 +555,7 @@ function cmIsCurrent(idx){
   return G.gameMode==='levels' && !G.testing && !G.communityLevel && G.level===idx;
 }
 // The list UI is the shared LevelBrowser component (src/ui/levelBrowser.js); here
-// we just feed it the three data sources and say what a pick does — play the
+// we just feed it the three data sources and say what a pick does, play the
 // chosen level. The editor reuses the same component to *load* levels instead.
 const levelBrowser = createLevelBrowser({
   els: {
@@ -582,7 +591,7 @@ const levelBrowser = createLevelBrowser({
     };
     card.appendChild(b);
     // …and a takedown button: unpublish someone's level (they keep the draft).
-    // The moderation lever for level GEOMETRY — names are word-bank-safe, but
+    // The moderation lever for level GEOMETRY, names are word-bank-safe, but
     // what's drawn with pegs isn't. Confirm first; this hides a live level.
     const d = document.createElement('button');
     d.className = 'cmFeat down';
@@ -603,7 +612,7 @@ const levelBrowser = createLevelBrowser({
   isCurrent: (kind, i)=>
     kind==='campaign' ? cmIsCurrent(i) :
     kind==='mine'     ? cmIsCurrent(G.LEVELS.length + i) : false,
-  // played/★ marks — local progress is keyed by the same refs tracking logs
+  // played/★ marks: local progress is keyed by the same refs tracking logs
   // under (campaign slugs, custom-<name>, community server ids)
   progressFor: (kind, item, i)=>
     kind==='community' ? progressFor({id:item.level_id, type:'user'})
@@ -679,7 +688,7 @@ function cmOpen(){
 }
 
 // ===================================================================
-// Watch replays — the shorts-style feed of stored runs (ui/watch.js).
+// Watch replays: the shorts-style feed of stored runs (ui/watch.js).
 // Opening it borrows the game canvas; "Play this level" drops the viewer
 // into the level the replay was recorded on.
 // ===================================================================
@@ -710,20 +719,26 @@ document.getElementById('watchCard').onclick = ()=>{ setView('watch'); watchView
 
 // Deep link: a shared ?level=<id> URL (the win screen's "Share level" button)
 // drops the visitor straight into that community level. Best-effort like the
-// rest of the API surface — a dead or unpublished link just leaves them on Home.
+// rest of the API surface: a dead or unpublished link just leaves them on Home.
 async function loadSharedLevel(){
-  const id = new URLSearchParams(location.search).get('level');
-  if(!id || !SlangAPI) return;
+  const id = SHARED_LEVEL_ID;
+  const giveUp = ()=>{                 // dead link / offline, drop it and open Home
+    sharedPending = false;
+    syncLevelUrl(null);
+    if(document.body.dataset.view === 'loading') goHome();
+  };
+  if(!id || !SlangAPI){ giveUp(); return; }
   try{
     const full = await SlangAPI.getLevel(id);
+    sharedPending = false;
     playCommunityLevel({ apiId: full.level_id, data: full.level_data,
       title: full.title, creator: full.creator_name });
-  }catch(e){ /* bad link or offline — stay on the Home screen */ }
+  }catch(e){ giveUp(); }
 }
 loadSharedLevel();
 // From the win screen the whole pane can also be pulled away shorts-style
 // (wheel / drag / arrows, exactly like the watch feed) to slide the queue's
-// neighbouring level in — see ui/nextSlide.js for the transition itself.
+// neighbouring level in: see ui/nextSlide.js for the transition itself.
 const nextSlide = createNextSlide({
   // both neighbours resolved up front: staging one moves G, so steps can't be
   // derived mid-gesture. ctx (incl. the won run's recording) is what restage
@@ -742,7 +757,7 @@ const nextSlide = createNextSlide({
     G.level = ctx.level;
     syncModeUI();
     reset();
-    // reset() re-armed the recorder and dropped the won run's replay — hand it
+    // reset() re-armed the recorder and dropped the won run's replay, hand it
     // back so Watch replay / Share video on the restored win screen still work
     if(ctx.replay) loadReplay(ctx.replay);
     setView('play');                          // refresh the bar label
@@ -765,7 +780,7 @@ setVideoSupported(videoSupported());          // gates the Share video button
 // (registerWinButtons.browse); Back/Escape leave it (see setView wiring above).
 
 // ===================================================================
-// Designer wiring — the rich editor itself lives in designer.js
+// Designer wiring: the rich editor itself lives in designer.js
 // ===================================================================
 function finalizeLevel(lvl){
   return {
@@ -805,7 +820,7 @@ function finalizeLevel(lvl){
       type: c.type==='wind' ? 'wind' : undefined,   // red is the default
       patrol: keepPatrol(c.patrol),
     })),
-    // tutorial labels — admin-only server-side (anyone else's save loses them)
+    // tutorial labels: admin-only server-side (anyone else's save loses them)
     texts: (lvl.texts||[]).length
       ? lvl.texts.map(t=>({x:t.x, y:t.y, text:t.text, size:t.size || undefined}))
       : undefined,
@@ -849,7 +864,7 @@ editBtn.onclick = ()=>{
     // No `level` is passed: opening the editor always resumes your in-progress
     // draft (kept in-memory and mirrored to localStorage). Pulling in a
     // different level is an explicit choice made through the editor's own level
-    // importer (see `browse` below) — playing a level no longer clobbers your work.
+    // importer (see `browse` below): playing a level no longer clobbers your work.
     store: {
       list: ()=> G.customLevels,
       save(lvl){
@@ -887,7 +902,7 @@ editBtn.onclick = ()=>{
       },
     },
     // Feeds the editor's level importer, which is the same shared LevelBrowser
-    // component the main menu uses — so these are exactly the `sources` it expects
+    // component the main menu uses, so these are exactly the `sources` it expects
     // (Campaign / Community / Yours + server availability).
     browse: {
       campaign: ()=> G.LEVELS,
@@ -911,7 +926,7 @@ editBtn.onclick = ()=>{
   });
 };
 
-// the tuning-slider panel is a developer tool, not part of the casual UX —
+// the tuning-slider panel is a developer tool, not part of the casual UX,
 // it only appears when the URL carries ?dev (or #dev)
 if(/\bdev\b/.test(location.search) || location.hash==='#dev')
   document.body.classList.add('dev');
@@ -924,8 +939,11 @@ buildStyleControls();  // the dev panel's Style tab (colours + button/panel shap
 wirePanelTabs();       // Physics ⇄ Style switch
 syncModeUI();          // reflect the starting mode on the home cards
 reset();               // build the default (fling) world so Play is ready to enter
-goHome();              // ...but the app opens on the Home menu
-// ?wall=1 — the replay-wall stress test (wall.html tiles 20 of these): skip the
+// ...and the app opens on the Home menu, unless a shared ?level= link is still
+// resolving, in which case the loading view (claimed pre-paint in index.html)
+// holds until loadSharedLevel lands on Play or falls back Home
+if(!sharedPending) goHome();
+// ?wall=1, the replay-wall stress test (wall.html tiles 20 of these): skip the
 // menu entirely and autoplay random replays on a chromeless canvas
 if(isWallMode()) initWallMode();
 requestAnimationFrame(frame);

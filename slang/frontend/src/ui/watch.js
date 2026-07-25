@@ -1,8 +1,8 @@
-// watch.js — the "Watch replays" feed: shorts-style playback of stored runs.
+// watch.js, the "Watch replays" feed: shorts-style playback of stored runs.
 //
 // The server keeps every finished attempt's input recording (see replay.js /
 // POST /replays); this view pulls the feed and plays replays on the real game
-// canvas — each record carries the level exactly as it was played plus the
+// canvas: each record carries the level exactly as it was played plus the
 // physics snapshot, so playback is the same deterministic re-simulation as
 // the end screen's "Watch replay" button.
 //
@@ -11,7 +11,7 @@
 // that level's hero run, with further pages appended as the viewer nears the
 // end of the loaded window. Horizontally (←/→, h/l, sideways drag, the little
 // arrows in the info bar) it steps between RUNS of the current level, best
-// first — fetched lazily on the first sideways move.
+// first: fetched lazily on the first sideways move.
 //
 // There is only one canvas and one physics world, so watching works like a
 // TV: opening the feed borrows #canvasWrap into this view's dock and drives
@@ -34,7 +34,7 @@ const SLIDE_MS = 240;         // matches the .wSlide transition in index.html
 
 // cfg:
 //   els: { area, stage, dock, info, msg, prev, next }
-//   onTryLevel(fullRecord) → void   — host plays the replay's level for real
+//   onTryLevel(fullRecord) → void: host plays the replay's level for real
 export function createWatchView(cfg){
   const { area, stage, dock, info, msg } = cfg.els;
 
@@ -68,7 +68,7 @@ export function createWatchView(cfg){
   }
 
   // the card at slot i (the loaded window wraps around) and the run a card
-  // is currently showing — its hero until the viewer steps sideways, which
+  // is currently showing: its hero until the viewer steps sideways, which
   // lazily fills card.runs (see ensureRuns)
   const cardAt = i => cards[((i % cards.length) + cards.length) % cards.length];
   const runOf = card => card.runs ? card.runs[card.runIdx] : card.hero;
@@ -106,7 +106,7 @@ export function createWatchView(cfg){
     if(rn) rn.onclick = ()=> stepRun(1);
   }
 
-  // playback position as a hairline at the bottom of the game area — driven
+  // playback position as a hairline at the bottom of the game area, driven
   // off the sim itself (G.ticks vs the recording's endTick), not wall time
   let raf = 0;
   function trackProgress(){
@@ -117,7 +117,7 @@ export function createWatchView(cfg){
     raf = requestAnimationFrame(trackProgress);
   }
 
-  // a finished run loops in place after the outro beat — moving on is the
+  // a finished run loops in place after the outro beat, moving on is the
   // viewer's job (scroll/drag/buttons), like any shorts feed
   function handleEnd(){
     if(!active) return;
@@ -139,7 +139,7 @@ export function createWatchView(cfg){
     }else{
       cards.splice(idx, 1);
     }
-    if(!cards.length){ showMsg('No replays yet — finish a level and yours will appear here!'); return; }
+    if(!cards.length){ showMsg('No replays yet: finish a level and yours will appear here!'); return; }
     playAt(idx);
   }
 
@@ -190,7 +190,7 @@ export function createWatchView(cfg){
     if(!active || !cards.length || animating || drag) return;
     const card = cards[idx];
     try{ await ensureRuns(card); }
-    catch(e){ return; }                    // can't list runs — stay on the hero
+    catch(e){ return; }                    // can't list runs: stay on the hero
     if(!active || cards[idx] !== card || card.runs.length < 2) return;
     card.runIdx = ((card.runIdx + dir) % card.runs.length + card.runs.length) % card.runs.length;
     playAt(idx);
@@ -213,7 +213,7 @@ export function createWatchView(cfg){
     clearTimeout(timer);        // …and discard the advance its end hook queued
     if(!loadReplay(r.replay)){ skipBroken(); return; }
     full = r;
-    // stage the level exactly as it was recorded — same shape community play
+    // stage the level exactly as it was recorded, same shape community play
     // uses, so reset() (via startReplay) builds it without special cases
     G.testing = false; G.testLevel = null;
     G.communityLevel = {apiId: r.level_type==='user' ? r.level_id : null,
@@ -231,7 +231,7 @@ export function createWatchView(cfg){
     active = true;
     G.watching = true;
     document.body.classList.add('watching');
-    // remember what was loaded (and the live tuning — startReplay overwrites P
+    // remember what was loaded (and the live tuning, startReplay overwrites P
     // with each record's snapshot) so close() can put everything back
     prevCtx = {gameMode: G.gameMode, endlessKind: G.endlessKind, level: G.level,
                communityLevel: G.communityLevel, testing: G.testing, testLevel: G.testLevel};
@@ -245,14 +245,14 @@ export function createWatchView(cfg){
     let r;
     try{ r = await SlangAPI.getFeed({limit: PAGE}); }
     catch(e){
-      if(t===token && active) showMsg('Could not reach the server — try again later.');
+      if(t===token && active) showMsg('Could not reach the server. Try again later.');
       return;
     }
     if(t !== token || !active) return;
     cards = (r.cards || []);
     total = r.total || cards.length;
     ahead = {id: 0, promise: null};
-    if(!cards.length){ showMsg('No replays yet — finish a level and yours will appear here!'); return; }
+    if(!cards.length){ showMsg('No replays yet: finish a level and yours will appear here!'); return; }
     showMsg('');
     trackProgress();
     playAt(0);
@@ -284,7 +284,7 @@ export function createWatchView(cfg){
   // onto #watchSnap and the incoming replay is staged on the live canvas,
   // which rides behind the peek card (the incoming title styled exactly like
   // the info bar, over an opaque cover). As soon as the record is staged the
-  // cover goes transparent — what you're actually pulling in is the next
+  // cover goes transparent: what you're actually pulling in is the next
   // level, already playing. A cancelled drag restages the original replay
   // (deterministic playback can't resume mid-run, so it restarts).
   let animating = false;
@@ -310,7 +310,7 @@ export function createWatchView(cfg){
   }
 
   // load replay i on the live canvas behind the peek card; uncover when ready.
-  // holdSim keeps it frozen on its first frame — playback starts only when the
+  // holdSim keeps it frozen on its first frame, playback starts only when the
   // slide lands it in full view (finishSlide / cancelSlide release the hold)
   function stageIncoming(i){
     fillPeek(i);
@@ -350,7 +350,7 @@ export function createWatchView(cfg){
     peek.style.transform = 'translateY(0px)';
     setTimeout(async ()=>{
       await staged;
-      G.holdSim = false;                  // in full view — roll it
+      G.holdSim = false;                  // in full view: roll it
       if(!active){ clearSlide(); animating = false; return; }
       peek.style.opacity = '0';
       info.style.visibility = '';
@@ -391,11 +391,11 @@ export function createWatchView(cfg){
   cfg.els.prev.onclick = ()=> slideTo(-1);
   cfg.els.next.onclick = ()=> slideTo(1);
 
-  // shorts gestures: wheel steps, vertical drag follows the pointer — with the
+  // shorts gestures: wheel steps, vertical drag follows the pointer, with the
   // incoming replay staged (and uncovered) the moment a direction exists.
   // A drag commits to an axis on its first real movement: vertical slides
   // between levels, horizontal steps between runs of the same level (a plain
-  // cut on release — no pane-follow, the sideways move is deliberately quiet).
+  // cut on release: no pane-follow, the sideways move is deliberately quiet).
   let lastWheel = 0;
   area.addEventListener('wheel', e=>{
     if(!active || !cards.length) return;

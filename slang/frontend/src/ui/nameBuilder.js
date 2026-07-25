@@ -1,14 +1,14 @@
-// nameBuilder.js — how a player names a level.
+// nameBuilder.js: how a player names a level.
 //
 // Level names are public, so they aren't free text: a name is exactly three
 // words picked from a bank the SERVER owns and validates against (see
 // /word-bank and validate_level_title in api/main.py). This module is only the
-// picker — it never invents words, it renders whatever the server sent, which
+// picker: it never invents words, it renders whatever the server sent, which
 // is why anything it produces is accepted by definition.
 //
 // The bank is fetched once at startup and cached in localStorage, so the picker
 // still opens on a flaky connection. With no bank at all (never been online),
-// naming is unavailable — and so is publishing, which needs the server anyway.
+// naming is unavailable, and so is publishing, which needs the server anyway.
 import { SlangAPI } from '../net/api.js';
 
 let bank = null;          // {categories:{[group]:string[]}, words:3}
@@ -25,7 +25,7 @@ function adopt(b) {
 // offline, then refreshes from the server (which is the source of truth).
 export async function loadWordBank() {
   adopt(SlangAPI.cachedWordBank());
-  try { adopt(await SlangAPI.getWordBank()); } catch (e) { /* offline — cache stands */ }
+  try { adopt(await SlangAPI.getWordBank()); } catch (e) { /* offline: cache stands */ }
   return bank;
 }
 
@@ -33,7 +33,7 @@ export function hasWordBank() { return !!bank; }
 export const NAME_WORDS = () => (bank && bank.words) || 3;
 
 // Is this a name the server would accept? With no bank we can't say, so we say
-// no — the callers use this to gate publishing, and publishing needs the server.
+// no: the callers use this to gate publishing, and publishing needs the server.
 export function isBankName(name) {
   if (!bank) return false;
   const parts = (name || '').trim().split(/\s+/).filter(Boolean);
@@ -41,7 +41,7 @@ export function isBankName(name) {
 }
 
 // A ready-made name, so a new draft starts with something real rather than
-// "Untitled" — and so 🎲 has something to do.
+// "Untitled", and so 🎲 has something to do.
 export function randomName() {
   if (!bank) return null;
   const all = [...words];
@@ -131,7 +131,7 @@ function build() {
 }
 
 // Slots hold the three chosen words. Clicking one empties it and aims the next
-// word you pick at it — so fixing the middle word is one click, not a reset.
+// word you pick at it, so fixing the middle word is one click, not a reset.
 function buildSlots() {
   const row = modal.querySelector('#nbSlots');
   row.innerHTML = '';
@@ -168,7 +168,7 @@ function buildCats() {
   }
 }
 
-// Fill the aimed-at slot, then aim at the next empty one — so three clicks in a
+// Fill the aimed-at slot, then aim at the next empty one, so three clicks in a
 // row build a whole name without touching the slots.
 function choose(w) {
   picked[active] = w;
@@ -221,7 +221,7 @@ function close() {
   if (modal) modal.classList.remove('on');
 }
 
-// current: the level's existing name — its words come back pre-selected, so
+// current: the level's existing name, its words come back pre-selected, so
 // "change one word" doesn't mean "start over".
 export function openNameBuilder(current, cb) {
   if (!bank) return false;
@@ -235,7 +235,7 @@ export function openNameBuilder(current, cb) {
   const empty = firstEmpty();
   active = empty === -1 ? 0 : empty;
   modal.querySelector('#nbHint').textContent =
-    `Pick ${NAME_WORDS()} words — in any order, in any mix.`;
+    `Pick ${NAME_WORDS()} words: in any order, in any mix.`;
   modal.querySelector('#nbFilter').value = '';
   filter('');
   sync();

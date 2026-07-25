@@ -1,11 +1,11 @@
 """
-Slang API — level sharing + interaction tracking for the axolotl sling game.
+Slang API: level sharing + interaction tracking for the axolotl sling game.
 
 Three storage layers:
 
   1. Game levels  → the curated, shipped campaign. Stored as ONE JSON FILE PER
      LEVEL on disk (game_levels/<slug>.json) so they diff and commit cleanly.
-     The API only READS them — a separate offline tool writes the files when we
+     The API only READS them: a separate offline tool writes the files when we
      promote a hand-made level into the canonical campaign.
 
   2. User levels  → community submissions, in the SQLite `levels` table.
@@ -16,7 +16,7 @@ Three storage layers:
 
 The secret_id a client holds simply IS its account. One account is special:
 the one whose secret_id equals ADMIN_SECRET (.env). That account can feature
-levels, save levels carrying tutorial text, and read user statistics — all
+levels, save levels carrying tutorial text, and read user statistics, all
 enforced server-side in this file; the client merely hides or shows buttons.
 
 Deliberately dependency-light (stdlib sqlite3, like the marble-run api it's
@@ -48,11 +48,11 @@ GAME_LEVELS_DIR = Path(os.getenv("GAME_LEVELS_DIR", "game_levels"))
 
 # The one privileged account ("me"). Whoever holds this secret_id can feature
 # levels, save levels that carry tutorial text, and read the stats dashboard.
-# Unset (e.g. a fresh checkout) means NO admin exists — nothing falls open.
+# Unset (e.g. a fresh checkout) means NO admin exists, nothing falls open.
 ADMIN_SECRET = os.getenv("ADMIN_SECRET") or None
 ADMIN_NAME = os.getenv("ADMIN_NAME") or None
 
-# a slug is a filename — keep it filesystem-safe and traversal-proof
+# a slug is a filename: keep it filesystem-safe and traversal-proof
 SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 
 INTERACTION_EVENTS = {"load", "death", "reset", "complete"}
@@ -63,7 +63,7 @@ MAX_TEXTS = 24                             # labels per level
 MAX_TEXT_LEN = 300                         # characters per label
 
 # Replays: every finished levels-mode attempt uploads its input recording
-# (see frontend src/game/replay.js — {snapshot, events, endTick} re-simulates
+# (see frontend src/game/replay.js: {snapshot, events, endTick} re-simulates
 # the run exactly). STORE_REPLAYS=0 switches ingestion off if the table grows
 # too fast for the server; reads stay available either way.
 STORE_REPLAYS = (os.getenv("STORE_REPLAYS") or "1").lower() not in {"0", "false", "no", "off"}
@@ -72,7 +72,7 @@ MAX_REPLAY_LEVEL_JSON = 400_000            # serialized level snapshot size cap
 MAX_REPLAY_TITLE = 80                      # display title riding on a replay
 
 # sanity bounds on the optional per-event telemetry. Out-of-range values are
-# DROPPED (not 400d) — tracking is fire-and-forget on the client, so a bad
+# DROPPED (not 400d): tracking is fire-and-forget on the client, so a bad
 # field must never cost us the whole event.
 MAX_TIME_MS = 24 * 60 * 60 * 1000          # nobody plays one attempt for a day
 MAX_STATS_JSON = 2000                      # serialized stats blob size cap
@@ -84,7 +84,7 @@ MAX_STATS_JSON = 2000                      # serialized stats blob size cap
 # in-process and stdlib-only like everything else here. Limits are per minute,
 # generous enough that no real player ever sees a 429 (rapid-reset play peaks
 # around 30 writes/min); 0 disables a limit. If the API sits behind a reverse
-# proxy, set TRUST_PROXY=1 so the client IP comes from X-Forwarded-For —
+# proxy, set TRUST_PROXY=1 so the client IP comes from X-Forwarded-For,
 # without a proxy that header is attacker-controlled, so it's off by default.
 RATE_WRITES_PER_MIN = int(os.getenv("RATE_LIMIT_WRITES") or 120)
 RATE_READS_PER_MIN = int(os.getenv("RATE_LIMIT_READS") or 300)
@@ -133,7 +133,7 @@ app = FastAPI(title="Slang API")
 async def rate_limit_middleware(request: Request, call_next):
     kind = "write" if request.method in ("POST", "PUT", "DELETE") else "read"
     if rate_limited(kind, _client_ip(request)):
-        return JSONResponse({"detail": "Too many requests — slow down"}, status_code=429)
+        return JSONResponse({"detail": "Too many requests, slow down"}, status_code=429)
     return await call_next(request)
 
 
@@ -171,7 +171,7 @@ def generate_public_name() -> str:
 def validate_public_name(name: str) -> tuple[bool, str]:
     """Names are Adjective + Noun + Number, drawn from the curated word lists.
 
-    No free text — this keeps public names (shown on shared levels) clean and
+    No free text: this keeps public names (shown on shared levels) clean and
     impersonation-free. The frontend generates candidates from the same lists,
     so anything it produces passes here.
     """
@@ -192,7 +192,7 @@ def validate_public_name(name: str) -> tuple[bool, str]:
 # A level title is not free text: it is exactly three words drawn from this
 # bank, in any order ("Sleepy Otter Orchard", "Fling Apple Canyon"). The bank
 # lives HERE, on the server, and the client renders its picker from
-# /word-bank — so the words a player can click are by construction the words
+# /word-bank, so the words a player can click are by construction the words
 # the validator below accepts, and a hand-crafted request can't smuggle
 # anything else into a public level name.
 LEVEL_WORD_BANK = {
@@ -254,20 +254,20 @@ def validate_level_title(title: str) -> tuple[bool, str]:
 
 def clean_level_title(title: str | None) -> str | None:
     """Normalise whitespace; an empty title means 'not named yet' (a legal
-    state for a draft — see create_level)."""
+    state for a draft, see create_level)."""
     t = " ".join((title or "").split())
     return t or None
 
 
 # The admin curates the whole gallery, so their titles aren't held to the word
-# bank — they may name a level anything (a real display name, a joke, a theme).
+# bank: they may name a level anything (a real display name, a joke, a theme).
 # Everyone else is confined to the bank so public names stay safe by construction.
 ADMIN_TITLE_MAX = 60
 
 
 def check_level_title(title: str | None, admin: bool) -> None:
     """Raise 400 if `title` isn't a legal name for this author. A None title is
-    'unnamed' — always fine for a draft; callers that forbid it check separately."""
+    'unnamed': always fine for a draft; callers that forbid it check separately."""
     if title is None:
         return
     if admin:
@@ -320,7 +320,7 @@ def init_db():
         """)
 
         # Community submissions. level_data is the same JSON the designer emits.
-        # `published` starts 0 — every level a player saves lands here as a
+        # `published` starts 0: every level a player saves lands here as a
         # draft, so we can see what's being built before anyone publishes.
         cur.execute("""
             CREATE TABLE IF NOT EXISTS levels (
@@ -349,7 +349,7 @@ def init_db():
         if "votes" not in cols:
             cur.execute("ALTER TABLE levels ADD COLUMN votes INTEGER NOT NULL DEFAULT 0")
 
-        # One thumbs-up per player per level, enforced by the primary key —
+        # One thumbs-up per player per level, enforced by the primary key,
         # the vote route's INSERT OR IGNORE makes a repeat vote a no-op.
         cur.execute("""
             CREATE TABLE IF NOT EXISTS level_votes (
@@ -369,10 +369,10 @@ def init_db():
 
         # Every gameplay touch. level_id references a game slug OR a user
         # level_id; level_type disambiguates. Kept append-only on purpose.
-        #   time_ms — how long the attempt ran (all outcome events carry it)
-        #   star    — complete with every apple collected (denormalised from
+        #   time_ms: how long the attempt ran (all outcome events carry it)
+        #   star: complete with every apple collected (denormalised from
         #             stats at insert time so aggregates never parse JSON)
-        #   stats   — small free-form JSON blob per event (apples, shots,
+        #   stats: small free-form JSON blob per event (apples, shots,
         #             endless height, …); schema-less so new modes can report
         #             new numbers without a migration
         cur.execute("""
@@ -556,14 +556,14 @@ def is_admin(secret_id: str | None) -> bool:
 
 
 def require_admin(secret_id: str | None):
-    # same 403 as any other unauthorized action — no hint that an admin exists
+    # same 403 as any other unauthorized action, no hint that an admin exists
     if not is_admin(secret_id):
         raise HTTPException(status_code=403, detail="Not authorized")
 
 
 def sanitize_level_texts(level_data: dict, admin: bool):
     """Tutorial text (`texts` inside level_data) is an admin-only feature:
-    anyone else's save silently loses it rather than failing — the level
+    anyone else's save silently loses it rather than failing, the level
     itself is always welcome. Admin saves get the labels clamped to sane
     bounds so a bad client can't bloat the row."""
     if not isinstance(level_data, dict):
@@ -594,16 +594,16 @@ def sanitize_level_texts(level_data: dict, admin: bool):
 
 # --- Game-level (file) helpers -------------------------------------------
 # The API only reads these; a separate offline tool writes the JSON files.
-# Layout: game_levels/<campaign>/<slug>.json — one subdirectory per campaign,
+# Layout: game_levels/<campaign>/<slug>.json, one subdirectory per campaign,
 # each with an optional _campaign.json meta ({"title", "order"}) that names it
 # and fixes its position (Tutorial first, then the rest). Loose *.json files
 # directly in game_levels/ still work and form an untitled campaign, so a flat
 # pre-campaign checkout serves unchanged. Level slugs (filenames) are globally
-# unique across campaigns — they key player progress, so moving a file between
+# unique across campaigns: they key player progress, so moving a file between
 # campaign dirs preserves progress but renaming it resets it.
 
 # Every client fetches the full campaign at startup, so don't re-read and
-# re-parse every file per request — cache the parsed docs, keyed on a cheap
+# re-parse every file per request: cache the parsed docs, keyed on a cheap
 # stat() snapshot of the directory so the offline tool's edits show up.
 _game_levels_cache = {"snap": None, "docs": [], "campaigns": []}
 
@@ -700,7 +700,7 @@ def level_stats(level_id: str, level_type: str) -> dict:
         "stars": stars,                    # wins with every apple collected
         "failures": failures,
         "plays": plays,
-        # how often an attempt ends in a win — handy for ranking
+        # how often an attempt ends in a win, handy for ranking
         "win_rate": round(completes / plays, 3) if plays else None,
         # completion-time aggregates (only completes that reported a time)
         "avg_time_ms": round(row["sum_time_ms"] / timed) if row and timed else None,
@@ -796,7 +796,7 @@ def get_word_bank():
 @app.post("/users")
 def create_or_get_user(user: UserCreate):
     u = get_or_create_user(user.secret_id)
-    # is_admin just tells the client which buttons to show — every privileged
+    # is_admin just tells the client which buttons to show, every privileged
     # route re-checks the secret server-side
     return {"public_name": u["public_name"], "created_at": u["created_at"],
             "is_admin": is_admin(user.secret_id)}
@@ -896,7 +896,7 @@ def create_level(data: LevelCreate):
     we capture what players build; publishing is a separate, win-gated step.
 
     A draft may be unnamed (the player hasn't picked words yet), but any title
-    it does carry must be a real word-bank name — publishing later demands one.
+    it does carry must be a real word-bank name, publishing later demands one.
     """
     user = get_or_create_user(data.secret_id)
     title = clean_level_title(data.title)
@@ -932,7 +932,7 @@ def update_level(level_id: str, data: LevelUpdate):
             raise HTTPException(status_code=404, detail="Level not found")
         if level["creator_id"] != user["id"]:
             raise HTTPException(status_code=403, detail="Not authorized to edit this level")
-        # only a title the client actually sends is checked — a data-only save of
+        # only a title the client actually sends is checked, a data-only save of
         # an old, pre-word-bank level must not be rejected for its legacy name
         # (publishing it is what forces a real one; see publish_level)
         if data.title is None:
@@ -987,7 +987,7 @@ def publish_level(level_id: str, data: LevelPublish):
 
 @app.post("/levels/{level_id}/feature")
 def feature_level(level_id: str, data: LevelFeature):
-    """Mark / unmark a level as featured. Admin only — this is the curation
+    """Mark / unmark a level as featured. Admin only: this is the curation
     lever behind the browser's Featured tab. (A featured level still only
     shows publicly once published; featuring a draft just pre-stages it.)"""
     require_admin(data.secret_id)
@@ -1004,11 +1004,11 @@ def feature_level(level_id: str, data: LevelFeature):
 
 @app.post("/levels/{level_id}/unpublish")
 def unpublish_level(level_id: str, data: LevelUnpublish):
-    """Take a published level down (back to draft). Admin only — the
+    """Take a published level down (back to draft). Admin only: the
     moderation lever: a level's NAME is word-bank-safe by construction, but
     its geometry is user content and needs a takedown path. Unfeatures it in
     the same stroke so a takedown can't leave the level pre-staged in
-    Featured. The creator keeps the draft — this hides, it doesn't destroy."""
+    Featured. The creator keeps the draft: this hides, it doesn't destroy."""
     require_admin(data.secret_id)
     with get_db() as conn:
         cur = conn.cursor()
@@ -1026,7 +1026,7 @@ def vote_level(level_id: str, data: LevelVote):
     """Thumbs-up a community level (vote=false takes it back). Idempotent:
     the (user, level) primary key on level_votes means voting twice is a
     no-op, and the denormalised levels.votes counter only moves when a vote
-    row actually appears or disappears — all in one transaction, so the
+    row actually appears or disappears, all in one transaction, so the
     counter can't drift under concurrent taps."""
     user = get_or_create_user(data.secret_id)
     with get_db() as conn:
@@ -1059,7 +1059,7 @@ def vote_level(level_id: str, data: LevelVote):
 
 @app.get("/users/{secret_id}/votes")
 def get_user_votes(secret_id: str):
-    """The level_ids this player has upvoted — lets a signed-in client render
+    """The level_ids this player has upvoted, lets a signed-in client render
     already-voted state across devices. O(levels voted) via the primary key."""
     user = get_user_by_secret(secret_id)
     if not user:
@@ -1179,7 +1179,7 @@ def delete_level(level_id: str, data: LevelDelete):
         if level["creator_id"] != user["id"]:
             raise HTTPException(status_code=403, detail="Not authorized to delete this level")
         cur.execute("DELETE FROM levels WHERE level_id = ?", (level_id,))
-        # votes are a live tally, not history — clear them so a future level
+        # votes are a live tally, not history, clear them so a future level
         # that happens to reuse this level_id can't inherit stale thumbs-ups
         cur.execute("DELETE FROM level_votes WHERE level_id = ?", (level_id,))
         conn.commit()
@@ -1193,7 +1193,7 @@ def create_replay(data: ReplayCreate):
 
     The client fires-and-forgets these after every win/death in levels mode,
     so ingestion being off (STORE_REPLAYS=0) or a too-big blob answers softly
-    (stored:false) rather than erroring — only malformed requests 400.
+    (stored:false) rather than erroring, only malformed requests 400.
     """
     if data.level_type not in LEVEL_TYPES:
         raise HTTPException(status_code=400, detail=f"Unknown level_type: {data.level_type}")
@@ -1297,7 +1297,7 @@ def replay_feed(
     """The Watch feed: one card per level that has at least one replay.
 
     Each card carries the level's identity, its replay count, and the
-    metadata of its hero run (BEST_ORDER pick) — the run that autoplays
+    metadata of its hero run (BEST_ORDER pick), the run that autoplays
     when the viewer lands on the card. Featured levels lead; after that,
     levels sort by most recent replay activity. Cards are self-contained:
     user levels that were since deleted still appear (replays snapshot the
@@ -1358,7 +1358,7 @@ def replay_feed(
 
 @app.get("/replays/{replay_id}")
 def get_replay(replay_id: int):
-    """One full replay record — everything the client needs to rebuild the
+    """One full replay record: everything the client needs to rebuild the
     level and re-simulate the run."""
     with get_db() as conn:
         cur = conn.cursor()
@@ -1393,7 +1393,7 @@ def log_interaction(data: InteractionCreate):
     """Record one gameplay event (load / death / reset / complete).
 
     Optional telemetry rides along: `time_ms` (attempt duration) and `stats`
-    (a small free-form blob — apples collected, shots, endless height, …).
+    (a small free-form blob, apples collected, shots, endless height, …).
     Out-of-range telemetry is dropped rather than rejected: the client fires
     and forgets, so a bad field must never lose the event itself.
     """
@@ -1415,7 +1415,7 @@ def log_interaction(data: InteractionCreate):
         if len(blob) <= MAX_STATS_JSON:
             stats_json = blob
 
-    # a "star" completion collected every apple — denormalised here so the
+    # a "star" completion collected every apple, denormalised here so the
     # counters (and the browser's ★ marks) never have to parse stats JSON
     star = 0
     if data.event == "complete" and data.stats:
@@ -1484,7 +1484,7 @@ def get_level_stats(level_id: str, level_type: str = Query("user", pattern="^(ga
 
 @app.get("/users/{secret_id}/progress")
 def get_user_progress(secret_id: str):
-    """One row per level this player has finished an attempt on — the data
+    """One row per level this player has finished an attempt on, the data
     behind the level browser's played/★ marks. Reads the user_progress
     read model, so the cost is O(levels touched), not O(history)."""
     user = get_user_by_secret(secret_id)
@@ -1511,7 +1511,7 @@ def get_user_stats(
     limit: int = Query(100, ge=1, le=1000),
     offset: int = Query(0, ge=0),
 ):
-    """A single player's interaction history (most recent first), paginated —
+    """A single player's interaction history (most recent first), paginated,
     the raw history grows forever, so it must never be returned whole."""
     user = get_user_by_secret(secret_id)
     if not user:

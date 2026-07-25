@@ -1,4 +1,4 @@
-// adminStats.js — the admin's read-only statistics modal (Settings → Statistics).
+// adminStats.js: the admin's read-only statistics modal (Settings → Statistics).
 // Purely a viewer over GET /admin/{secret}/stats; the server 403s anyone who
 // isn't the admin, so this whole surface is inert for normal accounts.
 import { SlangAPI } from '../net/api.js';

@@ -15,7 +15,7 @@ ctx.setTransform(dpr,0,0,dpr,0,0);
 export const mx = () => W/S, my = () => H/S;          // VIEWPORT size in metres
 // design-format world size: one phone screen in metres. World GENERATION and
 // level defaults always use these fixed values, so a bigger desktop viewport
-// only ever shows more of the world — it never makes the world itself bigger.
+// only ever shows more of the world, it never makes the world itself bigger.
 export const baseMX = 9.6, baseMY = 16;
 export const DT = 1/60;
 
@@ -45,12 +45,12 @@ export const START = {x:4.8, y:8.5};
 export const CAM_LINE = 0.58;                         // character rests this far down the screen
 export const SPIKE_H = 0.6;                           // thorns on the ground are the only thing that kills
                                                       // (fling mode: the floor rises at P.spikeRise once the
-                                                      // first launch is away — no camping on an apple)
+                                                      // first launch is away: no camping on an apple)
 
-// ---- Fly-mode tuning — all the knobs for the spike-climb in one place ----
+// ---- Fly-mode tuning: all the knobs for the spike-climb in one place ----
 export const FLY = {
   WIDTH_MULT:   3,      // total width = this × the screen width (walls included)
-  WALL_PAD:     4.8,    // thick side walls, half a screen (mx/2) each — the player
+  WALL_PAD:     4.8,    // thick side walls, half a screen (mx/2) each, the player
                         // can never reach the camera clamp, so the axolotl stays
                         // centred and aiming feels the same at either edge
   SAFE_HEIGHT:  22,     // metres of blue-coin-only warm-up before any danger blocks
@@ -77,7 +77,7 @@ export const FLY = {
   SENTRY_RAMP:  0.15,   // …rising by this at max difficulty
 };
 
-// collision groups: wood pegs are solid ONLY to enemy balls — the player
+// collision groups: wood pegs are solid ONLY to enemy balls, the player
 // still flies through pegs and attaches by proximity. A collider pair
 // interacts when each side's membership overlaps the other's filter.
 export const GROUPS = {
@@ -91,7 +91,7 @@ export const GROUPS = {
   // anchoring is a pure geometry query, so attaching to dynamic polys is
   // unaffected. Restored to `world` the instant the head goes dynamic again.
   aim:   (0x0001<<16) | 0x0000,   // player while aiming: hit nothing
-  // spinners (any pinned dynamic shape — driven or free-swinging) sweep THROUGH
+  // spinners (any pinned dynamic shape: driven or free-swinging) sweep THROUGH
   // fixed designer polygons AND the world boundary walls, so an arm/wheel doesn't
   // jam against static geometry it overlaps. Those colliders sit in the `phase`
   // membership bit (0x0008); the spinner is the one collider that filters that bit
@@ -103,7 +103,7 @@ export const GROUPS = {
 
 export const PORTAL_R = 0.55;      // teleport trigger radius
 
-// tree trunk x positions for a world of width w — one tree per ~screen
+// tree trunk x positions for a world of width w, one tree per ~screen
 export function trunksFor(w){
   const n = Math.max(1, Math.round(w/9.6)), sp = w/n;
   return Array.from({length:n}, (_,i)=>sp*(i+0.5));

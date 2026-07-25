@@ -24,7 +24,7 @@ function ghostHead(){ G.headCollider.setCollisionGroups(GROUPS.aim); }
 export function solidHead(){ G.headCollider.setCollisionGroups(GROUPS.world); }
 
 export function cancelAim(){
-  // let go of the pull without launching — settle back onto the anchor
+  // let go of the pull without launching, settle back onto the anchor
   const peg = G.state.peg;
   G.aim = null; G.aimPrev = null;
   G.head.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
@@ -36,13 +36,13 @@ export function cancelAim(){
   }
 }
 
-// nearest point on any solid surface — the tongue anchors HERE, not to the
+// nearest point on any solid surface, the tongue anchors HERE, not to the
 // air below the axolotl. If the closest surface is a moving body (kinematic
 // or dynamic polygon), the owner comes back so the anchor can ride along.
 export function surfaceAnchor(t){
   let best = null;
   const consider = (x, y, d, pb)=>{ if(!best || d < best.dist) best = {x, y, dist:d, pb: pb||null}; };
-  // the left/right side walls are deliberately NOT grabbable — that lets the
+  // the left/right side walls are deliberately NOT grabbable, that lets the
   // player puff straight up a wall instead of sticking to it. They're still
   // solid (the axolotl bounces off), just not tongue anchors. Only horizontal
   // surfaces (floor/ceiling) and placed blocks/polygons anchor.
@@ -58,7 +58,7 @@ export function surfaceAnchor(t){
     consider(cx, cy, Math.hypot(t.x-cx, t.y-cy));
   }
   for(const pb of G.polyBodies){
-    // never anchor to thorns (or any deadly material) — latching onto the thing
+    // never anchor to thorns (or any deadly material), latching onto the thing
     // that kills you was ruining otherwise-good runs; it still kills on contact
     if((MATERIALS[pb.def.mat] || {}).deadly) continue;
     const wv = polyWorldVerts(pb);
@@ -71,7 +71,7 @@ export function surfaceAnchor(t){
     }
   }
   for(const bb of G.ballBodies){
-    // material balls anchor like polygons — same deadly-material exclusion
+    // material balls anchor like polygons: same deadly-material exclusion
     if((MATERIALS[bb.def.mat] || {}).deadly) continue;
     const bt = bb.body.translation();
     const dx = t.x-bt.x, dy = t.y-bt.y, d = Math.hypot(dx,dy) || 1e-6;
@@ -109,7 +109,7 @@ export function beginAim(p){
     G.head.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
     G.state = {mode:'aiming', peg: G.state.peg, restLen:P.hang};
   } else if(G.state.mode === 'grounded' || (G.state.mode === 'flying' && nearSurface())){
-    // grab it whenever it's touching a surface — no need to wait for it to
+    // grab it whenever it's touching a surface, no need to wait for it to
     // stop; the anchor is the nearest point ON the surface (a wall counts,
     // not just the ground), so the tongue never sticks to thin air
     G.head.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
@@ -119,7 +119,7 @@ export function beginAim(p){
     // an unlock gate that vanishes mid-hold can slip the tongue off cleanly
     if(a.pb) peg.src = a.pb;
     // a.pb is set only when the anchor lands on a placed polygon (never floor,
-    // ceiling or a block) — reuse the peg-catch chime for connecting to one
+    // ceiling or a block): reuse the peg-catch chime for connecting to one
     if(a.pb) sfx.attach();
     if(a.pb && a.pb.def.body !== 'static'){
       // moving surface: remember the spot in body-local coords so the
@@ -147,18 +147,18 @@ export function release(){
   solidHead();
   G.aim = null; G.aimPrev = null;
   if(tension < 0.05){
-    // no tension in the tongue — nothing to launch, just let go
+    // no tension in the tongue: nothing to launch, just let go
     G.head.setLinvel({x:0, y:0}, true);
     if(G.pegs.includes(peg)){ attach(peg, true); }
     else { G.head.setLinearDamping(P.airDrag); G.state = {mode:'grounded'}; }
     return;
   }
   G.head.setLinvel({x:(dx/d)*tension*P.launch, y:(dy/d)*tension*P.launch}, true);
-  G.shots++;                                    // a real launch — counted for the win stats
+  G.shots++;                                    // a real launch: counted for the win stats
   G.head.setLinearDamping(P.airDrag);
   G.head.setAngularDamping(P.rollResist);
   if(G.pegs.includes(peg) && peg.type !== 'wood'){
-    // harvested apples break off and tumble away — no coming back;
+    // harvested apples break off and tumble away, no coming back;
     // wood pegs are part of the tree and stay forever
     peg.dead = true; peg.vy = -1; peg.fade = 1;
   }
@@ -184,7 +184,7 @@ export function clampAim(){
   if(G.gameMode!=='endless') y = Math.max(y, r);   // no ceiling in endless mode
   // Collide-and-slide: the drag can never pull the head THROUGH (or into) a
   // solid, but it CAN slide along a surface. We march from the body's last
-  // resolved position (aimPrev — always clear) toward the clamped target in tiny
+  // resolved position (aimPrev: always clear) toward the clamped target in tiny
   // increments, and after each one push the point back out of any solid it
   // entered. Only the into-the-surface part of the motion is cancelled; the
   // along-the-surface part carries, which is the slide. Because each increment is
@@ -208,8 +208,8 @@ export function clampAim(){
 }
 
 // Radius-aware push-out: nudge a head-sized circle at (x,y) to the nearest spot
-// that clears every solid — a block (AABB) or ANY placed polygon (static,
-// kinematic, or dynamic) — moving it only along each surface's normal so motion
+// that clears every solid: a block (AABB) or ANY placed polygon (static,
+// kinematic, or dynamic): moving it only along each surface's normal so motion
 // parallel to the surface is preserved (the slide). A small skin keeps a head
 // legitimately resting on a surface from being shoved. A couple of relaxation
 // passes settle corners where two solids meet.
@@ -261,13 +261,13 @@ function pushOutOfSolids(x, y, r){
 }
 
 export function puff(t, p, dist, mul=1){
-  if(G.puffs <= 0){ sfx.dud(); return; }          // out of wind — collect a wind apple
+  if(G.puffs <= 0){ sfx.dud(); return; }          // out of wind: collect a wind apple
   G.puffs--; G.windsSent++;
   const nx = (p.x-t.x)/dist, ny = (p.y-t.y)/dist;
   // impulse scaled by mass so the slider reads as delta-v in m/s; `mul` lets a
   // caller soften the kick (sideways key-puffs are weaker than up/down)
   G.head.applyImpulse({x:nx*P.puffForce*mul*G.head.mass(), y:ny*P.puffForce*mul*G.head.mass()}, true);
-  // a nudged "grounded" ball is airborne again — let the normal flying
+  // a nudged "grounded" ball is airborne again, let the normal flying
   // logic (peg catching, settle-to-grounded) take over
   if(G.state.mode==='grounded'){
     G.state = {mode:'flying', from:null, fromPhase:2, age:60};
@@ -320,7 +320,7 @@ export function reachedExit(t){ return G.exit && Math.hypot(t.x-G.exit.x, t.y-G.
 
 export function win(){
   finishRecording();   // freeze the attempt's input stream for replay
-  // apples are the collectible pegs only — wood pegs are climbable tree
+  // apples are the collectible pegs only, wood pegs are climbable tree
   // structure, not part of the score
   const applePegs = G.pegs.filter(p=>p.type!=='wood');
   const lit = applePegs.filter(p=>p.lit).length;
@@ -328,7 +328,7 @@ export function win(){
   // red coins are collected as they're flown through; the leftover live ones
   // tell us how many were missed
   const redGot = G.redCoinTotal - G.coins.filter(c=>c.type==='red' && !c.dead).length;
-  // apples and red coins are one fungible score — ★ means every point collected
+  // apples and red coins are one fungible score, ★ means every point collected
   const star = applePegs.every(p=>p.lit) && redGot === G.redCoinTotal;
   const perfect = star ? 'Perfect! ' : '';
   trackEvent('complete', {timeMs, stats: {
@@ -346,7 +346,7 @@ export function win(){
   if(owned){ owned.beaten = true; persistCustom(); }
 
   const stats = {
-    // apples and red coins are fungible once collected — one merged tally
+    // apples and red coins are fungible once collected, one merged tally
     points: {got: lit + redGot, total: applePegs.length + G.redCoinTotal},
     shots: G.shots,
     winds: G.windsSent,
@@ -395,7 +395,7 @@ export function win(){
   const shareId = G.communityLevel ? G.communityLevel.apiId
                 : (owned && owned.published) ? owned.apiId : null;
   scheduleOutro('win', ()=>{
-    if(G.watching) return;          // the watch feed advances itself — no end screen
+    if(G.watching) return;          // the watch feed advances itself: no end screen
     showWin({title, subtitle, stats, hasNext, canBrowse});
     showReplayButton(hasReplay());
     showEditButton(G.testing);      // playtest → one-click back to the editor
@@ -407,7 +407,7 @@ export function win(){
   });
 }
 
-// the end-screen Publish button — only shown when you beat your own draft
+// the end-screen Publish button: only shown when you beat your own draft
 export let pendingPublishRec = null;
 
 export const publishBtn = document.getElementById('publishBtn');
@@ -488,7 +488,7 @@ publishBtn.onclick = async ()=>{
   if(!isBankName(rec.name)){
     const opened = openNameBuilder(rec.name, name=>{
       renameRecord(rec, name);
-      publishBtn.onclick();          // named — carry on with the publish
+      publishBtn.onclick();          // named: carry on with the publish
     });
     if(opened) return;
   }
@@ -497,7 +497,7 @@ publishBtn.onclick = async ()=>{
   try{
     await apiPublishRecord(pendingPublishRec);
     publishBtn.textContent = 'Published!';
-    showShareLevelButton(pendingPublishRec.apiId);   // freshly live — offer its link
+    showShareLevelButton(pendingPublishRec.apiId);   // freshly live: offer its link
     pendingPublishRec = null;
   }catch(e){
     publishBtn.textContent = e.message || 'Failed';

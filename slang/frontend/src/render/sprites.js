@@ -1,5 +1,5 @@
 // -------------------------------------------------------------------
-// Sprite cache — small repeated sprites (coins, apples, pegs…) are expensive
+// Sprite cache: small repeated sprites (coins, apples, pegs…) are expensive
 // to rebuild from paths + gradients on every frame when a level has dozens of
 // them. makeSprite pre-renders the vector art once into offscreen canvas
 // cells and the per-frame cost drops to one drawImage per instance.

@@ -1,23 +1,23 @@
-// nextSlide.js — shorts-style level advance from the win screen.
+// nextSlide.js: shorts-style level advance from the win screen.
 //
 // After a win the end screen sits over the frozen scene; this module lets the
-// player pull the whole pane away (wheel / drag / arrows — the same gestures
+// player pull the whole pane away (wheel / drag / arrows, the same gestures
 // as the Watch feed) and slide the queue's neighbouring level straight in.
 // It works exactly like the watch feed's transition: the outgoing game frame
 // is frozen onto #playSnap (the win card, being DOM, slides along live on top
-// of it), which frees the real canvas to stage the incoming level — loaded
-// for real, held on its first frame via G.holdSim — behind #playPeek, an
+// of it), which frees the real canvas to stage the incoming level, loaded
+// for real, held on its first frame via G.holdSim, behind #playPeek, an
 // opaque cover with the level's name that goes transparent once the level is
 // staged. So what you're pulling in is the actual next level, already built.
 //
-// A committed slide just releases the hold — the level is already current. A
-// cancelled drag restages the level that was won (fresh — the won pose can't
+// A committed slide just releases the hold, the level is already current. A
+// cancelled drag restages the level that was won (fresh, the won pose can't
 // be rebuilt) and re-shows the win card over the parked frozen frame, so
 // nothing looks or acts different: Try again / Next / Watch replay all still
 // work (the run's recording is stashed and restored across the gesture).
 //
 // Everything happens inside #canvasWrap, so the desktop wide view needs no
-// special casing — pane height is just the wrap's current height.
+// special casing: pane height is just the wrap's current height.
 import { G } from '../state.js';
 
 const SLIDE_MS = 240;         // matches the .pnSlide transition in index.html
@@ -25,12 +25,12 @@ const SLIDE_MS = 240;         // matches the .pnSlide transition in index.html
 // cfg (see main.js for the queue logic behind these):
 //   begin() → {ctx, steps:{1: step|null, -1: step|null}} | null
 //       ctx: what's loaded now (opaque to this module, handed back to restage);
-//       steps: the queue's neighbours, resolved up front — staging moves G,
+//       steps: the queue's neighbours, resolved up front, staging moves G,
 //       so they can't be derived mid-gesture
-//   stage(step) → bool        — synchronously load that level (false = its
+//   stage(step) → bool: synchronously load that level (false = its
 //                               json isn't in state yet)
-//   ensureData(step) → Promise<bool> — fetch the level json into state
-//   restage(ctx) → void       — put the pre-gesture level back (fresh world)
+//   ensureData(step) → Promise<bool>: fetch the level json into state
+//   restage(ctx) → void: put the pre-gesture level back (fresh world)
 export function createNextSlide(cfg){
   const wrap = document.getElementById('canvasWrap');
   const canvas = document.getElementById('c');
@@ -45,16 +45,16 @@ export function createNextSlide(cfg){
   let gest = null;      // {ctx, steps, token, touched, pending} for the gesture
   let parked = false;   // after a cancelled slide: the frozen won frame stays
                         // over the restaged (fresh, held) world until the win
-                        // card goes away — so the outro scene never "rewinds"
+                        // card goes away, so the outro scene never "rewinds"
 
-  // the gesture only exists while the win screen is up — never on death, and
+  // the gesture only exists while the win screen is up, never on death, and
   // the watch feed / designer never show it
   const armed = ()=> msg.style.display !== 'none' && msg.classList.contains('win')
                      && !G.watching;
   const paneH = ()=> wrap.clientHeight || 1;
 
   // freeze the outgoing frame so the live canvas is free to restage; a parked
-  // snap already holds the won scene — don't overwrite it with the held world
+  // snap already holds the won scene, don't overwrite it with the held world
   function freeze(){
     if(!parked){
       snap.width = canvas.width; snap.height = canvas.height;
@@ -75,7 +75,7 @@ export function createNextSlide(cfg){
 
   // load the neighbour on the live canvas, frozen on its first frame; uncover
   // the peek the moment it's staged. Staging resets the world, which hides the
-  // win card — re-show it, it's the outgoing pane's UI and slides out with it.
+  // win card: re-show it, it's the outgoing pane's UI and slides out with it.
   function stageIncoming(dir){
     const step = gest.steps[dir];
     fillPeek(dir, step);
@@ -89,7 +89,7 @@ export function createNextSlide(cfg){
       return;
     }
     // the level json isn't in state yet (community neighbour whose prefetch
-    // hasn't landed) — fetch it, then stage; the peek stays opaque meanwhile
+    // hasn't landed): fetch it, then stage; the peek stays opaque meanwhile
     gest.pending = cfg.ensureData(step).then(()=>{
       if(!gest || t !== gest.token) return false;   // flipped away / cancelled
       if(!cfg.stage(step)) return false;
@@ -149,7 +149,7 @@ export function createNextSlide(cfg){
     setTimeout(async ()=>{
       const ok = gest.pending ? await gest.pending : true;
       if(ok){
-        G.holdSim = false;                // in full view — the level goes live
+        G.holdSim = false;                // in full view: the level goes live
         msg.style.display = 'none';
         peek.style.opacity = '0';         // fade the name off the fresh level
         setTimeout(()=> cleanup(false), 180);
@@ -167,7 +167,7 @@ export function createNextSlide(cfg){
     const touched = !!(gest && gest.touched);
     if(gest) gest.token++;                // orphan any in-flight staging
     for(const el of panes) el.classList.add('pnSlide');
-    peek.classList.remove('loaded');      // opaque again — masks the restage
+    peek.classList.remove('loaded');      // opaque again: masks the restage
     snap.style.transform = msg.style.transform = 'translateY(0px)';
     if(ok) canvas.style.transform = peek.style.transform = `translateY(${dir*paneH()}px)`;
     else canvas.style.transform = 'translateY(0px)';
@@ -249,7 +249,7 @@ export function createNextSlide(cfg){
 
   // touch drags must reach the pointer handlers above (touch-action:none), but
   // if the card actually overflows (short landscape screens) native scrolling
-  // matters more than the gesture — re-checked whenever the screen changes.
+  // matters more than the gesture: re-checked whenever the screen changes.
   // The same observer releases a parked frame when the win card goes away.
   function onMsgChange(){
     if(msg.style.display === 'none'){

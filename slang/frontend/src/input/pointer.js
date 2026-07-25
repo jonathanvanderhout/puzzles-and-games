@@ -18,10 +18,10 @@ function pointer(e){
 
 // ---- camera peek: right-drag (mouse) or two-finger drag (touch) pans the
 // view to scout the level; on release the camera eases back to the player ----
-export let peek = null;          // {sx, sy, x0, y0} — drag origin + camera at grab
+export let peek = null;          // {sx, sy, x0, y0}: drag origin + camera at grab
 const touchPts = new Map();      // live touch pointers (two = peek gesture)
 // a mode transition (replay start/end, designer open) invalidates any gesture
-// in progress — drop the tracked fingers and the peek so nothing carries across
+// in progress: drop the tracked fingers and the peek so nothing carries across
 export function clearTouches(){ touchPts.clear(); peek = null; }
 // relative aiming: a drag can start ANYWHERE on screen, not just on the axolotl.
 // aimOrigin is where the finger went down; aimRest is the pouch's rest spot at
@@ -34,11 +34,11 @@ function canGrab(){
   if(G.state.mode==='resting' || G.state.mode==='grounded') return true;
   return G.state.mode==='flying' && nearSurface();
 }
-// peeking is a planning move: only while attached to a peg (apple) — that way
+// peeking is a planning move: only while attached to a peg (apple), that way
 // mid-flight taps stay unambiguous, so puffs always fire instantly with no
 // two-finger gesture watching to steal the first finger
 // the axolotl is "at rest": anchored to a peg, or settled still on a platform.
-// (aiming counts — you're anchored and lining up a shot.)
+// (aiming counts: you're anchored and lining up a shot.)
 export function axolotlAtRest(){
   if(G.state.mode==='resting' || G.state.mode==='aiming') return true;
   if(G.state.mode==='grounded'){ const v = G.head.linvel(); return Math.hypot(v.x, v.y) < 0.6; }
@@ -57,7 +57,7 @@ function clampCamY(y){
 function startPeek(sx, sy){
   if(G.state.mode==='aiming' && !G.autoPlan){ record('cancel'); cancelAim(); }
   peek = {sx, sy, x0:G.camX, y0:G.camY};
-  // panning while at rest parks the view — it won't snap back to the axolotl
+  // panning while at rest parks the view, it won't snap back to the axolotl
   // until it moves (launches / leaves its perch)
   if(axolotlAtRest()) G.camParked = true;
 }
@@ -83,7 +83,7 @@ function down(e){
     return;
   }
   if(e.button === 2){ if(canPeek()) startPeek(e.clientX, e.clientY); e.preventDefault(); return; }
-  if(peek) return;                       // panning — no aiming or puffing
+  if(peek) return;                       // panning: no aiming or puffing
   const p = pointer(e), t = G.head.translation();
   if(canGrab()){
     // grab & aim from anywhere: seed the pull at zero (aim == rest) so there's
@@ -151,7 +151,7 @@ window.addEventListener('pointerup', up);
 window.addEventListener('pointercancel', cancelPtr);
 cv.addEventListener('contextmenu', e=>e.preventDefault());   // right button = peek
 // --- keyboard flying (desktop): each arrow/WASD tap fires exactly one puff in
-// that direction — the keyboard twin of a single tap-puff. Costs a wind charge
+// that direction: the keyboard twin of a single tap-puff. Costs a wind charge
 // like tapping, so blue coins still gate flying. ---
 const PUFF_KEYS = {
   arrowleft:[-1,0], arrowright:[1,0], arrowup:[0,-1], arrowdown:[0,1],

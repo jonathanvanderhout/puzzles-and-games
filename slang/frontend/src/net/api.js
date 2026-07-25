@@ -1,4 +1,4 @@
-// api.js — talks to the Slang API (see ./api). Loaded as a classic script
+// api.js: talks to the Slang API (see ./api). Loaded as a classic script
 // before the game module; exposes a single global `SlangAPI`.
 //
 // Everything here is best-effort: if the server is down the game must play on,
@@ -13,7 +13,7 @@ export const SlangAPI = (function () {
   // one place (the proxy config), never here.
   const API_BASE = '/api';
 
-  // Curated word lists — MUST stay in sync with api/main.py so every name the
+  // Curated word lists: MUST stay in sync with api/main.py so every name the
   // client generates passes the server's validator.
   const ADJECTIVES = [
     'Swift', 'Quick', 'Brave', 'Clever', 'Lucky', 'Mighty', 'Jolly', 'Wild',
@@ -27,7 +27,7 @@ export const SlangAPI = (function () {
   ];
   const rand = arr => arr[Math.floor(Math.random() * arr.length)];
 
-  // last word bank the server gave us (see getWordBank) — cached so the name
+  // last word bank the server gave us (see getWordBank), cached so the name
   // picker still opens on a flaky connection
   const BANK_KEY = 'slang_word_bank';
 
@@ -67,7 +67,7 @@ export const SlangAPI = (function () {
     }
     getPublicName() { return this.user && this.user.public_name; }
     // whether this account is the admin (server-verified on every privileged
-    // call — this flag only decides which buttons to render)
+    // call: this flag only decides which buttons to render)
     isAdmin() { return !!(this.user && this.user.is_admin); }
 
     async initUser() {
@@ -77,7 +77,7 @@ export const SlangAPI = (function () {
           body: JSON.stringify({ secret_id: this.secretId }),
         });
       } catch (e) {
-        this.user = null;        // offline — game still fully playable
+        this.user = null;        // offline: game still fully playable
       }
       return this.user;
     }
@@ -92,7 +92,7 @@ export const SlangAPI = (function () {
     }
 
     // --- interaction tracking (fire-and-forget) ---
-    // extra: { timeMs, stats } — attempt duration + a small free-form blob
+    // extra: { timeMs, stats }, attempt duration + a small free-form blob
     // (apples collected, shots, endless height, …) stored alongside the event
     logInteraction(levelId, levelType, event, extra) {
       if (!levelId) return;
@@ -113,7 +113,7 @@ export const SlangAPI = (function () {
     // --- replays (the Watch Replays feed) ---
     // Upload one finished attempt's recording. Fire-and-forget like tracking:
     // the server may have storage switched off (returns stored:false) and the
-    // caller swallows failures — a replay is never worth interrupting play.
+    // caller swallows failures: a replay is never worth interrupting play.
     saveReplay(payload) {
       return this._fetch('/replays', {
         method: 'POST',
@@ -159,8 +159,8 @@ export const SlangAPI = (function () {
         body: JSON.stringify({ secret_id: this.secretId, title }),
       });
     }
-    // The level-name word bank. The server owns this list — it validates every
-    // title against it — so we never hard-code a copy; we just cache the last
+    // The level-name word bank. The server owns this list: it validates every
+    // title against it, so we never hard-code a copy; we just cache the last
     // one we were served, which is what lets the name picker open offline.
     async getWordBank() {
       const bank = await this._fetch('/word-bank');
@@ -171,7 +171,7 @@ export const SlangAPI = (function () {
       try { return JSON.parse(localStorage.getItem(BANK_KEY)) || null; } catch (e) { return null; }
     }
     // Thumbs-up a published community level (vote:false takes it back).
-    // Idempotent server-side — the (user, level) pair can only ever count once.
+    // Idempotent server-side: the (user, level) pair can only ever count once.
     voteLevel(levelId, vote = true) {
       return this._fetch(`/levels/${levelId}/vote`, {
         method: 'POST',
@@ -202,7 +202,7 @@ export const SlangAPI = (function () {
     }
     getAdminStats() { return this._fetch(`/admin/${this.secretId}/stats`); }
     // The shipped campaign (game levels). full=true so each entry carries its
-    // level_data — everything the game needs to build the level.
+    // level_data: everything the game needs to build the level.
     getGameLevels() { return this._fetch('/game-levels?full=true'); }
     getLevel(levelId) { return this._fetch(`/levels/${levelId}`); }
     getMyLevels() { return this._fetch(`/users/${this.secretId}/levels`); }
@@ -217,7 +217,7 @@ export const SlangAPI = (function () {
       try { localStorage.setItem('slang_secret_id', newId); } catch (e) { /* ignore */ }
       this.user = null;
       await this.initUser();       // load whatever account that id maps to
-      if (!this.user) {            // couldn't reach the server — roll back so we don't strand them
+      if (!this.user) {            // couldn't reach the server, roll back so we don't strand them
         this.secretId = prev;
         try { localStorage.setItem('slang_secret_id', prev); } catch (e) { /* ignore */ }
         throw new Error('Could not reach the server');
@@ -257,7 +257,7 @@ export const SlangAPI = (function () {
           <div id="nmCurrent" style="font-size:12.5px;opacity:.75;margin-bottom:16px"></div>
 
           <div style="text-align:left;font-size:11px;opacity:.6;margin-bottom:4px">
-            Display name — shown on levels you share</div>
+            Display name: shown on levels you share</div>
           <div id="nmName" style="font-size:22px;font-weight:700;color:var(--blue);
             background:var(--blue-bg);border:var(--card-bw) solid var(--card-border);border-radius:var(--r-md);
             padding:14px;margin-bottom:8px;letter-spacing:.5px;word-break:break-word"></div>
@@ -272,7 +272,7 @@ export const SlangAPI = (function () {
           <div style="border-top:1px solid var(--line);margin:18px 0 14px"></div>
 
           <div style="text-align:left;font-size:11px;opacity:.6;margin-bottom:5px">
-            Your ID — this is your account. Save it to sign in on another device,
+            Your ID: this is your account. Save it to sign in on another device,
             or paste an ID here to switch.</div>
           <div style="display:flex;gap:6px;margin-bottom:10px">
             <input id="nmId" readonly style="${inputCss}">
@@ -333,7 +333,7 @@ export const SlangAPI = (function () {
         this._setMsg(`Name set to ${name} ✓`, true);
       } catch (e) {
         const taken = /taken/i.test(e.message);
-        this._setMsg(taken ? 'That one’s taken — roll again!' : (e.message || 'Could not save'), false);
+        this._setMsg(taken ? 'That one’s taken, roll again!' : (e.message || 'Could not save'), false);
       } finally {
         save.textContent = old; save.disabled = false;
       }
@@ -362,7 +362,7 @@ export const SlangAPI = (function () {
         this._refreshCurrent();
         input.value = '';
         if (this._onChanged) this._onChanged(this.getPublicName());
-        this._setMsg(`Switched — you’re now ${this.getPublicName()}`, true, '#nmIdMsg');
+        this._setMsg(`Switched: you’re now ${this.getPublicName()}`, true, '#nmIdMsg');
       } catch (e) {
         this._setMsg(e.message || 'Could not switch', false, '#nmIdMsg');
       } finally {

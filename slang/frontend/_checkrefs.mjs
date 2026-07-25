@@ -1,6 +1,6 @@
 // Unresolved-reference checker: parse a module and report identifiers used as
 // references that are neither imported, declared somewhere in the module, nor a
-// known global. Catches the one error a Vite build silently ignores — a
+// known global. Catches the one error a Vite build silently ignores, a
 // forgotten import after moving a function out of main.js.
 //
 // Scope handling is deliberately module-wide (any declaration anywhere satisfies
@@ -107,5 +107,5 @@ if (byName.size) {
   for (const [n, ln] of [...byName].sort()) console.log(`  • ${n}  (first at line ${ln})`);
   process.exit(1);
 } else {
-  console.log(`OK ${FILE} — all references resolved (imports + declarations + globals).`);
+  console.log(`OK ${FILE}: all references resolved (imports + declarations + globals).`);
 }

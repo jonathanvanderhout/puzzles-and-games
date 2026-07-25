@@ -1,5 +1,5 @@
 // -------------------------------------------------------------------
-// Rendering — every-frame canvas drawing: the biome sky/trees (tree.js), the
+// Rendering, every-frame canvas drawing: the biome sky/trees (tree.js), the
 // obstacle blocks, spikes, polygons, portals, coins, apples, particles, the
 // aim/trajectory overlays, and the axolotl itself.
 // -------------------------------------------------------------------
@@ -17,7 +17,7 @@ import { clampAim } from '../game/mechanics.js';
 import { levelScore } from '../ui/hud.js';
 import { makeSprite } from './sprites.js';
 
-// pre-rendered sprites for anything a level can hold dozens of — the coins'
+// pre-rendered sprites for anything a level can hold dozens of, the coins'
 // spin bakes to a 48-cell loop, the rest are a single cell each
 const SPR = {
   coin:      makeSprite((c,r,ph)=>drawCoin(c,0,0,r,{spin:ph}),     {r:10, pad:1.35, frames:48}),
@@ -30,7 +30,7 @@ const SPR = {
 // ---- texture stamps -------------------------------------------------------
 // paintMaterial regenerates its procedural speckle/plank/bramble work from a
 // deterministic seed, so re-running it every frame produces the exact same
-// pixels — measured as the main source of dropped frames once the desktop wide
+// pixels: measured as the main source of dropped frames once the desktop wide
 // view multiplied the on-screen texture area. Every shape whose GEOMETRY is
 // fixed (blocks, designer polys, fly spikes, wall tiles, the thorn slab) is
 // therefore rasterised ONCE into an offscreen canvas and stamped with a single
@@ -50,7 +50,7 @@ function makeStamp(w, h, fn){
 
 // fly-mode spike block: a dark slab fringed with thorns on every side, matching
 // the ground-thorn palette so it reads instantly as "deadly, don't touch".
-// Some slabs patrol sideways — the stamp rides s.x/s.y each frame.
+// Some slabs patrol sideways: the stamp rides s.x/s.y each frame.
 const spikeStamps = new WeakMap();
 export function drawFlySpike(s){
   const w=s.hw*2*S, h=s.hh*2*S;
@@ -102,7 +102,7 @@ export function drawBlock(b){
 }
 
 const polyStamps = new WeakMap();
-// fly-wall tiles + the endless thorn slab are keyed by value, not object —
+// fly-wall tiles + the endless thorn slab are keyed by value, not object,
 // small Maps with an eviction cap (see their call sites in draw())
 const wallStamps = new Map(), slabStamps = new Map();
 export function drawPolyBody(pb){
@@ -146,13 +146,13 @@ export function draw(now){
   ctx.save();
   ctx.translate(-G.camX*S, -G.camY*S);    // camera (x scrolls only in big levels)
 
-  // viewport bounds (metres, small margin) — anything static that sits fully
+  // viewport bounds (metres, small margin): anything static that sits fully
   // outside is skipped, which is what keeps big scrolling levels cheap
   const vx0 = G.camX - 1, vx1 = G.camX + mx() + 1;
   const vy0 = G.camY - 1, vy1 = G.camY + my() + 1;
   const onScreen = (x, y, m=0) => x > vx0-m && x < vx1+m && y > vy0-m && y < vy1+m;
 
-  // the support structures — trunks/spires/kelp climb the world, one branch per peg
+  // the support structures: trunks/spires/kelp climb the world, one branch per peg
   Tree.draw(ctx, {camX: G.camX, camY: G.camY, viewW:mx(), viewH:my(), groundY:G.lvlH,
                   trunks:G.TRUNKS, S, branches: G.branches, biome: G.biome, t:now});
 
@@ -170,9 +170,9 @@ export function draw(now){
       ctx.fillStyle='rgba(255,255,255,.25)';
       ctx.fillText(`${h} m`, G.camX*S + 8, yw*S - 4);
     }
-    // (the ground thorns are drawn AFTER the apples/coins — see below — so
+    // (the ground thorns are drawn AFTER the apples/coins, see below, so
     // anything the rising mass has reached sinks behind it)
-    // fly mode's thick side walls, one screen-tall stone tile at a time — a
+    // fly mode's thick side walls, one screen-tall stone tile at a time, a
     // single 1000 m slab would dilute paintMaterial's texture to nothing (and
     // the per-tile seed keeps the stonework stable as the camera scrolls)
     if(G.endlessKind==='fly'){
@@ -182,7 +182,7 @@ export function draw(now){
         const ty0 = i*th, ty1 = Math.min((i+1)*th, my());
         if(ty1 <= ty0) continue;
         for(const [wx, seed] of [[0, i*13.7+1], [G.lvlW-p, i*13.7+2]]){
-          // each tile's stonework is seed-stable — stamp it once (keyed on
+          // each tile's stonework is seed-stable: stamp it once (keyed on
           // seed + height: the last tile above the floor is shorter)
           const key = `${seed}:${(ty1-ty0).toFixed(3)}`;
           let st = wallStamps.get(key);
@@ -193,7 +193,7 @@ export function draw(now){
               paintMaterial(g, 'stone', path, {x0:0, y0:0, x1:tw, y1:tth}, S, {seed});
             });
             wallStamps.set(key, st);
-            // the shaft is endless — don't hoard tiles the climb left behind
+            // the shaft is endless: don't hoard tiles the climb left behind
             if(wallStamps.size > 24) wallStamps.delete(wallStamps.keys().next().value);
           }
           ctx.drawImage(st, wx*S, ty0*S, p*S, (ty1-ty0)*S);
@@ -202,7 +202,7 @@ export function draw(now){
     }
   }
 
-  // tutorial labels (admin-authored levels) — flat text painted into the world
+  // tutorial labels (admin-authored levels): flat text painted into the world
   // behind everything playable, so they read as signage, not UI
   for(const tx of G.texts){
     const size = tx.size || 0.7;
@@ -220,7 +220,7 @@ export function draw(now){
   // fly-mode spike blocks (drawn before coins so a coin in the gap reads clearly)
   for(const s of G.spikes) if(onScreen(s.x, s.y, Math.max(s.hw, s.hh)+1)) drawFlySpike(s);
 
-  // designer polygons — drawn at their live physics pose
+  // designer polygons: drawn at their live physics pose
   for(const pb of G.polyBodies) drawPolyBody(pb);
 
   // material balls, at their live pose (rotation shows via the material marks)
@@ -251,7 +251,7 @@ export function draw(now){
     }
   }
 
-  // enemy balls at their live physics pose — kind picks the critter: ghosts
+  // enemy balls at their live physics pose, kind picks the critter: ghosts
   // waft (no spin, pupils on the player), jumpers telegraph their wind-up
   for(const cb of G.circleBodies){
     const bt = cb.body.translation();
@@ -272,7 +272,7 @@ export function draw(now){
     const gated = [
       ...G.polyBodies.map(b=>({b, dy:0})),
       ...G.ballBodies.map(b=>({b, dy:0})),
-      // enemy balls have a face — float the badge just above it, not over it
+      // enemy balls have a face: float the badge just above it, not over it
       ...G.circleBodies.map(b=>({b, dy: -(b.def.r||0.45) - 0.4})),
     ].filter(g=>g.b.def.cost);
     if(gated.length){
@@ -285,14 +285,14 @@ export function draw(now){
     }
   }
 
-  // teleport portals — warm rings, one colour per pair
+  // teleport portals: warm rings, one colour per pair
   for(let i=0;i<G.portals.length;i++){
     const col = PORTAL_COLS[i%PORTAL_COLS.length];
     for(const end of [G.portals[i].a, G.portals[i].b])
       drawPortalRing(ctx, end.x*S, end.y*S, PORTAL_R*S, col, G.ticks*0.04);
   }
 
-  // exit: round burrow door (levels) — swings open + shines yellow on a win
+  // exit: round burrow door (levels), swings open + shines yellow on a win
   if(G.exit){
     let doorOpen = 0;
     if(G.outro && G.outro.kind==='win') doorOpen = Math.min(G.outro.t/(G.outro.dur*0.45), 1);
@@ -323,7 +323,7 @@ export function draw(now){
     }
   }
 
-  // coins — grabbed by flying through, so they spin to read as "pick me up"
+  // coins: grabbed by flying through, so they spin to read as "pick me up"
   for(const c of G.coins){
     if(!onScreen(c.x, c.y)) continue;
     const sprite = c.type==='wind' ? SPR.windCoin : SPR.coin;
@@ -334,14 +334,14 @@ export function draw(now){
     }
   }
 
-  // ground thorns (endless) — same look as every other thorny hazard: a
+  // ground thorns (endless), same look as every other thorny hazard: a
   // thorn-material slab with the spike fringe on top, spanning the whole floor
   // (0..lvlW) so it stays put when fly mode scrolls horizontally. The base
   // rides G.spikeBase (fling's floor climbs after the first launch) and the
   // mass below fills down to the original ground; the texture bounds are
   // pinned to the moving surface so the brambles ride up with it instead of
   // reshuffling. Drawn over the apples and coins so pegs the rising mass has
-  // swallowed sink behind it — the axolotl (drawn later) stays in front.
+  // swallowed sink behind it: the axolotl (drawn later) stays in front.
   if(G.gameMode==='endless'){
     const tip = (G.spikeBase-SPIKE_H)*S, base = G.spikeBase*S, w = 0.6*S, end = G.lvlW*S;
     ctx.beginPath();
@@ -372,7 +372,7 @@ export function draw(now){
     }
   }
 
-  // wind streaks — short trailing lines along the gust direction
+  // wind streaks: short trailing lines along the gust direction
   ctx.lineCap = 'round';
   for(const w of G.winds){
     ctx.beginPath();
@@ -391,7 +391,7 @@ export function draw(now){
   }
   ctx.globalAlpha = 1;
 
-  // gate-burst shards — flat spinning fragments in the gate's material colour
+  // gate-burst shards: flat spinning fragments in the gate's material colour
   for(const s of G.shards){
     ctx.save();
     ctx.translate(s.x*S, s.y*S);
@@ -426,7 +426,7 @@ export function draw(now){
   }
 
   // aim trajectory preview (mirrors real launch + gravity + air drag);
-  // no guide in endless mode — you climb on skill alone (the AI shows its work)
+  // no guide in endless mode: you climb on skill alone (the AI shows its work)
   if(G.state.mode==='aiming' && (G.gameMode!=='endless' || G.autoPlan)){
     const peg=G.state.peg, a=clampAim();
     let dx=peg.x-a.x, dy=peg.y-a.y, d=Math.hypot(dx,dy)||1e-3;
@@ -448,7 +448,7 @@ export function draw(now){
     }
   }
 
-  // the axolotl — its tongue replaces the rope
+  // the axolotl: its tongue replaces the rope
   {
     let axState = 'grounded', tongue = null, tension = 0;
     if(G.state.mode==='resting' || G.state.mode==='aiming'){
@@ -476,7 +476,7 @@ export function draw(now){
   // biome weather in front of the world (snow / spores / bubbles)
   Tree.drawFront(ctx, {w:W, h:H, camX: G.camX, camY: G.camY, S, biome: G.biome, t:now});
 
-  // the world does not exist outside the designed level box — paint the void
+  // the world does not exist outside the designed level box, paint the void
   // black so the edge reads as an edge. Only ever visible in the desktop wide
   // view: the phone-format camera never sees past the bounds (all four rects
   // are empty there). Endless modes climb forever, so their sky stays open.
@@ -492,7 +492,7 @@ export function draw(now){
     }
   }
 
-  // wind-puff charges — one pip per remaining tap (screen space, top-left)
+  // wind-puff charges: one pip per remaining tap (screen space, top-left)
   {
     ctx.font = '15px system-ui,sans-serif'; ctx.textAlign = 'left';
     ctx.globalAlpha = G.puffs > 0 ? 1 : 0.35;

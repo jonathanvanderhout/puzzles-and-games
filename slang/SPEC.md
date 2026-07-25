@@ -1,29 +1,29 @@
-# Axolotl Apple Climb — Product & Technical Specification
+# Axolotl Apple Climb: Product & Technical Specification
 
 This document specifies a complete product: a free, browser-based 2D physics
 game with an online backend. It is written to be handed to a developer (or an
-AI) with **no other context**. Everything needed to rebuild the product —
+AI) with **no other context**. Everything needed to rebuild the product,
 gameplay rules, tuning values, data shapes, server behaviour, UI flows, and
-deployment — is described here. It deliberately contains **no code**.
+deployment, is described here. It deliberately contains **no code**.
 
 ---
 
 ## 1. Product overview
 
 **Elevator pitch.** You are an axolotl with a stretchy tongue. Latch onto an
-apple, pull back, let go — the sling fires you *through* the anchor point and
+apple, pull back, let go, the sling fires you *through* the anchor point and
 momentum does the rest. Sling from apple to apple to climb.
 
 The product has four player-facing pillars:
 
-1. **Continuous modes** — infinite, procedurally generated climbs
+1. **Continuous modes**: infinite, procedurally generated climbs
    ("Fling" and "Fly"), each with a personal best height.
-2. **Levels** — a hand-built shipped campaign, community-published levels,
+2. **Levels**: a hand-built shipped campaign, community-published levels,
    and the player's own creations, all with completion/star tracking.
-3. **A level editor** — a rich desktop-style designer. Players save drafts,
+3. **A level editor**: a rich desktop-style designer. Players save drafts,
    must beat their own level to unlock publishing, and publish under a
    curated three-word name.
-4. **Watch replays** — a TikTok/Shorts-style feed of other players' recorded
+4. **Watch replays**: a TikTok/Shorts-style feed of other players' recorded
    runs (wins and wipeouts), re-simulated deterministically on the real game
    engine, plus per-run shareable MP4 export.
 
@@ -38,7 +38,7 @@ and can transfer their account to another device by copying the secret ID.
 
 **Tone and art.** Flat, friendly, hand-drawn-feeling vector art rendered
 procedurally on canvas. No lighting, gradients-as-shading, bevels or sheens
-on game materials — flat fill + procedural texture + outline. UI effects are
+on game materials, flat fill + procedural texture + outline. UI effects are
 understated: static badges, soft sine-wave chimes; visual exuberance is
 reserved for in-world physics events (bursts, shards, shockwaves).
 
@@ -48,14 +48,14 @@ reserved for in-world physics events (bursts, shards, shockwaves).
 
 Two components, one deployable image:
 
-- **Frontend** — a single-page browser game. Vanilla JS ES modules, bundled
+- **Frontend**: a single-page browser game. Vanilla JS ES modules, bundled
   by a standard bundler. One HTML page, one canvas, DOM for all chrome/UI.
   Physics via a 2D rigid-body engine compiled to WebAssembly (the reference
   implementation uses Rapier2D; the requirement is: rigid bodies with
   fixed/dynamic/kinematic types, ball & triangle colliders, collision
   groups, revolute joints with motors, ray casts, per-collider friction/
   restitution/density with min/max combine rules, and a fixed timestep).
-- **API** — a small Python HTTP service (FastAPI-style) over a single SQLite
+- **API**: a small Python HTTP service (FastAPI-style) over a single SQLite
   database file. Deliberately dependency-light. Serves level sharing,
   interaction telemetry, replays, users, and admin surfaces.
 
@@ -78,7 +78,7 @@ flows (rename, publish, account switch) surface errors.
 
 - Physics world units are **metres**; rendering is **50 px per metre** at
   base scale. Gravity points **down = +y** (y grows downward).
-- Base (design-format) world size: **9.6 m wide × 16 m tall** — exactly one
+- Base (design-format) world size: **9.6 m wide × 16 m tall**, exactly one
   phone screen (480×800 px). Hand-built levels may be larger (up to
   96×96 m); the camera then scrolls. Desktop wide view enlarges the
   *viewport*, never the world.
@@ -100,21 +100,21 @@ rest). Default radius 0.3 m. It carries friction, restitution, air drag
 
 The character is always in exactly one of these states:
 
-- **resting** — hanging from a "peg" (an apple or wood stub) by the tongue.
+- **resting**: hanging from a "peg" (an apple or wood stub) by the tongue.
   The tongue is a soft constraint: no force until stretched past its rest
   length (0.8 m), then a spring (stiffness 40, with radial damping ≈
   0.45 × critical) that can only *pull*, never push. If a moving anchor
   stretches it past rest + max-stretch, the tongue slips off cleanly (no
   yank) and the character goes to flying.
-- **aiming** — the player is dragging. The body becomes kinematic and is
+- **aiming**: the player is dragging. The body becomes kinematic and is
   dragged to the clamped aim point. While aiming, the body's collider is
   "ghosted" (collides with nothing) so the kinematic body can't shove
   dynamic objects with infinite force; geometric clamping keeps it out of
   solids instead (see 3.5).
-- **flying** — ballistic, after a launch or slip.
-- **grounded** — rolled to a stop somewhere (speed < 0.5 m/s sustained for
+- **flying**: ballistic, after a launch or slip.
+- **grounded**: rolled to a stop somewhere (speed < 0.5 m/s sustained for
   0.4 s); can be grabbed in place.
-- **done** — the run ended (win or death).
+- **done**: the run ended (win or death).
 
 ### 3.4 Grab, aim, launch
 
@@ -123,7 +123,7 @@ The character is always in exactly one of these states:
   within 0.45 m of a surface) a drag begins aiming; if it is loose in the
   air, a tap fires a wind puff (3.6).
 - **Relative aiming**: the drag can start anywhere on screen. The pull is
-  the drag *delta* applied from the character's rest position — the finger
+  the drag *delta* applied from the character's rest position, the finger
   never needs to cover the character.
 - **Anchoring**: from a peg, the tongue keeps its rest length. Otherwise the
   anchor is the nearest point on any solid surface: the floor, the ceiling
@@ -138,7 +138,7 @@ The character is always in exactly one of these states:
   speed = `tension × launchPower`. A pull with < 0.05 m tension just lets
   go (re-attach if on a peg, else grounded). Each real launch increments a
   per-attempt shot counter.
-- **Harvesting**: launching *off* an apple kills that apple — it breaks
+- **Harvesting**: launching *off* an apple kills that apple, it breaks
   free, tumbles away under gravity and fades out. Wood pegs are permanent
   structure and survive launches. The just-launched-from peg only becomes
   catchable again after the character passes through its catch radius and
@@ -163,7 +163,7 @@ corners. Only the into-surface component of motion is cancelled.
 ### 3.6 Wind puffs
 
 A limited resource for mid-air steering. Tapping while flying (further than
-1.5 m from the character — closer is a dead zone with no clear direction)
+1.5 m from the character, closer is a dead zone with no clear direction)
 spends one puff: an impulse of 7.3 m/s Δv toward the tap, plus a stream of
 wind-streak particles spawned upwind and a filtered-noise "whoosh". Puffing
 while grounded pops the character back to flying. Out of puffs → a dull
@@ -208,15 +208,15 @@ ride along each tick.
 
 Dynamic circles (default r 0.45), deadly on touch, in four kinds:
 
-- **passive** — a free-rolling spiked boulder, no brain.
-- **ghost** — no gravity, no collisions (passes through walls); drifts
+- **passive**: a free-rolling spiked boulder, no brain.
+- **ghost**: no gravity, no collisions (passes through walls); drifts
   toward the player at 1.35 m/s with a gentle perpendicular sway
   (per-enemy phase so packs don't sync), steering by velocity-lerp 0.04 per
   tick. Stops chasing when the run is over.
-- **rolly** — passive plus a motor: when resting on a surface (short
+- **rolly**, passive plus a motor: when resting on a surface (short
   downward ray test) it torques toward the player, angular acceleration
   26 rad/s², top spin 9 rad/s.
-- **jumper** — heavy damping so it sits still; when the player comes within
+- **jumper**: heavy damping so it sits still; when the player comes within
   4.2 m and it is grounded, it telegraphs an aim wind-up for 48 ticks
   (visibly tracking the player), then launches itself ballistically to land
   on the player after ~0.55 s (speed capped at 12.5 m/s), then a 75-tick
@@ -225,7 +225,7 @@ Dynamic circles (default r 0.45), deadly on touch, in four kinds:
 Enemy balls collide with everything including wood pegs (wood pegs carry a
 small enemy-only collider so balls can be blocked, parked on, or ramped by
 them); the player's collision with enemies is *not* physical (they'd be
-"physics toys") — the kill check is purely distance-based.
+"physics toys"), the kill check is purely distance-based.
 
 ### 3.11 Teleport portals
 
@@ -234,13 +234,13 @@ Portals come in pairs (A ⇄ B, trigger radius 0.55 m). Any of: the player
 ones) whose centre enters one ring pops out of the other with velocity
 intact, with spark particles at both ends and a warp chirp. Each body
 remembers the exit ring and cannot re-teleport until it has fully left it
-(release radius = trigger radius — any gap would create a dead band).
+(release radius = trigger radius, any gap would create a dead band).
 
 ### 3.12 Unlock gates
 
 Any placed polygon, material ball, or enemy ball may carry a **cost** (a
 positive integer). The moment the level score (lit apples + collected red
-coins) reaches that cost, the object is removed from the world — a
+coins) reaches that cost, the object is removed from the world, a
 threshold, not a spend. Removal is celebrated: a shockwave ring, a spray of
 spinning shards in the material's colour scaled to the shape's footprint, a
 warm spark burst, and a soft two-note downward chime over a mellow noise
@@ -281,17 +281,17 @@ The win screen shows: points got/total, shots used, winds used, time. A
   bounds; frozen while aiming (the world must not slide under the finger);
   smoothed by exponential lerp (factor 0.08/tick).
 - Endless: ratchets upward only (downward only during a real fall), keeping
-  the character at 58% down the screen so the space above — where the next
-  jump goes — dominates. Fly mode also scrolls horizontally (not while
+  the character at 58% down the screen so the space above, where the next
+  jump goes, dominates. Fly mode also scrolls horizontally (not while
   aiming).
 - **Peek**: two-finger drag (touch) or right-drag (mouse) pans to scout,
   with 2.5× gain, only while at rest (anchored, aiming, or settled). While
-  at rest, panning "parks" the camera — it holds until the character
+  at rest, panning "parks" the camera, it holds until the character
   actually moves. Release eases the camera home.
 - If the viewport outgrows the level (wide view): X centres the level,
   Y anchors the ground to the bottom edge; toggling glides, never snaps.
 
-### 3.16 Tunable parameters (the "feel" — treat as spec)
+### 3.16 Tunable parameters (the "feel": treat as spec)
 
 | Group | Parameter | Default | Range |
 |---|---|---|---|
@@ -332,7 +332,7 @@ A hand-built level consists of: world size (w×h m), a biome (visual style
 only), pegs (start peg first; types apple/wood/wind; optional patrol), an
 exit, legacy rectangular blocks (AABBs with optional material), polygons,
 material balls, enemy balls, portal pairs, coins (red/wind, optional
-patrol), and optional tutorial **text labels** (position, text, size —
+patrol), and optional tutorial **text labels** (position, text, size,
 draw-only, no physics; an admin-only feature, see §8.4).
 
 Polygons and material balls carry: material, body type (static / dynamic /
@@ -361,7 +361,7 @@ internal fractures and frost sparkles; bouncy gets soft candy stripes;
 thorns get dark mottling, bramble scratches, and a spiked fringe drawn
 outward along the outline (winding-aware so concave notches point
 correctly). Textures for static geometry are rasterised once to offscreen
-canvases and stamped per frame (performance requirement — re-painting
+canvases and stamped per frame (performance requirement, re-painting
 procedural textures every frame is the top frame-drop source at desktop
 sizes); dynamic bodies stamp in local space and ride their transform.
 
@@ -385,7 +385,7 @@ Home screen offers: **Continuous** (opens a selector listing the endless
 modes), **Levels** (opens the level browser), **Watch replays**, plus
 "Make a level" and Settings. The continuous-mode registry is data-driven:
 each entry has a key, display name, one-line description, card icon, and an
-"auto-climber applies" flag — adding a mode must require only a registry
+"auto-climber applies" flag, adding a mode must require only a registry
 entry plus generator logic, no UI wiring.
 
 ### 5.2 Fling (endless, default)
@@ -396,7 +396,7 @@ entry plus generator logic, no UI wiring.
   (mostly pairs), thinning over the first 60 m of climb; per peg the type
   roll is 15% wood, 9% wind, 76% apple; vertical step grows from ~1.2–2 m
   to ~3.4–5 m at full sparseness.
-- After the **first launch**, a thorn floor rises forever at 0.5 m/s — no
+- After the **first launch**, a thorn floor rises forever at 0.5 m/s, no
   camping. Touching it kills.
 - Score: apples collected; **height** in metres (start hang point = 0) is
   the headline number with a persistent local best.
@@ -434,11 +434,11 @@ angle (88 steps across the upward arc) × tension (7 steps), simulating each
 shot with the *same* integration as the physics (gravity + air drag Euler at
 60 Hz, 240 ticks), rejecting arcs that clip walls or the rising thorns, and
 take the one catching the best target (highest peg, wind apples worth a
-bonus detour — bigger when puff stock ≤ 3). If nothing is reachable but
+bonus detour, bigger when puff stock ≤ 3). If nothing is reachable but
 puffs remain, launch straight up at full stretch and steer mid-air: every 6
 ticks (throttled), if the current arc catches nothing, spend one puff on the
 best direction found by the same sweep. The pull-back animates in (~0.57 s,
-ease-out) then holds briefly and releases — it looks like a player.
+ease-out) then holds briefly and releases, it looks like a player.
 Grounded with no reachable target: puff toward one, or straight up to buy
 time when the thorns are closing in. Nothing left → toggle itself off.
 
@@ -459,15 +459,15 @@ attached to the first peg (which counts as lit). Win = reach the exit
 One persistent top app bar over a swappable view area. Views: **home**,
 **play**, **levels** (browser), **modes** (continuous selector), **watch**,
 **settings**. The bar: Back arrow (hidden on home; from Play it returns to
-the selector you launched from — level browser or continuous selector — or
+the selector you launched from, level browser or continuous selector, or
 back to the editor when playtesting), a centre label (level/mode name) plus
 the live tally, play-only actions (wide view toggle, Auto, Restart), and an
 always-present fullscreen toggle. The simulation pauses (world stays warm)
 whenever neither Play nor Watch is visible. Escape backs out of overlay-ish
 views; R restarts.
 
-HUD tallies in the bar: levels — "Level i/n · 🍎 got/total" (a globe icon
-for community levels, TEST while playtesting); endless — "🍎 n · Height h m
+HUD tallies in the bar: levels, "Level i/n · 🍎 got/total" (a globe icon
+for community levels, TEST while playtesting); endless: "🍎 n · Height h m
 · Best b m".
 
 ### 6.2 Home
@@ -475,7 +475,7 @@ for community levels, TEST while playtesting); endless — "🍎 n · Height h m
 Brand block (axolotl mark, title, tag "Sling, climb, and don't let go."),
 three big mode cards (Continuous / Levels / Watch replays), a footer row
 (Make a level, Settings), best-climb stat, and a crawlable "fine print"
-about section (what it is, how to play, modes) — the page's only real SEO
+about section (what it is, how to play, modes), the page's only real SEO
 text. Full Open Graph / Twitter-card / JSON-LD VideoGame metadata.
 
 ### 6.3 Level browser
@@ -509,7 +509,7 @@ actions (Watch replay, Share video, Share level, Levels, Edit level), a
 "video ready" row after an export, and an Upvote row (community levels
 only, one vote per account, idempotent). Death: short message + Try again.
 Buttons shown strictly per context (e.g. Publish only on beating your own
-unpublished draft; Share level only for server-published levels — it copies/
+unpublished draft; Share level only for server-published levels, it copies/
 shares a `?level=<id>` deep link).
 
 **Next-level slide**: from the win screen the whole pane can be pulled away
@@ -523,7 +523,7 @@ of the pane height.
 
 ### 6.5 Settings
 
-Sound mute toggle, profile (see below), and — admin only — a Statistics
+Sound mute toggle, profile (see below), and, admin only, a Statistics
 modal (§8.3 client side).
 
 **Profile modal**: shows the current public name; "Roll" generates
@@ -536,7 +536,7 @@ field (rolls back safely if the server is unreachable).
 ### 6.6 Desktop wide view
 
 A toggle (only on screens ≥700×500) makes the canvas fill the entire area
-under the bar; the backing store is resized so world scale is unchanged —
+under the bar; the backing store is resized so world scale is unchanged,
 you *see more*, nothing gets bigger. The camera anchors the horizontal
 centre and bottom edge through the size change so toggling reveals the
 world around the current framing. Frosted-glass blur on the end screen is
@@ -567,9 +567,9 @@ on icon buttons and cards.
 
 In levels mode, every attempt records: a **snapshot** of the entire tuning
 table (all §3.16 values incl. material overrides), an **event list**, and
-the **end tick**. Events are the human inputs only — grab, aim-move,
+the **end tick**. Events are the human inputs only, grab, aim-move,
 cancel, release (each with world coordinates), puff (with direction point
-and strength multiplier) — each stamped with the tick count at DOM-event
+and strength multiplier), each stamped with the tick count at DOM-event
 time. Win or death freezes the recording; a fresh attempt discards the
 previous one (the end screen's replay is always the run just shown).
 
@@ -581,7 +581,7 @@ level, and injects each event just before the tick that increments past its
 stamp. Same build + same level ⇒ the physics re-simulates exactly. Input is
 locked during playback; a REPLAY badge floats over the canvas and clicking
 it (or R) bails out. If the sim sails >120 ticks past the recorded end
-without finishing, it has diverged — bail to a friendly end screen.
+without finishing, it has diverged, bail to a friendly end screen.
 
 ### 7.3 Server replays
 
@@ -589,17 +589,17 @@ After every win **and death** in levels mode (not tests, not replays), the
 client fire-and-forgets the recording to the server along with a **snapshot
 of the level exactly as played** (levels get edited/deleted; a replay must
 not care), title, points/total, time, star, won. The server may decline
-(storage off / too big) — the client never surfaces this.
+(storage off / too big), the client never surfaces this.
 
 ### 7.4 Watch feed
 
-A shorts-style feed on the real engine (one canvas, one world — opening the
+A shorts-style feed on the real engine (one canvas, one world, opening the
 feed borrows the play canvas; closing restores the previous game state and
 tuning exactly):
 
 - **Vertical axis**: levels. The server's feed endpoint returns one card
-  per level with ≥1 replay — featured levels first, then most recent replay
-  activity — each carrying its **hero run** (best-run ordering: victories
+  per level with ≥1 replay, featured levels first, then most recent replay
+  activity, each carrying its **hero run** (best-run ordering: victories
   first, then starred, then fastest, newest tiebreak). Cards autoplay their
   hero; further pages append as the viewer nears the end of the loaded
   window (deduplicated; window wraps around).
@@ -611,9 +611,9 @@ tuning exactly):
   replay is staged behind an opaque peek card that uncovers the moment it's
   loaded; the sim holds on its first frame until the slide lands. Cancelled
   drags restage the outgoing run (deterministic playback can't resume
-  mid-run — it restarts).
+  mid-run, it restarts).
 - Overlay info: level title, "Play this level" button (drops the viewer
-  into that level for real — campaign replays map to the shipped level so
+  into that level for real, campaign replays map to the shipped level so
   progress works; anything else plays the embedded snapshot), creator/run
   count byline, player name + run x/y, chips (points, ★, won/wiped out),
   and a progress hairline driven by sim ticks (not wall time).
@@ -627,7 +627,7 @@ An **offline render**, not a screen capture, available only where
 WebCodecs + OfflineAudioContext exist. The replay is stepped tick-by-tick
 as fast as the machine allows; each tick renders one canvas frame,
 composited into a 9:16 short-form frame (black title band with the game
-title, game render below) and encoded at exactly tick/60 s — perfectly
+title, game render below) and encoded at exactly tick/60 s, perfectly
 smooth 60 fps regardless of machine performance. Audio: the sfx synth is
 retargeted at an offline audio context whose clock reads the tick counter,
 so every chime lands sample-accurately. Encode ladder: 3× render
@@ -643,7 +643,7 @@ download ("axolotl-run.mp4"). Leaving the play view aborts an export.
 
 A separate page tiles 20 iframes of the app in `?wall=1` mode: chromeless,
 input-disabled, each autoplaying random server replays forever (tiles
-desynced at boot), with an aggregate FPS meter — a deliberate 20-worlds
+desynced at boot), with an aggregate FPS meter, a deliberate 20-worlds
 load test.
 
 ---
@@ -652,7 +652,7 @@ load test.
 
 A fullscreen desktop-style designer with its own canvas, right-hand menu,
 and context menu. Opening always resumes the in-progress draft (in-memory,
-mirrored to localStorage) — playing other levels never clobbers your work;
+mirrored to localStorage), playing other levels never clobbers your work;
 loading a different level is an explicit act via the importer.
 
 ### 8.1 Canvas and tools
@@ -671,7 +671,7 @@ loading a different level is an explicit act via the importer.
   peg type + static/kinematic; coin type + static/kinematic; text body +
   size; patrol speed, loop toggle, draggable ◆ waypoint handles, add
   waypoint.
-- Context menu (right-click): everything contextual — add/remove vertices,
+- Context menu (right-click): everything contextual, add/remove vertices,
   duplicate, delete, flip H/V (H/V keys), rotate 45° (R), body/type
   switches, patrol waypoints, remove pin/arm, "make this the start" for
   pegs, add-object-here entries on empty space.
@@ -685,9 +685,9 @@ loading a different level is an explicit act via the importer.
 - **Save** persists to the local list (keyed by name) *and* syncs to the
   server as a draft (creating it the first time and remembering the server
   id; offline saves retry on the next save). A fresh save marks the level
-  un-beaten — it must be re-won before (re)publishing.
+  un-beaten, it must be re-won before (re)publishing.
 - **Publish** requires, in order: saved to the server, a valid word-bank
-  name (§9.3 — the name-builder modal opens right there if needed), and
+  name (§9.3, the name-builder modal opens right there if needed), and
   **you have beaten this level** (client-enforced honesty gate). Publishing
   from the win screen (after beating your own draft) follows the same path.
   New drafts open pre-named with three random bank words.
@@ -700,7 +700,7 @@ Level titles are **not free text**. A title is exactly three words from a
 server-owned word bank (~140 words in five groups: Describing / Doing /
 Creatures / Places / Things), any order, repeats allowed. The picker
 renders whatever the server serves (cached in localStorage for flaky
-connections; with no bank ever seen, naming — and thus publishing — is
+connections; with no bank ever seen, naming, and thus publishing, is
 unavailable). UI: three slots, click a slot to re-aim it, word chips by
 category, search filter, 🎲 random, existing names come back pre-selected.
 Admins are exempt: they may name levels freely (≤60 chars).
@@ -724,42 +724,42 @@ create on first touch).
 
 ### 9.1 Storage layers
 
-1. **Game levels** — the shipped campaign: one JSON file per level on disk
+1. **Game levels**, the shipped campaign: one JSON file per level on disk
    (`game_levels/<slug>.json`), read-only to the API (a separate offline
    tool writes them). Document shape: `{title, order, updated_at?,
    level_data}`; slug = filename. Served from an in-process cache keyed on
    a stat() snapshot of the directory so offline edits appear without
    restart. Slugs validated `^[a-z0-9]+(-[a-z0-9]+)*$`, ≤64 chars
    (filesystem/traversal safety).
-2. **User levels** — community submissions in SQLite.
-3. **Interactions** — append-only telemetry of every load/death/reset/
+2. **User levels**: community submissions in SQLite.
+3. **Interactions**: append-only telemetry of every load/death/reset/
    complete.
-4. **Replays** — append-only finished-attempt recordings.
+4. **Replays**: append-only finished-attempt recordings.
 
 ### 9.2 Data model (SQLite)
 
 - `users(id, secret_id UNIQUE, public_name, created_at)`
 - `levels(id, level_id UNIQUE, creator_id→users, title, level_data JSON,
   published 0/1 default 0, featured 0/1, votes counter, created_at,
-  updated_at)` — `level_id` is an 8-char lowercase-alphanumeric public id,
+  updated_at)`, `level_id` is an 8-char lowercase-alphanumeric public id,
   collision-checked. `votes` is a denormalised counter; `level_votes` is
   the source of truth (rebuilt at boot).
-- `level_votes(user_id, level_id, created_at, PK(user_id, level_id))` —
+- `level_votes(user_id, level_id, created_at, PK(user_id, level_id))`:
   one thumbs-up per player per level by construction.
 - `interactions(id, user_id, level_id, level_type, event, time_ms, star,
-  stats JSON, created_at)` — level_type ∈ {game, user}; event ∈ {load,
+  stats JSON, created_at)`, level_type ∈ {game, user}; event ∈ {load,
   death, reset, complete}. `star` is denormalised at insert time: a
   complete whose stats carry `apples ≥ apples_total > 0`.
 - `level_stats(level_id, level_type, deaths, resets, completes, stars,
-  timed_completes, sum_time_ms, best_time_ms, PK(level_id, level_type))` —
+  timed_completes, sum_time_ms, best_time_ms, PK(level_id, level_type))`,
   a read model bumped in the **same transaction** as each interaction
   insert, so browsing/sorting never aggregates the ever-growing history.
   One-time backfill from history when first created.
 - `user_progress(user_id, level_id, level_type, plays, completes, stars,
-  best_time_ms, last_played_at, PK all three)` — per-player read model,
+  best_time_ms, last_played_at, PK all three)`, per-player read model,
   same-transaction upserts, one-time backfill.
 - `replays(id, user_id, level_id, level_type, title, level_data JSON,
-  replay JSON, points, points_total, time_ms, star, won, created_at)` —
+  replay JSON, points, points_total, time_ms, star, won, created_at)`,
   each row self-contained (embeds the level as played).
 - Indexes on: votes by level; levels by creator/created/published;
   interactions by (level,type), event, created, user; replays by id desc
@@ -774,13 +774,13 @@ create on first touch).
   Wren). No free text, uniqueness enforced on rename. The client generates
   candidates from the same lists.
 - **Level titles**: exactly 3 space-separated words from the word bank
-  (served by `GET /word-bank` as `{categories, words:3}` — the picker and
+  (served by `GET /word-bank` as `{categories, words:3}`, the picker and
   the validator share one list by construction), repeats allowed. Empty
   title = legal "unnamed draft". Admin titles are free text ≤60 chars.
   Publishing hard-requires a valid title.
 - **Interactions**: unknown event/level_type/empty id → 400. Out-of-range
   telemetry (`time_ms` outside 0–24 h, stats blob >2000 bytes serialized)
-  is **dropped, not 400d** — tracking is fire-and-forget; a bad field must
+  is **dropped, not 400d**, tracking is fire-and-forget; a bad field must
   never lose the event.
 - **Replays**: must carry events (list), endTick (int), snapshot (dict);
   level_type valid; blobs ≤400 KB each (replay and level snapshot) else a
@@ -791,7 +791,7 @@ create on first touch).
 
 Users:
 - `POST /users` {secret_id} → get-or-create; returns public_name,
-  created_at, is_admin (display hint only — every privileged route
+  created_at, is_admin (display hint only, every privileged route
   re-checks server-side).
 - `PUT /users/name` {secret_id, public_name} → validated, unique.
 - `GET /users/{secret_id}/levels` → own submissions + per-level stats.
@@ -815,9 +815,9 @@ User levels:
 - `POST /levels/{level_id}/publish` {secret_id, title?} → creator-only;
   the hard title gate; may name-and-publish in one step. (The "must win
   first" rule is client-side.)
-- `POST /levels/{level_id}/unpublish` — **admin-only** moderation takedown:
+- `POST /levels/{level_id}/unpublish`, **admin-only** moderation takedown:
   back to draft *and* unfeatured; the creator keeps the draft.
-- `POST /levels/{level_id}/feature` {featured} — admin-only curation for
+- `POST /levels/{level_id}/feature` {featured}: admin-only curation for
   the Featured tab (featuring a draft just pre-stages it; only published
   levels show publicly).
 - `POST /levels/{level_id}/vote` {vote} → published-only; idempotent both
@@ -844,8 +844,8 @@ Replays:
   metadata only (blobs excluded). "best" ordering: won desc, star desc,
   has-time first, fastest, newest.
 - `GET /feed?limit&offset` → the Watch feed cards (§7.4): one card per
-  level with replays — window functions pick each level's hero run and
-  count — featured first (live-joined for user levels; deleted levels
+  level with replays, window functions pick each level's hero run and
+  count, featured first (live-joined for user levels; deleted levels
   still appear via their snapshots, just without live title/creator), then
   by latest replay.
 - `GET /replays/{id}` → the full record (level snapshot + replay blob).
@@ -865,7 +865,7 @@ environment value (constant-time compare; unset ⇒ **no admin exists**,
 nothing falls open). Admin powers: feature/unfeature, unpublish (takedown),
 free-text level names, tutorial text, stats dashboard, and a configured
 display name (`ADMIN_NAME`) on first account creation. Unauthorized access
-gets the same generic 403 as anything else — no hint an admin exists. The
+gets the same generic 403 as anything else, no hint an admin exists. The
 client only uses `is_admin` to decide which buttons to render.
 
 ### 9.6 Rate limiting
@@ -874,7 +874,7 @@ Every endpoint is unauthenticated, so the app carries its own in-process,
 per-IP token bucket (no external deps): writes (POST/PUT/DELETE) 120/min,
 reads 300/min per IP, env-tunable, 0 disables; over-limit → 429 (the
 client's fire-and-forget calls swallow these). `TRUST_PROXY=1` makes the
-client IP come from the first `X-Forwarded-For` hop — **required behind a
+client IP come from the first `X-Forwarded-For` hop, **required behind a
 reverse proxy** (else all players share one bucket), forbidden when
 directly exposed (the header is attacker-controlled). Bucket map is pruned
 in bulk past 20 000 entries (address-rotating flood cap). Refill math runs
@@ -883,7 +883,7 @@ on the event loop with no awaits between read and write, so no lock.
 ### 9.7 API tests
 
 A self-contained test script runs the full surface against a throwaway
-temp DB + temp game-levels dir (no server needed — in-process test client):
+temp DB + temp game-levels dir (no server needed, in-process test client):
 user creation/rename validation, draft/publish/title gates, votes'
 idempotency, interaction outcomes + read models, replay ingestion caps,
 feed shape, admin auth (privileged routes 403 without the secret), rate
@@ -900,7 +900,7 @@ limiter behaviour.
   by server slug; endless modes as `game`-type ids `endless-fling` /
   `endless-fly`; local customs as `custom-<slugified-name>` (`user` type);
   community plays by server level_id (`user` type). Server progress merges
-  in at boot: counts by max, star/best-time keep the better — a second
+  in at boot: counts by max, star/best-time keep the better, a second
   device never loses marks.
 - Local custom-level records carry API bookkeeping alongside pure level
   data: server id, published flag, beaten flag. "Beaten" resets on every
@@ -909,7 +909,7 @@ limiter behaviour.
   bookkeeping.
 - Community deep links: `?level=<id>` in the URL plays that level directly
   (best-effort; dead links leave the visitor on Home). While a community
-  level is loaded the address bar carries the link (replaceState — history
+  level is loaded the address bar carries the link (replaceState, history
   unpolluted).
 
 ---

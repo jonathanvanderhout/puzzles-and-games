@@ -1,5 +1,5 @@
 // End-to-end test for the "Watch replays" feed against the vite dev server
-// (needs the API proxied under /api — run with API_TARGET pointing uvicorn at
+// (needs the API proxied under /api, run with API_TARGET pointing uvicorn at
 // a scratch DB). Wins a level live (auto-uploading its replay), seeds a second
 // replay through the API, then drives the feed: open → playback → auto-advance
 // → manual next → "Play this level" → back/exit restore.
@@ -62,7 +62,7 @@ await page.waitForFunction(() =>
   document.getElementById('msg').style.display === 'flex', null, { timeout: 8000 })
   .catch(() => fail('live run did not end'));
 
-// the upload is fire-and-forget — wait until the API has it
+// the upload is fire-and-forget: wait until the API has it
 await page.waitForFunction(async () =>
   (await (await fetch('/api/replays')).json()).total >= 1, null, { timeout: 5000 })
   .catch(() => fail('win did not upload a replay'));
@@ -182,7 +182,7 @@ if (!tryState.inPlayArea) fail('canvas not returned to the play view');
 if (tryState.community !== 'Other Level') fail('wrong level loaded: ' + tryState.community);
 console.log(`try level: live play of "${tryState.community}" (bar: "${tryState.label}")`);
 
-// ---- 7. reopen the feed, leave via Back — everything restored -------------
+// ---- 7. reopen the feed, leave via Back, everything restored -------------
 await page.click('#barBack');            // play (community) → levels
 await page.click('#barBack');            // levels → home
 await page.click('#watchCard');

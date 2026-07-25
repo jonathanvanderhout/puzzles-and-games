@@ -1,4 +1,4 @@
-// The shared, mutable game state — one object every stateful concern reads and
+// The shared, mutable game state: one object every stateful concern reads and
 // writes. Centralising it here makes ownership explicit: instead of ~40 free
 // module-level `let`s scattered through main.js, each section imports `G` and
 // mutates named fields. Nothing here reassigns the object, only its properties,
@@ -34,7 +34,7 @@ export const G = {
   circles: [], circleBodies: [], // enemy balls + bodies
   portals: [],                // teleport portal pairs
   coins: [],                  // fly-through pickups
-  texts: [],                  // tutorial labels {x, y, text, size} — draw-only, no physics
+  texts: [],                  // tutorial labels {x, y, text, size}, draw-only, no physics
   redCoinTotal: 0,            // red coins counted into the 🍎 tally
   spikes: [],                 // fly-mode deadly blocks
   spikeBase: 16,              // y of the ground-thorn base; rises in fling mode
@@ -70,7 +70,7 @@ export const G = {
   trail: [], particles: [], winds: [],
   shards: [], rings: [],      // gate-burst debris + shockwaves
   ticks: 0,
-  outro: null,                // {kind:'win'|'ko', t, dur, reveal} — the end-of-run
+  outro: null,                // {kind:'win'|'ko', t, dur, reveal}, the end-of-run
                               // canvas beat that plays before the end screen shows
 
 
@@ -79,14 +79,14 @@ export const G = {
   designing: false,           // the fullscreen level designer is open
   replaying: false,           // a recorded run is being re-simulated (input locked)
   watching: false,            // the Watch Replays feed is driving playback (ui/watch.js)
-  holdSim: false,             // draw but don't tick — a staged replay waits at its first
+  holdSim: false,             // draw but don't tick, a staged replay waits at its first
                               // frame until the watch feed's slide lands it in full view
   exporting: false,           // videoExport.js is driving tick+draw (frame() stands down)
 };
 
 // user-made levels persist in localStorage and join the selector after LEVELS.
 // Each record carries API bookkeeping (apiId, published, beaten) alongside its
-// pure level_data — see the designer store wiring in main.js.
+// pure level_data: see the designer store wiring in main.js.
 function loadCustom(){
   try{ return JSON.parse(localStorage.getItem('slingCustomLevels')) || []; }catch(e){ return []; }
 }

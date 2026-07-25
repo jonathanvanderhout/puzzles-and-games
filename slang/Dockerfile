@@ -1,5 +1,5 @@
 # Single image: builds the frontend, then serves it plus the API from one
-# uvicorn process (see api/serve.py). The SQLite db lives in /app/data —
+# uvicorn process (see api/serve.py). The SQLite db lives in /app/data,
 # bind-mount that to keep the file on the host (see docker-compose.yml).
 
 FROM node:20-slim AS frontend

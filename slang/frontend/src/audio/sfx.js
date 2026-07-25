@@ -1,9 +1,9 @@
-// Sound — a lazy AudioContext created on the first launch gesture, a small
+// Sound: a lazy AudioContext created on the first launch gesture, a small
 // oscillator "tone" helper, a filtered-noise wind puff, and the `sfx` table of
 // named one-shots the game triggers. `muted` is module-private; the mute button
 // in main.js flips it through toggleMute().
 //
-// Every sound schedules against a *target* — {ctx, dest, now()} — normally the
+// Every sound schedules against a *target*, {ctx, dest, now()}, normally the
 // live AudioContext playing "right now". Video export (game/videoExport.js)
 // swaps in an OfflineAudioContext whose now() is the replay's tick clock, so
 // the exact same synthesis code renders each sound at tick/60 seconds into the
@@ -29,7 +29,7 @@ const silent = () => muted && !override;
 // relabel itself.
 export function toggleMute(){ muted = !muted; return muted; }
 
-// `at` delays the tone on the target's own timeline (used by the win jingle —
+// `at` delays the tone on the target's own timeline (used by the win jingle,
 // scheduled, not setTimeout'd, so it renders correctly offline too)
 function tone(f0, f1, dur, type='sine', vol=0.13, at=0){
   if(silent()) return;
@@ -46,7 +46,7 @@ function tone(f0, f1, dur, type='sine', vol=0.13, at=0){
     o.start(t0); o.stop(t0+dur);
   }catch(e){/* audio unavailable */}
 }
-// filtered-noise wind puff — oscillators can't do wind, so this plays a slice
+// filtered-noise wind puff: oscillators can't do wind, so this plays a slice
 // of noise through a sweeping filter that swells up and dies away. Tuned in the
 // sound designer (art2.html); PUFF_PARAMS is that exported config.
 const PUFF_PARAMS = {
@@ -138,7 +138,7 @@ export const sfx = {
   win(){ [523,659,784,1047].forEach((f,i)=>tone(f, f, 0.28, 'sine', 0.15, i*0.11)); },
   coin(){ tone(880, 1320, 0.12, 'triangle', 0.12); },       // bright pick-up ping
   // unlock gate dissolving: a soft two-note downward chime over a mellow pink
-  // puff — friendly "the way is open", not a violent blast
+  // puff: friendly "the way is open", not a violent blast
   shatter(){
     if(silent()) return;
     tone(740, 370, 0.22, 'sine', 0.11);

@@ -1,7 +1,7 @@
 import { G, ALL } from '../state.js';
 import { icon } from './icons.js';
 
-// The canonical level score — the one number the HUD shows and unlock gates
+// The canonical level score: the one number the HUD shows and unlock gates
 // compare their cost against. Apples are the collectible pegs only (wood pegs
 // are climbable structure); red coins score too: collected = total minus the
 // ones still out there.

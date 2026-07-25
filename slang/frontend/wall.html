@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Replay Wall — 20-up stress test</title>
+<title>Replay Wall: 20-up stress test</title>
 <style>
   /* The replay wall: 20 iframes, each a full game engine in ?wall=1 mode
      (see src/ui/wall.js), tiled edge-to-edge. Same-origin iframes share this
      page's main thread, so the FPS meter here reads the aggregate load of
-     all twenty simulations — that's the stress test. */
+     all twenty simulations, that's the stress test. */
   html,body{margin:0;height:100%;background:#0e1420;overflow:hidden;
     font-family:system-ui,Segoe UI,Roboto,sans-serif;color:#cdd6e4}
   #wall{display:flex;flex-direction:column;height:100%}
@@ -18,7 +18,7 @@
   .tile{position:relative;flex:1;min-width:0;overflow:hidden}
   .tile iframe{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
     border:0;display:block}
-  /* understated corner meter — parent-thread FPS while the wall runs */
+  /* understated corner meter: parent-thread FPS while the wall runs */
   #fps{position:fixed;right:10px;bottom:8px;z-index:10;font-size:12px;
     font-variant-numeric:tabular-nums;color:#8ef0a0;opacity:.75;
     background:rgba(14,20,32,.62);padding:3px 9px;border-radius:20px;
@@ -29,7 +29,7 @@
 </head>
 <body>
 <div id="wall"></div>
-<div id="gate">The replay wall runs 20 game engines at once —<br/>it's a desktop-only stress test.</div>
+<div id="gate">The replay wall runs 20 game engines at once, <br/>it's a desktop-only stress test.</div>
 <div id="fps"></div>
 <script>
 const N = 20;                       // simultaneous replays
@@ -81,7 +81,7 @@ function buildWall(){
     wall.appendChild(row);
   }
   // size each iframe to cover its tile at the game's aspect (crop centred);
-  // resizing only restyles — never reparent an iframe, that reloads it
+  // resizing only restyles, never reparent an iframe, that reloads it
   const fit = ()=>{
     for(const tile of document.querySelectorAll('.tile')){
       const w = tile.clientWidth, h = tile.clientHeight;

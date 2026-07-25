@@ -1,7 +1,7 @@
-// wall.js — the replay-wall stress test (?wall=1): one chromeless app instance
+// wall.js, the replay-wall stress test (?wall=1): one chromeless app instance
 // that autoplays randomly chosen replays forever, meant to be tiled 20-up by
-// wall.html (each tile is a full engine in its own iframe — 20 physics worlds,
-// 20 render loops — which is the whole point of the exercise).
+// wall.html (each tile is a full engine in its own iframe, 20 physics worlds,
+// 20 render loops, which is the whole point of the exercise).
 //
 // It's the Watch feed with no HUD, no gestures, and random order: G.watching
 // suppresses every end screen, onReplayEnd re-arms after each run (win, death,
@@ -12,7 +12,7 @@ import { SlangAPI } from '../net/api.js';
 import { loadReplay, startReplay, endReplay, onReplayEnd } from '../game/replay.js';
 
 const NEXT_DELAY = 1600;   // same outro beat as the Watch feed
-const RETRY_DELAY = 2500;  // feed empty / server hiccup — try again later
+const RETRY_DELAY = 2500;  // feed empty / server hiccup: try again later
 
 export function isWallMode(){
   return new URLSearchParams(location.search).has('wall');
@@ -49,11 +49,11 @@ export function initWallMode(){
     endReplay();                     // stop a straggler (no-op after a natural end)
     clearTimeout(timer);             // …and drop anything its end hook queued
     if(!loadReplay(r.replay)){
-      feed = feed.filter(m => m !== meta);   // broken record — don't draw it again
+      feed = feed.filter(m => m !== meta);   // broken record: don't draw it again
       queueNext(0);
       return;
     }
-    // stage the level exactly as recorded — same shape the Watch feed uses
+    // stage the level exactly as recorded, same shape the Watch feed uses
     G.testing = false; G.testLevel = null;
     G.communityLevel = {apiId: r.level_type==='user' ? r.level_id : null,
                         data: r.level_data, title: r.title, creator: null};

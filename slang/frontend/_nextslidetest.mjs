@@ -55,7 +55,7 @@ async function pollFor(cond, msg, timeout = 6000){
   for(;;){
     const s = await state();
     if (cond(s)) return s;
-    if (Date.now() - t0 > timeout) fail(msg + ' — last: ' + JSON.stringify(s));
+    if (Date.now() - t0 > timeout) fail(msg + ', last: ' + JSON.stringify(s));
     await page.waitForTimeout(80);
   }
 }

@@ -1,4 +1,4 @@
-// designer.js — rich desktop level designer (marble-run style).
+// designer.js: rich desktop level designer (marble-run style).
 // Fullscreen overlay with its own canvas, side menu, and context menu.
 // Polygons carry a MATERIAL (physics + look, from art.js) and a BODY type:
 // static, dynamic (falls, pushable), or kinematic (patrols between two points).
@@ -14,7 +14,7 @@
 //   onExit()             → user closed the designer
 //
 // open() takes no `level`: it always resumes the in-memory draft (or the
-// localStorage draft on a cold start). Loading a different level is explicit —
+// localStorage draft on a cold start). Loading a different level is explicit,
 // the user picks one from the level importer (openImport) or hits "New level".
 import {
   MATERIALS, PORTAL_COLS, paintMaterial,
@@ -73,7 +73,7 @@ function addAtt(o){
   o.att = {...shapeCentre(o)};
   if(Math.hypot(o.pin.x-o.att.x, o.pin.y-o.att.y) < 0.01) o.pin.y -= 2;
 }
-// every selected dynamic poly/ball — the only things that can carry a pin
+// every selected dynamic poly/ball: the only things that can carry a pin
 function selDynamics(){
   return st.sel.filter(s=>s.type==='poly' || s.type==='ball')
     .map(shapeOf).filter(o=> o && o.body==='dynamic');
@@ -133,7 +133,7 @@ function rectPoly(cx, cy, hw, hh, mat){
           mat: mat||'stone', body:'static', patrol:null};
 }
 function defaultLevel(){
-  // a fresh draft opens already named — three random bank words, so the common
+  // a fresh draft opens already named, three random bank words, so the common
   // case is "keep it" rather than "go and name this thing"
   return {name: randomName() || 'My level', w:19.2, h:24, biome:'orchard',
     pegs:[{x:3,y:20}], exit:{x:16,y:5},
@@ -197,7 +197,7 @@ function normalize(def){
       x:c.x, y:c.y, type: c.type==='wind' ? 'wind' : 'red',
       patrol: normPatrol(c.patrol),
     })),
-    // tutorial labels — editable by anyone holding such a level, but only the
+    // tutorial labels: editable by anyone holding such a level, but only the
     // admin's saves keep them (the server strips texts from everyone else's)
     texts: (def.texts||[]).map(t=>({
       x:+t.x||0, y:+t.y||0, text:String(t.text||''),
@@ -274,7 +274,7 @@ const CSS = `
 #sdCtx .it:hover{background:var(--blue-bg)}
 #sdCtx .div{height:1px;background:var(--line);margin:4px 0}
 
-/* level importer modal — mirrors the main level selector's three sources */
+/* level importer modal: mirrors the main level selector's three sources */
 #sdImportModal{position:absolute;inset:0;z-index:140;display:none;
   background:color-mix(in srgb, var(--bg) 62%, transparent);
   align-items:center;justify-content:center;padding:20px;box-sizing:border-box}
@@ -355,7 +355,7 @@ function buildDOM(){
           <button id="sdAddWindCoin" class="half">${spriteImg('windcoin')} Wind coin</button>
         </div>
         <button id="sdAddPortal">${spriteImg('portal')} Portal pair</button>
-        <button id="sdAddText" style="display:none" title="Tutorial text — admin only; other accounts' saves drop it">🅣 Text label</button>
+        <button id="sdAddText" style="display:none" title="Tutorial text: admin only; other accounts' saves drop it">🅣 Text label</button>
       </div>
       <div class="sec" id="sdMatSec">
         <label style="margin-top:0">Material (new + selected)</label>
@@ -389,11 +389,11 @@ function buildDOM(){
           <input id="sdBallR" type="number" min="0.2" max="3" step="0.05">
         </div>
         <div id="sdGateWrap" style="display:none">
-          <label>Unlock gate — vanishes at this 🍎 score (0 = never)</label>
+          <label>Unlock gate: vanishes at this 🍎 score (0 = never)</label>
           <input id="sdGateCost" type="number" min="0" max="1000" step="1">
         </div>
         <div id="sdPinWrap" style="display:none">
-          <label>Spinner (dynamic only) — drag the ⊙ axle anywhere, even outside the shape</label>
+          <label>Spinner (dynamic only): drag the ⊙ axle anywhere, even outside the shape</label>
           <button id="sdPinBtn"></button>
           <div id="sdMotorWrap" style="display:none">
             <div class="chk"><input type="checkbox" id="sdMotorOn"><span>Motor driven</span></div>
@@ -401,7 +401,7 @@ function buildDOM(){
             <input id="sdMotorSpeed" type="number" min="-5" max="5" step="0.05">
             <button id="sdAttBtn"></button>
             <div id="sdAttWrap" style="display:none">
-              <label>The shape hangs from an arm at the ◎ point — drag it on the shape</label>
+              <label>The shape hangs from an arm at the ◎ point, drag it on the shape</label>
               <div class="chk"><input type="checkbox" id="sdAttMotorOn"><span>Attachment motor driven</span></div>
               <label>Attachment speed (turns/s, − reverses)</label>
               <input id="sdAttMotorSpeed" type="number" min="-5" max="5" step="0.05">
@@ -440,7 +440,7 @@ function buildDOM(){
           <input id="sdTextSize" type="number" min="0.2" max="3" step="0.1">
         </div>
         <div id="sdPatrolWrap" style="display:none">
-          <label>Patrol speed (m/s) — drag the ◆ handles to shape the path</label>
+          <label>Patrol speed (m/s): drag the ◆ handles to shape the path</label>
           <input id="sdPatrolSpeed" type="number" min="0.2" max="12" step="0.1">
           <div class="chk"><input type="checkbox" id="sdPatrolLoop"><span>Loop (circuit, needs 2+ points)</span></div>
           <button id="sdAddWp">${icon('plus')} Add patrol waypoint</button>
@@ -514,7 +514,7 @@ function buildDOM(){
     mats.appendChild(b);
   }
 
-  // body type buttons — shared by polygons and material balls
+  // body type buttons: shared by polygons and material balls
   root.querySelectorAll('#sdBody button').forEach(b=>{
     b.onclick = ()=>{
       const body = b.dataset.body;
@@ -552,7 +552,7 @@ function buildDOM(){
       updateProps();
     };
   });
-  // unlock-gate cost — shared by polygons, material balls, and enemy balls
+  // unlock-gate cost: shared by polygons, material balls, and enemy balls
   root.querySelector('#sdGateCost').onchange = (e)=>{
     const v = clampf(Math.round(parseFloat(e.target.value)||0), 0, 1000);
     e.target.value = v;
@@ -608,7 +608,7 @@ function buildDOM(){
       o.patrol.pts.push({dx:l.dx+1.5, dy:l.dy});
     });
   };
-  // tutorial text body + size — applies to every selected label
+  // tutorial text body + size: applies to every selected label
   const selTexts = ()=> st.sel.filter(s=>s.type==='text')
     .map(s=> st.lvl.texts[s.i]).filter(Boolean);
   root.querySelector('#sdTextBody').oninput = (e)=>{
@@ -621,7 +621,7 @@ function buildDOM(){
     history.beginChange();
     selTexts().forEach(t=>{ t.size = v; });
   };
-  // enemy kind — replaces the material palette while enemies are selected
+  // enemy kind: replaces the material palette while enemies are selected
   root.querySelectorAll('#sdEnemyKind button').forEach(b=>{
     b.onclick = ()=>{
       const circSel = st.sel.filter(s=>s.type==='circle');
@@ -643,7 +643,7 @@ function buildDOM(){
     history.beginChange();
     st.sel.filter(s=>s.type==='ball').forEach(s=>{ st.lvl.balls[s.i].r = v; });
   };
-  // spinner pin + motor — applies to every selected dynamic poly/ball
+  // spinner pin + motor: applies to every selected dynamic poly/ball
   root.querySelector('#sdPinBtn').onclick = ()=>{
     const dyn = selDynamics();
     if(!dyn.length) return;
@@ -668,7 +668,7 @@ function buildDOM(){
     history.beginChange();
     selDynamics().filter(o=>o.pin && o.motor).forEach(o=>{ o.motor.speed = v; });
   };
-  // attachment arm — the shape-side joint; only meaningful on pinned shapes
+  // attachment arm: the shape-side joint; only meaningful on pinned shapes
   root.querySelector('#sdAttBtn').onclick = ()=>{
     const pinned = selDynamics().filter(o=>o.pin);
     if(!pinned.length) return;
@@ -726,7 +726,7 @@ function buildDOM(){
     saveDraft();
     updatePublishBtn();      // a fresh save resets the win-gate
     // solvability heads-up: a gate priced above the level's total points can
-    // never open — warn, don't block (it may be intentional decoration)
+    // never open: warn, don't block (it may be intentional decoration)
     const pts = totalPoints(st.lvl);
     const over = [...st.lvl.polys, ...(st.lvl.balls||[]), ...(st.lvl.circles||[])]
       .some(o=>o.cost && o.cost > pts);
@@ -766,7 +766,7 @@ function buildDOM(){
 
 // ---------------- level name (three words from the server's bank) ----------
 // For everyone but the admin, the name field isn't a text box: it shows the
-// current name and opens the word picker. See ui/nameBuilder.js — the words come
+// current name and opens the word picker. See ui/nameBuilder.js: the words come
 // from the server, which validates them, so a level can't carry a name the API
 // would reject. The admin curates and names freely, so they get a plain text
 // input instead (the server holds them to the same rule).
@@ -799,7 +799,7 @@ function applyName(name){
 }
 function pickName(){
   const opened = openNameBuilder(st.lvl && st.lvl.name, applyName);
-  if(!opened) showPublishMsg('Naming needs the server — reconnect to name this level', false);
+  if(!opened) showPublishMsg('Naming needs the server: reconnect to name this level', false);
 }
 
 // ---------------- publish button (win-gated) ----------------
@@ -815,7 +815,7 @@ function updatePublishBtn(){
   const status = (opts && opts.store && opts.store.status) ? opts.store.status(name) : null;
   btn.classList.remove('ready', 'off', 'done');
   if(msg) msg.style.display = 'none';
-  if(!status){                              // no API / store — hide the affordance
+  if(!status){                              // no API / store, hide the affordance
     btn.classList.add('off'); btn.title = 'Publishing needs the server';
     btn.innerHTML = icon('upload') + ' Publish'; btn.dataset.reason = 'Publishing needs the server'; return;
   }
@@ -830,7 +830,7 @@ function updatePublishBtn(){
     btn.classList.add('off');
     btn.dataset.reason = !status.saved ? 'Save this level first'
                        : !isNamed(name) ? (SlangAPI.isAdmin() ? 'Name this level first'
-                                                              : 'Name this level first — pick three words')
+                                                              : 'Name this level first, pick three words')
                        : 'Win this level before publishing';
     btn.title = btn.dataset.reason;
   }
@@ -853,7 +853,7 @@ async function onPublishClick(){
   try{
     await opts.store.publish(st.lvl.name);
     updatePublishBtn();
-    showPublishMsg('Published — it’s public now! 🎉', true);
+    showPublishMsg('Published: it’s public now! 🎉', true);
   }catch(e){
     updatePublishBtn();
     showPublishMsg(e.message || 'Publish failed', false);
@@ -877,7 +877,7 @@ function syncInputs(){
   biomeSel.value = BIOMES[st.lvl.biome] ? st.lvl.biome : 'orchard';
 }
 // ---------------- level importer ----------------
-// A modal that loads a level into the editor using the shared LevelBrowser — the
+// A modal that loads a level into the editor using the shared LevelBrowser, the
 // same three-source list (Campaign / Community / Yours) as the main menu. Picking
 // a level here always replaces the current draft, which is the whole point.
 let browser = null;
@@ -1255,7 +1255,7 @@ function updateProps(){
   const pegSel = st.sel.filter(s=>s.type==='peg');
   const coinSel = st.sel.filter(s=>s.type==='coin');
   const circSel = st.sel.filter(s=>s.type==='circle');
-  // enemies have no material — while the selection is enemies only, the
+  // enemies have no material, while the selection is enemies only, the
   // material palette gives way to the enemy options (in sdCircleWrap below)
   root.querySelector('#sdMatSec').style.display =
     (circSel.length && !shapeSel.length) ? 'none' : '';
@@ -1331,7 +1331,7 @@ function updateProps(){
     const HINTS = {
       passive: 'Rolls free under gravity. Deadly on touch.',
       ghost:   'Floats through walls, drifting toward the player.',
-      rolly:   'Motor-driven — rolls toward the player on any surface.',
+      rolly:   'Motor-driven. Rolls toward the player on any surface.',
       jumper:  'Waits in ambush; winds up and pounces when the player is near.',
     };
     root.querySelector('#sdEnemyHint').textContent =
@@ -1367,7 +1367,7 @@ function updateProps(){
   if(textSel.length){
     const firstText = st.lvl.texts[textSel[0].i];
     const body = root.querySelector('#sdTextBody');
-    // don't clobber the textarea mid-typing — oninput mutates the model live
+    // don't clobber the textarea mid-typing: oninput mutates the model live
     if(document.activeElement !== body) body.value = firstText.text;
     root.querySelector('#sdTextSize').value = firstText.size || 0.7;
   }
@@ -1631,12 +1631,12 @@ function objPos(s){
   if(s.type==='exit') return st.lvl.exit;
   return centroidOf(st.lvl.polys[s.i].verts);
 }
-// portal selections carry an `end` — two ends of one pair are distinct
+// portal selections carry an `end`: two ends of one pair are distinct
 const sameSel = (s, o)=> s.type===o.type && s.i===o.i && s.end===o.end;
 function onDown(e){
   // A canvas click runs before the browser moves focus off a panel field, and
   // the selection it makes calls updateProps(), which rewrites every input from
-  // the model — that write clears the field's dirty flag, so the blur that
+  // the model, that write clears the field's dirty flag, so the blur that
   // follows fires no `change` and a half-typed value is lost. Blur first: the
   // field's `change` handler commits, and only then does the click take effect.
   const el = document.activeElement;
@@ -1701,7 +1701,7 @@ function onMove(e){
       return;
     }
     if(st.drag.handle.type==='pin' || st.drag.handle.type==='att'){
-      // the pin can go anywhere — including outside the shape (that's the point)
+      // the pin can go anywhere, including outside the shape (that's the point)
       const o = selectedPoly() || selectedBall();
       const pt = o && (st.drag.handle.type==='pin' ? o.pin : o.att);
       if(!pt){ st.mode='idle'; return; }
@@ -1831,7 +1831,7 @@ function onWheel(e){
 }
 function onKeyDown(e){
   if(!active) return;
-  // let the field own every key while typing — TEXTAREA (the label editor)
+  // let the field own every key while typing, TEXTAREA (the label editor)
   // included, or shortcuts like h/r/Backspace would fire mid-word
   const tag = e.target.tagName;
   if(tag==='INPUT' || tag==='SELECT' || tag==='TEXTAREA' || e.target.isContentEditable) return;
@@ -1852,7 +1852,7 @@ function drawPolyShape(pl, alpha){
   const sc = st.cam.scale;
   ctx.globalAlpha = alpha;
   // path + texture in shape-local space (origin at the bounds corner), seeded
-  // by size only — dragging the shape must not reshuffle its pattern
+  // by size only: dragging the shape must not reshuffle its pattern
   let x0=1e9, y0=1e9, x1=-1e9, y1=-1e9;
   for(const v of pl.verts){
     x0=Math.min(x0,v.x); y0=Math.min(y0,v.y);
@@ -1880,7 +1880,7 @@ function draw(now){
   const sc = st.cam.scale;
   const L = st.lvl;
 
-  // backdrop — live biome sky so designers see the mood while building
+  // backdrop: live biome sky so designers see the mood while building
   const camLeft = st.cam.x - vw/(2*sc), camTop2 = st.cam.y - vh/(2*sc);
   Tree.drawSky(ctx, {w:vw, h:vh, camX:camLeft, camY:camTop2, S:sc,
                      groundY:L.h, biome:L.biome, t:now});
@@ -1931,7 +1931,7 @@ function draw(now){
     }
   };
 
-  // tutorial labels — same flat look as in-game (behind the playable stuff);
+  // tutorial labels: same flat look as in-game (behind the playable stuff);
   // the measured width is cached on the label (world units) for hit testing
   (L.texts||[]).forEach((t)=>{
     const size = t.size||0.7;
@@ -1971,7 +1971,7 @@ function draw(now){
     }
   });
 
-  // material balls — the polygons' round siblings
+  // material balls: the polygons' round siblings
   (L.balls||[]).forEach((b)=>{
     drawMaterialBall(ctx, b.x*sc, b.y*sc, b.r*sc, b.mat, {S:sc});
     if(b.body==='kinematic' && b.patrol){
@@ -2009,21 +2009,21 @@ function draw(now){
     }
   }
 
-  // enemy balls — drawn as their kind so the level reads at a glance
+  // enemy balls: drawn as their kind so the level reads at a glance
   (L.circles||[]).forEach((c)=>{
     drawEnemyBall(ctx, c.x*sc, c.y*sc, c.r*sc, {kind:c.kind, t:now*0.06});
   });
 
-  // unlock-gate badges — same art as in-game, at each gated element's centre
+  // unlock-gate badges: same art as in-game, at each gated element's centre
   const badge = (x, y, n)=> drawGateBadge(ctx, x*sc, y*sc, Math.max(sc*0.2, 8), n);
   L.polys.forEach(pl=>{
     if(pl.cost){ const c = centroidOf(pl.verts); badge(c.x, c.y, pl.cost); }
   });
   (L.balls||[]).forEach(b=>{ if(b.cost) badge(b.x, b.y, b.cost); });
-  // enemy balls have a face — the badge floats above it, same as in-game
+  // enemy balls have a face: the badge floats above it, same as in-game
   (L.circles||[]).forEach(c=>{ if(c.cost) badge(c.x, c.y - c.r - 0.4, c.cost); });
 
-  // portal pairs — matching rings + a faint link line so pairing is obvious
+  // portal pairs: matching rings + a faint link line so pairing is obvious
   (L.portals||[]).forEach((pr, i)=>{
     const col = PORTAL_COLS[i%PORTAL_COLS.length];
     ctx.setLineDash([3,7]);
@@ -2034,7 +2034,7 @@ function draw(now){
       drawPortalRing(ctx, end.x*sc, end.y*sc, 0.55*sc, col, now*0.002);
   });
 
-  // exit: round burrow door — shared with the game runtime (art.js) so the two
+  // exit: round burrow door, shared with the game runtime (art.js) so the two
   // never drift. Static in the editor (open=0); the beacon breathes off `now`.
   drawDoor(ctx, L.exit.x*sc, L.exit.y*sc, 0.7*sc, now*0.06, 0);
 
@@ -2068,7 +2068,7 @@ function draw(now){
     }
   });
 
-  // coins — spin in the editor too so they read the same as in play
+  // coins: spin in the editor too so they read the same as in play
   const drawCoinSprite = (x, y, c)=>{
     const fn = c.type==='wind' ? drawWindCoin : drawCoin;
     fn(ctx, x, y, 0.17*sc, {spin: now*0.003 + c.x});
@@ -2172,13 +2172,13 @@ function draw(now){
   ctx.fillStyle = 'rgba(170,182,212,.6)';
   ctx.font = '12px system-ui,sans-serif'; ctx.textAlign = 'left';
   ctx.fillText(
-    `${L.name} — ${L.w}×${L.h} m · 🍎 ${L.pegs.length}${(L.coins||[]).length?` · 🪙 ${L.coins.length}`:''} · ${L.polys.length + (L.balls||[]).length} shapes · zoom ${st.cam.scale.toFixed(0)} px/m`,
+    `${L.name}, ${L.w}×${L.h} m · 🍎 ${L.pegs.length}${(L.coins||[]).length?` · 🪙 ${L.coins.length}`:''} · ${L.polys.length + (L.balls||[]).length} shapes · zoom ${st.cam.scale.toFixed(0)} px/m`,
     12, vh-12);
 }
 
 function loop(now){
   if(!active) return;
-  // WASD pan — constant on-screen speed regardless of zoom
+  // WASD pan: constant on-screen speed regardless of zoom
   const sp = 14/st.cam.scale;
   if(st.keys['w']) st.cam.y -= sp;
   if(st.keys['s']) st.cam.y += sp;
@@ -2201,7 +2201,7 @@ function open(o){
   if(!built) buildDOM();
   // Always resume the working draft. On a cold start (no in-memory st.lvl) fall
   // back to the localStorage draft, then to a blank level. We never load some
-  // other level here — that only happens when the user picks one from the
+  // other level here, that only happens when the user picks one from the
   // importer or starts a New level, so opening the editor can't clobber work.
   if(!st.lvl){
     st.lvl = loadDraft() || defaultLevel();
@@ -2224,7 +2224,7 @@ function open(o){
 
 // renameDraft: a level can also be named from the win screen (at the moment you
 // publish it). If the editor is holding that same level as its draft, it has to
-// learn the new name too — the name is the level's key, so a stale draft would
+// learn the new name too: the name is the level's key, so a stale draft would
 // save a second copy under the old one.
 function renameDraft(from, to){
   if(!st.lvl || st.lvl.name !== from) return;

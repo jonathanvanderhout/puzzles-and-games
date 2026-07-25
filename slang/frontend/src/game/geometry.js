@@ -1,4 +1,4 @@
-// Pure geometry helpers — no game state, no rendering. Polygon point tests,
+// Pure geometry helpers: no game state, no rendering. Polygon point tests,
 // ear-clipping triangulation (for concave polygon colliders), and the
 // point-to-segment distance used for thorn/surface proximity checks.
 
@@ -22,7 +22,7 @@ function pointInTri(px, py, a, b, c){
   return !(((d1<0)||(d2<0)||(d3<0)) && ((d1>0)||(d2>0)||(d3>0)));
 }
 // ear clipping: a SIMPLE polygon becomes a fan of triangle colliders. Assumes
-// no self-intersections — triangulate() below routes those cases elsewhere.
+// no self-intersections: triangulate() below routes those cases elsewhere.
 function earClip(vertsIn){
   let v = vertsIn.slice();
   let area = 0;
@@ -49,7 +49,7 @@ function earClip(vertsIn){
   return tris;
 }
 
-// winding number of point p w.r.t. a closed polyline (nonzero-fill test — the
+// winding number of point p w.r.t. a closed polyline (nonzero-fill test: the
 // same rule the canvas uses to fill the shape, so colliders match the art).
 function windingNumber(p, poly){
   let wn = 0;

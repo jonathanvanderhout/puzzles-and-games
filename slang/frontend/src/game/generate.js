@@ -50,7 +50,7 @@ export function makeWorld(){
     // width is lvlW (fly mode widens it); the sky is open, walls run 1000 m up
     wall(G.lvlW/2, baseMY+t, G.lvlW/2, t, null, true);      // floor only
     if(G.endlessKind==='fly'){
-      // fly mode: half-screen-thick side walls — the playable shaft is inset
+      // fly mode: half-screen-thick side walls, the playable shaft is inset
       // so the camera never clamps and the axolotl never drifts off-centre
       const p = FLY.WALL_PAD;
       wall(p/2, baseMY-500, p/2, 501, null, true);            // left wall
@@ -94,13 +94,13 @@ export function makeWorld(){
     G.polyBodies.push({body, def:pl, local, base:c});
   }
 
-  // material balls: circles that follow the polygon conventions — any
+  // material balls: circles that follow the polygon conventions, any
   // material, static/dynamic/kinematic, patrols, spinner pins
   G.ballBodies = [];
   for(const bl of G.balls) G.ballBodies.push(makeBallBody(bl));
 
   // spinner pins: a dynamic shape with a `pin` is bolted to that fixed world
-  // point by a revolute joint — it swings/spins freely about the pin, or is
+  // point by a revolute joint: it swings/spins freely about the pin, or is
   // driven at a constant rate when a motor is set (speed in turns/s).
   // With an `att` attachment point, a rigid invisible arm links pin→att and
   // the shape hangs from a second revolute joint at att (Ferris-wheel style);
@@ -117,16 +117,16 @@ export function makeWorld(){
       const j = G.world.createImpulseJoint(jd, anchor, body, true);
       if(motor){
         j.configureMotorVelocity(motor.speed*Math.PI*2, 30);
-        body.setGravityScale(0, true);   // driven spinners don't sag — uniform speed at any size
+        body.setGravityScale(0, true);   // driven spinners don't sag: uniform speed at any size
       } else {
         // free pendulums keep their energy: damping would bleed the swing
-        // (linear damping too — the COM of a swinging body has linear velocity)
+        // (linear damping too: the COM of a swinging body has linear velocity)
         body.setLinearDamping(0);
         body.setAngularDamping(0);
       }
       return;
     }
-    // the arm: a light rigid link that collides with nothing — only the two
+    // the arm: a light rigid link that collides with nothing, only the two
     // joints make it matter. Weightless so the shape alone sets the swing.
     const dx = att.x-pin.x, dy = att.y-pin.y;
     const arm = G.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic()
@@ -153,14 +153,14 @@ export function makeWorld(){
     if(bb.def.body==='dynamic' && bb.def.pin) pinJoint(bb.body, bb.base, bb.def);
 
   // enemy balls: dynamic circles, tuned per kind (behaviours in enemies.js).
-  // Ghosts float (no gravity) and collide with nothing — they pass through
+  // Ghosts float (no gravity) and collide with nothing, they pass through
   // walls and the player alike; the kill check is distance-based anyway.
   // Jumpers get heavy damping so they sit and wait instead of rolling off.
   G.circleBodies = [];
   for(const cd of G.circles) G.circleBodies.push(makeCircleBody(cd));
 
   // wood pegs get an enemy-only collider so rolling balls can be blocked,
-  // parked on, or ramped by them (endless mode has no enemies — skip)
+  // parked on, or ramped by them (endless mode has no enemies, skip)
   G.pegBodies = [];
   if(G.gameMode!=='endless'){
     for(const p of G.pegs){
@@ -282,7 +282,7 @@ export function genFlyUpTo(yLimit){
       : (Math.random() < 0.5 ? x0 + gap/2 : x1 - gap/2);
     const hh = 0.3 + Math.random()*0.3;
     // spike blocks fill the row either side of the gap (a wall-hugging gap
-    // leaves one side empty); at most one slides toward the gap — never
+    // leaves one side empty); at most one slides toward the gap, never
     // sealing it fully
     const moving = Math.random() < FLY.MOVE_CHANCE + FLY.MOVE_RAMP*diff;
     const amp = gap * FLY.MOVE_AMP;
@@ -306,7 +306,7 @@ export function genFlyUpTo(yLimit){
         base:{x:gc, y:cy}, dead:false, fade:0, vy:0});
     }
     const step = FLY.ROW_GAP + Math.random()*FLY.ROW_GAP_RAND - diff*FLY.ROW_TIGHTEN;
-    // sometimes a lone red floats out in the open between rows — a detour
+    // sometimes a lone red floats out in the open between rows, a detour
     if(Math.random() < FLY.RED_BONUS){
       const bx = x0 + 0.8 + Math.random()*(playW - 1.6);
       const by = y - step*0.5;
@@ -367,7 +367,7 @@ export function reset(){
   } else {
     G.level = Math.min(G.level, ALL().length-1);
     const L = G.testing ? G.testLevel : (G.communityLevel ? G.communityLevel.data : ALL()[G.level]);
-    // campaign is fetched async — nothing to play yet (offline or still loading)
+    // campaign is fetched async: nothing to play yet (offline or still loading)
     if(!L){
       G.pegs = [{...START, lit:false}]; G.exit = null;
       G.blocks = []; G.polys = []; G.balls = []; G.circles = []; G.portals = []; G.coins = []; G.texts = []; G.redCoinTotal = 0;
@@ -396,7 +396,7 @@ export function reset(){
       patrol:c.patrol, base:{x:c.x, y:c.y}, dead:false, fade:0, vy:0}));
     G.texts = L.texts || [];
     G.redCoinTotal = G.coins.filter(c=>c.type==='red').length;
-    // patrolling pegs float free — a tree branch can't follow them
+    // patrolling pegs float free: a tree branch can't follow them
     G.branches = G.pegs.filter(p=>!p.patrol).map(p=>Tree.makeBranch(p, G.TRUNKS));
     // open framed on the start apple, clamped inside the level
     G.camX = G.camTargetX = camClampX(G.pegs[0].x - mx()/2, G.lvlW);

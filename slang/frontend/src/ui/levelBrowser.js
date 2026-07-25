@@ -1,16 +1,16 @@
-// levelBrowser.js — the three-source level list (Campaign / Community / Yours)
+// levelBrowser.js: the three-source level list (Campaign / Community / Yours)
 // shared by the main menu's Levels view and the editor's "Load a level" modal.
 //
 // createLevelBrowser() owns everything UI: tab + sort switching, request-token
 // cancellation for the async community fetches, the message line, and the card
 // DOM (the .cmCard/.cmBadge/.stats markup styled globally in index.html). What a
-// pick *does* is left to the host via callbacks — the main menu plays the level,
-// the editor loads it into the canvas — so both share one implementation and one
+// pick *does* is left to the host via callbacks, the main menu plays the level,
+// the editor loads it into the canvas, so both share one implementation and one
 // look without either dictating the other's behaviour.
 //
 // buildLevelSelect()/registerBrowserRefresh() let game/net modules ask an open
 // browser to re-render (after saving/publishing/removing a level) without
-// importing back from the entry module — the browser's owner registers how.
+// importing back from the entry module, the browser's owner registers how.
 
 import { icon } from './icons.js';
 
@@ -28,23 +28,23 @@ const DEFAULT_STRINGS = {
   verb:            'Play',   // used in card aria-labels ("Play …" / "Load …")
   campaignLoading: 'Loading campaign…',
   campaignOffline: 'Campaign is unavailable offline.',
-  mineEmpty:       'You haven’t made any levels yet — tap “Make a level” to build one.',
+  mineEmpty:       'You haven’t made any levels yet. Tap “Make a level” to build one.',
   communityOffline:'Community levels need a connection.',
-  communityEmpty:  'No published levels yet — be the first to publish one!',
-  featuredEmpty:   'Nothing featured yet — check back soon!',
+  communityEmpty:  'No published levels yet. Be the first to publish one!',
+  featuredEmpty:   'Nothing featured yet. Check back soon!',
   loadingList:     'Loading…',
-  listError:       'Could not reach the server — try again later.',
+  listError:       'Could not reach the server. Try again later.',
   loadingLevel:    'Loading level…',
-  levelError:      'Could not load that level — try again.',
+  levelError:      'Could not load that level. Try again.',
 };
 
 // cfg:
-//   els: { tabs, sorts, list, msg }   — container elements (sorts optional)
+//   els: { tabs, sorts, list, msg }, container elements (sorts optional)
 //   sources.campaign()          → [levelDef]           (e.g. G.LEVELS)
 //   sources.mine()              → [customRec]          (e.g. G.customLevels)
 //   sources.communityList(sort) → Promise<[apiLevel]>  (raw list metadata)
 //   sources.featuredList(sort)  → Promise<[apiLevel]>  (admin-picked; enables the
-//                                 Featured tab — omit it and that tab just shows
+//                                 Featured tab: omit it and that tab just shows
 //                                 the community list)
 //   sources.communityLevel(id)  → Promise<apiLevel>    (full record incl. level_data)
 //   hasApi()                    → bool                 (server reachable?)
@@ -72,7 +72,7 @@ export function createLevelBrowser(cfg){
   }
 
   // While a community fetch is in flight, keep the current cards on screen
-  // (dimmed, clicks off) instead of swapping to "Loading…" right away — an
+  // (dimmed, clicks off) instead of swapping to "Loading…" right away, an
   // instant swap makes the whole container blink on every tab/sort switch.
   // Only if the fetch is genuinely slow does the loading message take over.
   let slowTimer = 0;
@@ -169,9 +169,9 @@ export function createLevelBrowser(cfg){
       const card = document.createElement('button');
       card.className = 'cmCard';
       card.setAttribute('aria-label',
-        `${S.verb} ${lv.title || 'Untitled'} by ${lv.creator_name || 'Unknown'} — `
+        `${S.verb} ${lv.title || 'Untitled'} by ${lv.creator_name || 'Unknown'}, `
         + `${lv.votes||0} upvotes, ${lv.plays||0} plays, ${cmPct(lv.win_rate)} win rate`);
-      // the featured mark only decorates the general community list — inside the
+      // the featured mark only decorates the general community list, inside the
       // Featured tab it would just repeat the tab's own name on every card
       const feat = (lv.featured && source!=='featured')
         ? ' <span class="cmBadge feat" title="Featured">✦</span>' : '';

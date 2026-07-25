@@ -1,15 +1,15 @@
-// Shareable video of the saved replay — an OFFLINE render, not a screen
+// Shareable video of the saved replay, an OFFLINE render, not a screen
 // recording. The replay is a deterministic function of tick number, so the
 // export steps the sim tick by tick as fast as the machine will go and builds
 // both tracks from the same tick clock:
 //
-//   video — after each tick, the canvas (backing store raised to the export
+//   video: after each tick, the canvas (backing store raised to the export
 //     resolution) is composited into a 9:16 short-form frame that becomes
 //     one VideoFrame stamped exactly tick/60 s, fed to a
 //     WebCodecs VideoEncoder. Every tick is a frame: no compositor timing, no
-//     dropped frames, no realtime jitter — perfectly smooth 60 fps regardless
+//     dropped frames, no realtime jitter: perfectly smooth 60 fps regardless
 //     of how the machine performs during the export.
-//   audio — the sfx module is retargeted (setSfxTarget) at an
+//   audio: the sfx module is retargeted (setSfxTarget) at an
 //     OfflineAudioContext whose clock reads G.ticks/60, so each sound the
 //     replayed run fires is synthesized at the exact second of the tick that
 //     fired it. Audio/video sync is exact by construction.
@@ -42,10 +42,10 @@ export function videoSupported(){
 }
 
 // The game world is 3:5 (nav chrome owns the rest of a phone screen), but
-// short-form sites want full-bleed 9:16 — so the encoded frame is 9:16 with
+// short-form sites want full-bleed 9:16, so the encoded frame is 9:16 with
 // a black title band on top and the game render filling the rest.
 //
-// Prefer a 3× render (1440×2400 in a 1440×2560 frame) — the flat art is all
+// Prefer a 3× render (1440×2400 in a 1440×2560 frame), the flat art is all
 // hard colour edges, and 4:2:0 chroma subsampling smears colour across 2×2
 // blocks at those edges; more luma pixels shrinks that smear below visibility.
 // 3× needs h.264/vp9 level 5.1, so fall back to 2.25× (1080×1800 in exactly
@@ -71,7 +71,7 @@ async function pickVideoConfig(){
       try{
         if((await VideoEncoder.isConfigSupported({...base, codec})).supported)
           return {cfg: {...base, codec}, mux, scale};
-      }catch(e){/* malformed for this browser — try the next */}
+      }catch(e){/* malformed for this browser: try the next */}
     }
   }
   return null;
@@ -166,7 +166,7 @@ async function render(){
   fctx.fillText('Axolotl Apple Climb', fw/2, pad/2 + pad*0.03);
   const composite = () => fctx.drawImage(cv, 0, pad);
 
-  // a bail (R / reset) or divergence ends the replay without reaching 'done' —
+  // a bail (R / reset) or divergence ends the replay without reaching 'done',
   // nothing worth sharing on that tape
   onReplayEnd(() => {
     if(!job) return;
@@ -200,7 +200,7 @@ async function render(){
     }
     if(job.aborted) return null;
     // the run never reached its ending inside the tick budget (a diverged
-    // sim) — clean up and share nothing
+    // sim): clean up and share nothing
     if(!job.ended){ endReplay(); return null; }
     recLabel.textContent = 'ENCODING';
     await venc.flush();

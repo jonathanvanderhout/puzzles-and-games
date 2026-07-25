@@ -1,4 +1,4 @@
-// tree.js — biome-aware background + support-structure renderer.
+// tree.js: biome-aware background + support-structure renderer.
 // A BIOME is pure style: it decides the sky, the far parallax layers, the
 // structures that hold the pegs up (trees / ice spires / rock pillars /
 // beanstalks / kelp), the ground band, and the ambient weather particles.
@@ -33,7 +33,7 @@ function trunkW(y, groundY){
   return w;
 }
 // one branch per peg, grown from the nearest trunk, so the randomly
-// placed pegs all look supported — biomes restyle it, the data is shared
+// placed pegs all look supported: biomes restyle it, the data is shared
 function makeBranch(peg, trunks){
   let tx = trunks[0];
   for(const t of trunks) if(Math.abs(peg.x-t) < Math.abs(peg.x-tx)) tx = t;
@@ -136,7 +136,7 @@ function groundBand(ctx, o, fill, topStroke){
 }
 
 // ====================================================================
-// ORCHARD — the original: dusk sky, drifting clouds, apple trees.
+// ORCHARD, the original: dusk sky, drifting clouds, apple trees.
 // ====================================================================
 function skyOrchard(ctx, o){
   ctx.fillStyle = vgrad(ctx, o.h, [[0,'#1d3557'],[0.55,'#152743'],[1,'#0f1d33']]);
@@ -199,7 +199,7 @@ function branchOrchard(ctx, b, S){
 }
 
 // ====================================================================
-// FROSTPEAK — aurora, snowy ridges, ice spires with snow shelves, snowfall.
+// FROSTPEAK: aurora, snowy ridges, ice spires with snow shelves, snowfall.
 // ====================================================================
 function skyTundra(ctx, o){
   ctx.fillStyle = vgrad(ctx, o.h, [[0,'#0a1626'],[0.5,'#14304a'],[1,'#1d4258']]);
@@ -301,7 +301,7 @@ function frontTundra(ctx, o){
 }
 
 // ====================================================================
-// CRYSTAL CAVERN — pitch dark, drifting spores, rock pillars studded
+// CRYSTAL CAVERN: pitch dark, drifting spores, rock pillars studded
 // with glowing crystals, jagged silhouettes floating in the deep.
 // ====================================================================
 function skyCavern(ctx, o){
@@ -394,7 +394,7 @@ function drawPillar(ctx, baseX, y0, y1, groundY, S, t){
     if(y < y0 || y > y1) continue;
     const side = hash(k*23.9+baseX*7.7+1) > 0.5 ? 1 : -1;
     const x = px(y) + side*pw(y)*0.42;
-    const glow = 0.3 + 0.2*Math.sin(t*0.0016 + k*2.7);   // gentle pulse — scenery, not a beacon
+    const glow = 0.3 + 0.2*Math.sin(t*0.0016 + k*2.7);   // gentle pulse: scenery, not a beacon
     crystal(ctx, x*S, y*S, (0.14+r1*0.12)*S, side*0.9 + (r1-0.5),
             CRYSTAL_COLS[Math.abs(k)%3], glow);
   }
@@ -426,7 +426,7 @@ function frontCavern(ctx, o){
 }
 
 // ====================================================================
-// CLOUDTOP — bright day, sun, rolling cloud banks, a giant beanstalk.
+// CLOUDTOP: bright day, sun, rolling cloud banks, a giant beanstalk.
 // ====================================================================
 function skyCloudtop(ctx, o){
   ctx.fillStyle = vgrad(ctx, o.h, [[0,'#7ec8f5'],[0.55,'#4e9fe0'],[1,'#2f6fc0']]);
@@ -448,7 +448,7 @@ function skyCloudtop(ctx, o){
       cloudBlob(ctx, x, y, r, col);
     }
   }
-  // distant birds — pairs of little wing strokes
+  // distant birds: pairs of little wing strokes
   ctx.strokeStyle = 'rgba(30,50,90,.55)'; ctx.lineWidth = 1.6; ctx.lineCap='round';
   for(let i=0;i<4;i++){
     const bx = wrap(hash(i*31)*o.w + o.t*(0.02+hash(i*31+1)*0.02), o.w+120)-60;
@@ -526,7 +526,7 @@ function branchCloudtop(ctx, b, S, t){
 }
 
 // ====================================================================
-// KELP ABYSS — underwater: god rays, bubbles, fish, swaying kelp.
+// KELP ABYSS, underwater: god rays, bubbles, fish, swaying kelp.
 // ====================================================================
 function skyAbyss(ctx, o){
   ctx.fillStyle = vgrad(ctx, o.h, [[0,'#0d4257'],[0.5,'#083145'],[1,'#041d2c']]);
@@ -608,7 +608,7 @@ function branchAbyss(ctx, b, S, t){
   ctx.fillStyle = 'rgba(76,143,71,.9)';
   ctx.fill();
   ctx.strokeStyle = 'rgba(40,72,31,.7)'; ctx.lineWidth = 1.2; ctx.stroke();
-  // float bulb right under the peg — it's what holds the frond up
+  // float bulb right under the peg, it's what holds the frond up
   const tip = pts[8];
   ctx.fillStyle = '#8fd47f';
   ctx.beginPath(); ctx.arc(tip.x, tip.y + 0.1*S, 0.13*S, 0, TAU); ctx.fill();

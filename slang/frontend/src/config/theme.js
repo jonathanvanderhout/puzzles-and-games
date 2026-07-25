@@ -1,13 +1,13 @@
 // Dev-only style tuning. This is the visual counterpart to config/params.js:
 // where PARAMS drives the physics sliders, STYLE drives the "Style" tab of the
 // dev panel. Each entry names a CSS custom property from the token system in
-// index.html — colours get a native swatch, numeric shape values get a slider.
+// index.html: colours get a native swatch, numeric shape values get a slider.
 // Editing writes straight to documentElement.style.setProperty(), re-theming
 // the whole app live since every surface reads these via var().
 //
 // COLOURS are intentionally just six seeds. The rest of the palette (shades,
 // lines, scrims, button/card colours) is derived from these in :root via
-// color-mix(), so retuning one seed moves its whole ramp coherently — there is
+// color-mix(), so retuning one seed moves its whole ramp coherently, there is
 // deliberately no dial for the derived tokens. SHAPE tokens (radii, borders,
 // button/panel dimensions) are exposed directly. Nothing is baked in until you
 // hit "Copy CSS" and paste the :root block back into index.html.
@@ -49,7 +49,7 @@ export const STYLE = {
 // their units so they can be written straight to :root). "Ocean Slate" is
 // the shipped default, kept first as a way back after exploring.
 export const PRESETS = [
-  // Ocean Glass's water palette on Midnight Slate's shape/spacing scale — the
+  // Ocean Glass's water palette on Midnight Slate's shape/spacing scale, the
   // crisper corners and denser buttons without the heavy pill-rounding.
   {name:'Ocean Slate', values:{
     '--c-bg':'#0a1a2a','--c-surface':'#14324d','--c-ink':'#d8ecf7',
@@ -142,7 +142,7 @@ export const PRESETS = [
     '--card-radius':'4px','--card-bw':'1px',
     '--panel-alpha':'0.82','--panel-blur':'1px',
   }},
-  // Warm light theme — the two shipped light looks are both cool/neutral.
+  // Warm light theme: the two shipped light looks are both cool/neutral.
   // Sun-baked sand and cream with olive/teal/brick pulled from desert pottery;
   // gently rounded so it feels handmade rather than clinical.
   {name:'Desert Clay', values:{
@@ -153,7 +153,7 @@ export const PRESETS = [
     '--card-radius':'16px','--card-bw':'1px',
     '--panel-alpha':'0.88','--panel-blur':'3px',
   }},
-  // Near-monochrome pencil greys — the only truly neutral dark (Midnight Slate
+  // Near-monochrome pencil greys: the only truly neutral dark (Midnight Slate
   // leans navy). Colour is rationed to the three semantic seeds, slightly
   // muted, so pegs and shots carry all the saturation on screen.
   {name:'Graphite', values:{

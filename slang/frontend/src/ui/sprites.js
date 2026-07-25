@@ -1,5 +1,5 @@
 // Game-art icons: the SAME sprites the game draws (render/art.js), rendered small
-// for the UI — so a menu apple is literally the apple you climb to, and the brand
+// for the UI, so a menu apple is literally the apple you climb to, and the brand
 // mark is the actual axolotl mid-breath. This is the personality half of the icon
 // system; icons.js is the neutral Lucide chrome half.
 //
@@ -24,14 +24,14 @@ const SPRITES = {
   portal:   (c, px)    => drawPortalRing(c, px * 0.5, px * 0.5, px * 0.38, '#ff9d5c', 0.7),
   redcoin:  (c, px)    => drawCoin(c, px * 0.5, px * 0.5, px * 0.42, { spin: 0.7 }),
   windcoin: (c, px)    => drawWindCoin(c, px * 0.5, px * 0.5, px * 0.42, { spin: 0.7 }),
-  // mode-card mascots — the axolotl caught mid-mechanic, reusing its own game
+  // mode-card mascots: the axolotl caught mid-mechanic, reusing its own game
   // states: 'aiming' shows the sling, 'flying' shows the tucked wall-climb.
   fling:    (c, px)    => drawAxolotl(c, { x: px * 0.5, y: px * 0.56, r: px * 0.27,
                             state: 'aiming', tongue: { x: px * 0.5, y: px * 0.02 },
                             tension: 0.7, seed: 1, t: 0 }),
   fly:      (c, px)    => drawAxolotl(c, { x: px * 0.46, y: px * 0.5, r: px * 0.27,
                             state: 'flying', vx: 240, vy: -70, seed: 2, t: 400 }),
-  // hero brand mark — the resting axolotl, animated (breathes + blinks).
+  // hero brand mark: the resting axolotl, animated (breathes + blinks).
   axolotl:  (c, px, t) => drawAxolotl(c, { x: px * 0.5, y: px * 0.52, r: px * 0.30,
                             state: 'resting', showTongue: false, seed: 3, t }),
 };

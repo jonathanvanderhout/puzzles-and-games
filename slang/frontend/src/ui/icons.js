@@ -7,7 +7,7 @@
 //   • GLYPHS  → the actual in-game art from render/art.js, rendered to a small
 //               canvas so a menu apple is literally THE apple. See `spriteCanvas()`.
 //
-// HTML carries placeholders — <span data-icon="settings"></span> — and
+// HTML carries placeholders, <span data-icon="settings"></span>, and
 // hydrateIcons() fills them on boot. JS that builds innerHTML strings calls
 // icon('settings') directly.
 import {

@@ -5,17 +5,17 @@ stdlib `sqlite3`, modelled on the marble-run API.
 
 ## Storage layers
 
-1. **Game levels** — the shipped campaign, stored as **one JSON file per level**
+1. **Game levels**: the shipped campaign, stored as **one JSON file per level**
    in `game_levels/<slug>.json` so they diff and commit cleanly. The API only
    **reads** these; a separate offline tool writes the files when a hand-made
    level is promoted into the canonical campaign.
-2. **User levels** — community submissions, in the `levels` table.
-3. **Interactions** — every `load` / `death` / `reset` / `complete`, in the
+2. **User levels**: community submissions, in the `levels` table.
+3. **Interactions**: every `load` / `death` / `reset` / `complete`, in the
    `interactions` table. Aggregated to rank which community levels to surface.
 
 The `secret_id` a client holds simply *is* its account. One account is
 special: the one whose secret matches `ADMIN_SECRET` (.env) can feature
-levels, take published levels down, save tutorial text, and read stats —
+levels, take published levels down, save tutorial text, and read stats,
 all enforced server-side. Unset means no admin exists.
 
 ## Setup
@@ -84,7 +84,7 @@ per-IP token-bucket brake (stdlib, in-process). Env knobs:
 | `RATE_LIMIT_READS` | `300` | GETs per IP per minute (`0` = off) |
 | `TRUST_PROXY` | off | set `1` when behind a reverse proxy so the client IP comes from `X-Forwarded-For` |
 
-**`TRUST_PROXY=1` is required in production** — behind the reverse proxy
+**`TRUST_PROXY=1` is required in production**: behind the reverse proxy
 every request otherwise shares the proxy's IP and one bucket throttles all
 players at once. Leave it off when the API is directly exposed, where the
 header would be attacker-controlled. Over the limit answers `429`; the

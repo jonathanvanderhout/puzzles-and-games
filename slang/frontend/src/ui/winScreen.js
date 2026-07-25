@@ -1,4 +1,4 @@
-// The end-of-run overlay (#msg) — one fullscreen panel over the canvas, used for
+// The end-of-run overlay (#msg): one fullscreen panel over the canvas, used for
 // both winning and dying. Winning shows a stats card plus a helpful set of
 // actions (Try again / Next level / Levels); dying shows a short message.
 //
@@ -53,7 +53,7 @@ export function showReplayButton(on){
   shareBtn.style.display  = (on && videoOK) ? '' : 'none';
 }
 
-// Share level — a plain link (?level=<id>) anyone can open to play this level.
+// Share level: a plain link (?level=<id>) anyone can open to play this level.
 // Callers pass the server level_id when the level is shareable (a published
 // community level, or your own once it's published), or null to hide it.
 let shareLevelId = null;
@@ -77,12 +77,12 @@ shareLevelBtn.onclick = async ()=>{
     await navigator.clipboard.writeText(url);
     shareLevelBtn.innerHTML = icon('check') + ' Link copied';
   }catch(e){
-    // clipboard blocked — as a last resort show the link so it can be copied by hand
+    // clipboard blocked, as a last resort show the link so it can be copied by hand
     prompt('Copy this link:', url);
   }
 };
 
-// Upvote this level — a thumbs-up at the foot of the win card, shown only for
+// Upvote this level: a thumbs-up at the foot of the win card, shown only for
 // community levels you just beat. The server counts each account once no matter
 // how often the button is hit; this localStorage set only remembers which levels
 // this device already thumbed so the button opens in its voted state.
@@ -95,7 +95,7 @@ function votedSet(){
 }
 function rememberVote(id){
   try{ localStorage.setItem(VOTED_KEY, JSON.stringify([...votedSet().add(id)])); }
-  catch(e){ /* private mode — server still remembers */ }
+  catch(e){ /* private mode: server still remembers */ }
 }
 function setVoted(v){
   voteBtn.disabled = v;
@@ -115,11 +115,11 @@ voteBtn.onclick = async ()=>{
   const id = voteLevelId;
   voteBtn.disabled = true;
   try{
-    await SlangAPI.voteLevel(id, true);   // idempotent — a repeat is a no-op
+    await SlangAPI.voteLevel(id, true);   // idempotent: a repeat is a no-op
     rememberVote(id);
     if(id === voteLevelId) setVoted(true);
   }catch(e){
-    if(id === voteLevelId) voteBtn.disabled = false;   // offline — allow a retry
+    if(id === voteLevelId) voteBtn.disabled = false;   // offline: allow a retry
   }
 };
 
@@ -136,7 +136,7 @@ function tile(value, label){
   return `<div class="winTile"><span class="v">${value}</span><span class="k">${label}</span></div>`;
 }
 
-// stats: {points:{got,total}, shots, winds, timeMs} — apples and red coins are
+// stats: {points:{got,total}, shots, winds, timeMs}, apples and red coins are
 // fungible once collected, so they land in the same tile (the apple is the
 // score icon everywhere, matching the HUD tally)
 function renderStats(stats){
