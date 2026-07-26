@@ -3,34 +3,37 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<title>Axolotl Apple Climb: free physics slingshot climbing game</title>
-<meta name="description" content="Sling an axolotl from apple to apple in this free browser physics game. Endless climbs, hand-built levels, a level editor, and a feed of player replays. No download. Plays on phone and desktop." />
-<!-- TODO: replace https://axolotl-apple-climb.example with the real deployed origin (canonical + og:url + og:image below) -->
-<link rel="canonical" href="https://axolotl-apple-climb.example/" />
+<title>Axolotl Apple Climb: play and build physics slingshot levels</title>
+<meta name="description" content="Sling an axolotl apple to apple through hand-built levels, build your own in the editor, and play what others publish. Free in your browser, no download." />
+<!-- %VITE_SITE_ORIGIN% is substituted at build time from frontend/.env (Vite HTML
+     env replacement). Social crawlers need absolute URLs, so the origin can't be
+     relative here. Override per-deploy with .env.local or the SITE_ORIGIN docker
+     build arg; see docker-compose.yml. -->
+<link rel="canonical" href="%VITE_SITE_ORIGIN%/" />
 <meta name="theme-color" content="#0e1420" />
 <!-- social preview (Open Graph: Reddit, Discord, Facebook, iMessage…) -->
 <meta property="og:type" content="website" />
 <meta property="og:site_name" content="Axolotl Apple Climb" />
 <meta property="og:title" content="Axolotl Apple Climb" />
-<meta property="og:description" content="Sling an axolotl from apple to apple. Endless climbs, hand-built levels, a level editor, and player replays. Free in your browser, on phone or desktop." />
-<meta property="og:url" content="https://axolotl-apple-climb.example/" />
-<meta property="og:image" content="https://axolotl-apple-climb.example/og-image.png" />
+<meta property="og:description" content="Sling an axolotl from apple to apple. Play a hand-built campaign, build and publish your own levels, and watch replays of other players' runs." />
+<meta property="og:url" content="%VITE_SITE_ORIGIN%/" />
+<meta property="og:image" content="%VITE_SITE_ORIGIN%/og-image.png" />
 <meta property="og:image:width" content="1200" />
 <meta property="og:image:height" content="630" />
 <meta property="og:image:alt" content="An axolotl mid-flight between apples in Axolotl Apple Climb" />
 <!-- X / Twitter card -->
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="twitter:title" content="Axolotl Apple Climb" />
-<meta name="twitter:description" content="Sling an axolotl from apple to apple. Endless climbs, hand-built levels, a level editor, and player replays. Free in your browser." />
-<meta name="twitter:image" content="https://axolotl-apple-climb.example/og-image.png" />
+<meta name="twitter:description" content="Sling an axolotl from apple to apple. Play a hand-built campaign, build and publish your own levels, and watch other players' replays." />
+<meta name="twitter:image" content="%VITE_SITE_ORIGIN%/og-image.png" />
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
   "@type": "VideoGame",
   "name": "Axolotl Apple Climb",
-  "url": "https://axolotl-apple-climb.example/",
-  "image": "https://axolotl-apple-climb.example/og-image.png",
-  "description": "A free browser physics game: sling an axolotl from apple to apple with a stretchy tongue. Endless climbing modes (Fling and Fly), a hand-built campaign, community levels with a built-in editor, and a replay feed of other players' runs.",
+  "url": "%VITE_SITE_ORIGIN%/",
+  "image": "%VITE_SITE_ORIGIN%/og-image.png",
+  "description": "A free browser physics game: sling an axolotl from apple to apple with a stretchy tongue. Play a hand-built campaign plus featured and community levels, build and publish your own with the built-in editor, and watch a feed of other players' recorded runs.",
   "genre": ["Physics", "Arcade", "Platformer"],
   "gamePlatform": ["Web Browser", "Mobile Web"],
   "operatingSystem": "Any",
@@ -43,6 +46,10 @@
 <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
 <link rel="icon" type="image/png" sizes="64x64" href="/favicon.png" />
 <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+<!-- "Add to Home Screen" on Android installs this as a standalone app (iOS uses
+     apple-touch-icon above). icon-512.png is deliberately not declared maskable:
+     the axolotl is full-bleed, so a circle mask would clip its gills. -->
+<link rel="manifest" href="/site.webmanifest" />
 <style>
   /* =====================================================================
      DESIGN TOKENS: one source of truth for the whole app. Layered so the
@@ -245,17 +252,19 @@
   .homeFoot button:hover{background:var(--surface);color:var(--ink)}
   .homeBest{font-size:12.5px;color:var(--muted)}
   .homeBest b{color:var(--accent)}
-  /* about / how-to-play prose: real indexable content below the fold; styled
-     like fine print so it reads as a footer, never competing with the cards */
-  .homeAbout{width:100%;margin-top:34px;padding-top:14px;border-top:1px solid var(--line);
-    color:var(--muted);font-size:11.5px;line-height:1.6}
-  .homeAbout h2{margin:14px 0 3px;font-size:11.5px;font-weight:700;color:var(--ink-dim);
+  /* about / how-to-play prose: real indexable content below the fold, and the
+     page's only explanation of what the game is, so it's sized to actually be
+     read rather than skimmed past. It still sits under the fold, below the
+     cards, so it explains without competing for the first tap. */
+  .homeAbout{width:100%;margin-top:34px;padding-top:16px;border-top:1px solid var(--line);
+    color:var(--ink-dim);font-size:14px;line-height:1.7}
+  .homeAbout h2{margin:20px 0 6px;font-size:13px;font-weight:700;color:var(--ink);
     text-transform:uppercase;letter-spacing:.06em}
   .homeAbout h2:first-child{margin-top:0}
-  .homeAbout p{margin:0 0 8px}
-  .homeAbout ul{margin:0 0 8px;padding-left:16px}
-  .homeAbout li{margin:2px 0}
-  .homeAbout b{color:var(--ink-dim);font-weight:600}
+  .homeAbout p{margin:0 0 10px}
+  .homeAbout ul{margin:0 0 10px;padding-left:18px}
+  .homeAbout li{margin:5px 0}
+  .homeAbout b{color:var(--ink);font-weight:600}
 
   /* =============================== PLAY =================================== */
   .iconBtn{width:34px;height:34px;padding:0;display:inline-flex;align-items:center;
@@ -637,19 +646,26 @@
       <div class="brand">
         <div class="brandMark" data-sprite="axolotl" data-sprite-size="60"></div>
         <h1>Axolotl Apple Climb</h1>
-        <p class="tag">Sling, climb, and don't let go.</p>
+        <p class="tag">Sling through levels. Build your own.</p>
       </div>
       <div id="modeCards">
+        <!-- Continuous (the endless Fling/Fly modes) is hidden from the home
+             menu for now: Levels leads. Nothing else was removed -- the modes
+             view, the mode registry in game/modes.js and both endless modes all
+             still work; this card is the only way in, so uncommenting it here
+             restores the entry point. main.js guards the missing element. -->
+        <!--
         <button class="modeCard" id="continuousCard">
           <span class="mcIcon" data-sprite="fling" data-sprite-size="30"></span>
           <span class="mcText"><span class="mcName">Continuous</span>
             <span class="mcDesc">Endless climbs · Fling, Fly &amp; more</span></span>
           <span class="mcGo" aria-hidden="true">☰</span>
         </button>
+        -->
         <button class="modeCard" id="levelsCard">
           <span class="mcIcon" data-sprite="apple" data-sprite-size="28"></span>
           <span class="mcText"><span class="mcName">Levels</span>
-            <span class="mcDesc">Hand-built puzzles · campaign &amp; community</span></span>
+            <span class="mcDesc">Hand-built levels · campaign, community &amp; yours</span></span>
           <span class="mcGo" aria-hidden="true">☰</span>
         </button>
         <button class="modeCard" id="watchCard">
@@ -683,14 +699,19 @@
           <li>Keyboard: arrows or WASD puff, R restarts.</li>
         </ul>
 
-        <h2>Modes</h2>
-        <p><b>Fling</b>: sling apple to apple and climb forever. After your
-        first launch a thorn floor rises beneath you. <b>Fly</b>: wall-climb
-        through spikes and grab coins. <b>Levels</b>: a hand-built campaign
-        plus featured and community stages. Collect every apple and red coin
-        for a star. Build your own level in the <b>editor</b> and publish it,
-        or open <b>Watch replays</b> for a feed of other players' recorded
-        runs, wins and wipeouts alike.</p>
+        <h2>What you can do</h2>
+        <ul>
+          <li><b>Play hand-built levels</b>: a campaign to work through, plus
+          featured picks and everything the community has published, sorted by
+          recent, most played, top rated or most beaten.</li>
+          <li><b>Build your own</b> in the editor: place apples, obstacles,
+          portals and coins, test as you go, then publish it for everyone.</li>
+          <li><b>Share a level</b> with a link anyone can open and play.</li>
+          <li><b>Watch replays</b>: a feed of other players' recorded runs,
+          wins and wipeouts alike.</li>
+          <li><b>Collect every apple and red coin</b> in a level for a full
+          clear, and upvote the ones you liked.</li>
+        </ul>
       </section>
     </div>
   </div>

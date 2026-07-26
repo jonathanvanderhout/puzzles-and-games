@@ -8,7 +8,15 @@
 # (or the shell environment); unset means no admin account exists.
 services:
   slang:
-    build: .
+    build:
+      context: .
+      args:
+        # Public origin, no trailing slash, e.g. https://axolotlappleclimb.com
+        # Baked into index.html's social-preview tags at build time, so changing
+        # it needs a rebuild, not just a restart. Comes from the same .env file
+        # as ADMIN_SECRET; the image build fails outright if it's unset, because
+        # a wrong origin is invisible until someone posts a link.
+        SITE_ORIGIN: ${SITE_ORIGIN:-}
     image: slang
     network_mode: host
     restart: unless-stopped

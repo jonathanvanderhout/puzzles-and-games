@@ -1,0 +1,17 @@
+{
+  "name": "Axolotl Apple Climb",
+  "short_name": "Apple Climb",
+  "description": "Sling an axolotl from apple to apple. Play a hand-built campaign, build and publish your own levels, and watch replays of other players' runs.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0e1420",
+  "theme_color": "#0e1420",
+  "categories": ["games"],
+  "icons": [
+    { "src": "/favicon.png", "sizes": "64x64", "type": "image/png" },
+    { "src": "/apple-touch-icon.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

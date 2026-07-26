@@ -7,7 +7,19 @@ WORKDIR /build
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
 COPY frontend/ ./
-RUN npm run build
+# The social-preview URLs in index.html are baked in at build time, so the real
+# origin has to be known here rather than at run time. Unset falls back to the
+# placeholder in frontend/.env, which makes link previews break, not the game.
+ARG SITE_ORIGIN=""
+RUN if [ -z "$SITE_ORIGIN" ]; then \
+      echo "ERROR: SITE_ORIGIN build arg is empty." >&2; \
+      echo "  The social-preview URLs are baked into index.html at build time, so an" >&2; \
+      echo "  unset origin ships a broken og:image that only shows up once someone" >&2; \
+      echo "  posts a link. Set SITE_ORIGIN in the .env file next to docker-compose.yml" >&2; \
+      echo "  (e.g. SITE_ORIGIN=https://example.com, no trailing slash)." >&2; \
+      exit 1; \
+    fi; \
+    VITE_SITE_ORIGIN="$SITE_ORIGIN" npm run build
 
 FROM python:3.11-slim
 WORKDIR /app

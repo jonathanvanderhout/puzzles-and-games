@@ -198,8 +198,9 @@ function buildModeCards(){
 }
 buildModeCards();
 // Home cards open a selector; choosing an entry enters Play. Continuous lists the
-// endless modes; Levels opens the level browser (see playIndex).
-document.getElementById('continuousCard').onclick = ()=> setView('modes');
+// endless modes; Levels opens the level browser (see playIndex). The Continuous
+// card is commented out of index.html for now, so bind it only if it's there.
+document.getElementById('continuousCard')?.addEventListener('click', ()=> setView('modes'));
 document.getElementById('levelsCard').onclick = ()=> cmOpen();
 
 // Sound (sfx table + mute state) lives in audio/sfx.js.
