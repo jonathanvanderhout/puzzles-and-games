@@ -1,10 +1,14 @@
 // Renders the whole scene from G every frame. Flat fills only. Reads the
 // registries for shapes; never branches on a specific type id.
+// Order, back to front: stars, planet, rings, fields, pad, satellite, bins,
+// components, objects, ships, particles, hover.
 import { CONFIG } from '../gameConfig.js';
 import { G } from '../state.js';
 import { ctx, W, H, S, cam, worldToScreen } from '../core.js';
 import { shapeOf } from '../registry/shapes.js';
+import { geomFor } from '../registry/components.js';
 import { heldIn } from '../sim/bins.js';
+import { planetCenter } from '../registry/rings.js';
 
 const TAU = Math.PI * 2;
 const R = CONFIG.render;
@@ -14,47 +18,133 @@ function withPose(x, y, angle, fn) {
   ctx.save(); ctx.translate(sx, sy); ctx.rotate(angle || 0); fn(); ctx.restore();
 }
 
-function drawGrid() {
-  const s = S(), g = R.grid.size;
-  const [x0, y0] = [cam.x - W / 2 / s, cam.y - H / 2 / s];
-  const [x1, y1] = [cam.x + W / 2 / s, cam.y + H / 2 / s];
-  const r = R.grid.dot;
-  ctx.fillStyle = R.grid.color;
+// visible world rectangle
+function viewRect() {
+  const s = S();
+  return [cam.x - W / 2 / s, cam.y - H / 2 / s, cam.x + W / 2 / s, cam.y + H / 2 / s];
+}
+
+// deterministic 0..1 hash of an integer cell + salt
+function hash(ix, iy, salt) {
+  let h = (ix * 374761393 + iy * 668265263 + salt * 1274126177) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+// A star field in world space: several layers of cells, one candidate star
+// per cell at a hashed offset. A layer fades in as its cell size on screen
+// passes fadeInPx and back out past fadeOutPx, so zooming out reveals a
+// finer field instead of a wall of dots (and never draws millions).
+function drawStars() {
+  const st = R.stars, s = S();
+  const [x0, y0, x1, y1] = viewRect();
+  const pc = planetCenter(), pr = CONFIG.planet.radius;
+  ctx.fillStyle = st.color;
+  for (let li = 0; li < st.layers.length; li++) {
+    const g = st.layers[li], px = g * s;
+    if (px < st.fadeInPx || px > st.fadeOutPx * 3) continue;
+    const alpha = Math.min(1, (px - st.fadeInPx) / st.fadeInPx) * Math.min(1, (st.fadeOutPx * 3 - px) / (st.fadeOutPx * 2));
+    ctx.globalAlpha = alpha;
+    ctx.beginPath();
+    for (let ix = Math.floor(x0 / g); ix * g <= x1; ix++) {
+      for (let iy = Math.floor(y0 / g); iy * g <= y1; iy++) {
+        if (hash(ix, iy, li * 7 + 1) > st.density) continue;
+        const wx = (ix + hash(ix, iy, li * 7 + 2)) * g, wy = (iy + hash(ix, iy, li * 7 + 3)) * g;
+        if (Math.hypot(wx - pc.x, wy - pc.y) < pr) continue;    // not through the planet
+        const [sx, sy] = worldToScreen(wx, wy);
+        ctx.moveTo(sx + st.dot, sy); ctx.arc(sx, sy, st.dot, 0, TAU);
+      }
+    }
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawPlanet() {
+  const pc = planetCenter(), s = S();
+  const [sx, sy] = worldToScreen(pc.x, pc.y);
+  ctx.fillStyle = R.planet;
+  ctx.beginPath(); ctx.arc(sx, sy, CONFIG.planet.radius * s, 0, TAU); ctx.fill();
+}
+
+// The facility pad: the physical floor. Flat on top, and its underside
+// follows the planet's curve so it reads as a cap on the surface.
+function drawFloor() {
+  const w = CONFIG.world, pc = planetCenter(), pr = CONFIG.planet.radius, s = S();
+  const hw = w.floorHalfWidth;
+  const a = Math.asin(Math.min(1, hw / pr));                // half-angle the pad subtends
+  const [csx, csy] = worldToScreen(pc.x, pc.y);
+  const [lx, ly] = worldToScreen(pc.x - hw, w.floorY);
+  const [rx] = worldToScreen(pc.x + hw, w.floorY);
+  ctx.fillStyle = R.ink;
   ctx.beginPath();
-  for (let x = Math.floor(x0 / g) * g; x <= x1; x += g) {
-    for (let y = Math.floor(y0 / g) * g; y <= y1; y += g) {
-      if (y >= CONFIG.world.floorY) continue;   // no dots on the floor slab
-      const [sx, sy] = worldToScreen(x, y);
-      ctx.moveTo(sx + r, sy); ctx.arc(sx, sy, r, 0, TAU);
+  ctx.moveTo(lx, ly); ctx.lineTo(rx, ly);
+  ctx.arc(csx, csy, pr * s, -Math.PI / 2 + a, -Math.PI / 2 - a, true);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = R.inkEdge;                  // one crisp highlight line on the top edge
+  ctx.fillRect(lx, ly, rx - lx, 1);
+}
+
+// The band is a faint arc; each asteroid is a flat disc in the colour of the
+// object it will become. Discs never shrink below a couple of pixels so the
+// belt still reads as a belt from all the way out.
+function drawRings() {
+  const s = S();
+  for (const ring of G.rings) {
+    const d = ring.def;
+    const [cx, cy] = worldToScreen(d.center.x, d.center.y);
+    ctx.strokeStyle = R.ring; ctx.lineWidth = d.width * s;
+    ctx.beginPath(); ctx.arc(cx, cy, d.radius * s, d.arc[0], d.arc[1]); ctx.stroke();
+    const r = Math.max(1.5, d.asteroidRadius * s);
+    for (const a of ring.asteroids) {
+      const [sx, sy] = worldToScreen(a.x, a.y);
+      if (sx < -r || sy < -r || sx > W + r || sy > H + r) continue;
+      ctx.fillStyle = a.type.fill;
+      ctx.beginPath(); ctx.arc(sx, sy, r * a.scale, 0, TAU); ctx.fill();
     }
   }
-  ctx.fill();
 }
 
-function drawFloor() {
-  const w = CONFIG.world, s = S();
-  const [sx, sy] = worldToScreen(-w.floorHalfWidth, w.floorY);
-  const wpx = w.floorHalfWidth * 2 * s;
-  ctx.fillStyle = R.ink;
-  ctx.fillRect(sx, sy, wpx, Math.max(w.floorThickness * s, H));
-  ctx.fillStyle = R.inkEdge;                  // one crisp highlight line on the top edge
-  ctx.fillRect(sx, sy, wpx, 1);
+// Exported so the palette can draw the fleet icon with the same code.
+// Local frame, +x forward; px is the hull length in pixels.
+export function drawShipBody(c, def, ship, px) {
+  if (def.draw) { def.draw(c, ship, px); return; }
+  c.fillStyle = def.fill;
+  c.beginPath();
+  c.moveTo(px * 0.55, 0);
+  c.lineTo(-px * 0.45, -px * 0.32);
+  c.lineTo(-px * 0.25, 0);
+  c.lineTo(-px * 0.45, px * 0.32);
+  c.closePath(); c.fill();
+  if (ship?.cargo) {                          // the asteroid rides just behind the hull
+    c.fillStyle = ship.cargo.fill;
+    c.beginPath(); c.arc(-px * 0.5, 0, px * 0.2, 0, TAU); c.fill();
+  }
 }
 
-// A funnel mouth. The countdown to the next drop is a thin bar that fills
-// along the lip: the only moving part.
-function drawSpawner() {
-  const sp = CONFIG.spawn, s = S();
-  const hw = (sp.jitterX + 0.6), top = sp.y - 1.3, lip = sp.y - 0.5;
-  const [x0, y0] = worldToScreen(sp.x - hw, top);
-  const [x1] = worldToScreen(sp.x + hw, top);
-  const [mx0, y1] = worldToScreen(sp.x - hw * 0.55, lip);
-  const [mx1] = worldToScreen(sp.x + hw * 0.55, lip);
-  ctx.fillStyle = R.ink;
-  ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y0); ctx.lineTo(mx1, y1); ctx.lineTo(mx0, y1); ctx.closePath(); ctx.fill();
-  const frac = Math.max(0, Math.min(1, G.spawnTimer / sp.interval));
-  ctx.fillStyle = R.text;
-  ctx.fillRect(mx0, y1 - 2, (mx1 - mx0) * frac, 2);
+function drawShips() {
+  const s = S();
+  for (const ship of G.ships) {
+    const px = Math.max(ship.type.minPixels, ship.type.size * s);
+    withPose(ship.x, ship.y, ship.angle, () => drawShipBody(ctx, ship.type, ship, px));
+  }
+}
+
+// A hull with two panels and a hopper mouth below. All ink; the only
+// colour near it is whatever an unloading ship just dropped.
+function drawSatellite() {
+  const sat = G.satellite, C = CONFIG.satellite;
+  const s = Math.max(S(), C.minPixels / C.panelSpan);   // stays a visible speck from far out
+  withPose(sat.x, sat.y, 0, () => {
+    const hw = C.bodyHalfWidth * s, hh = C.bodyHalfHeight * s, span = (C.panelSpan / 2) * s;
+    ctx.fillStyle = R.ink;
+    ctx.fillRect(-span, -hh * 0.35, span * 2, hh * 0.7);                 // panel bar
+    ctx.beginPath(); ctx.roundRect(-hw, -hh, hw * 2, hh * 2, Math.min(hw, hh) * 0.4); ctx.fill();
+    const m0 = hw * 0.7, m1 = hw * 0.35, top = hh, lip = C.dropOffset * s * 0.8;
+    ctx.beginPath(); ctx.moveTo(-m0, top); ctx.lineTo(m0, top); ctx.lineTo(m1, lip); ctx.lineTo(-m1, lip); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = R.inkEdge;
+    ctx.fillRect(-span, -hh * 0.35, span * 2, 1);
+  });
 }
 
 // Bins are drawn in the floor's ink so each reads as one U-shaped notch in
@@ -78,6 +168,7 @@ function drawBins() {
     const [bx, by] = worldToScreen(bin.x - hw, floorY);
     ctx.fillStyle = bin.pulse > 0 ? mix(bin.hex, '#ffffff', bin.pulse * 0.8) : bin.hex;
     ctx.fillRect(bx, by, hw * 2 * s, 0.1 * s);
+    if (0.32 * s < 7) continue;                 // zoomed far out: the count would just be a smudge
     const [lx, ly] = worldToScreen(bin.x, floorY - h - 0.18);
     ctx.fillStyle = bin.hex;
     ctx.font = `600 ${Math.max(11, 0.32 * s)}px system-ui, sans-serif`;
@@ -127,7 +218,7 @@ function drawComponents() {
 // Exported so the palette can draw an icon with the same code.
 export function drawComponentBody(c, def, inst, s) {
   if (def.draw) { def.draw(c, inst, s); return; }
-  shapeOf(def.shape).path(c, def.geom, s);
+  shapeOf(def.shape).path(c, geomFor(def, inst), s);
   c.fillStyle = def.fill; c.fill();
   if (def.stroke) { c.strokeStyle = def.stroke; c.lineWidth = 2; c.stroke(); }
 }
@@ -164,11 +255,20 @@ function drawParticles() {
 
 function ringAround(thing, kind, pad) {
   const s = S();
-  if (kind === 'component') {
+  if (kind === 'satellite') {
+    const [sx, sy] = worldToScreen(thing.x, thing.y);
+    ctx.beginPath(); ctx.arc(sx, sy, (CONFIG.satellite.panelSpan / 2 + pad) * s, 0, TAU); ctx.stroke();
+  } else if (kind === 'component') {
     if (thing.removed) return;
-    const r = thing.def.shape ? shapeOf(thing.def.shape).boundingRadius(thing.def.geom) + pad : 0.3 + pad;
-    const [sx, sy] = worldToScreen(thing.inst.x, thing.inst.y);
-    ctx.beginPath(); ctx.arc(sx, sy, r * s, 0, TAU); ctx.stroke();
+    if (thing.def.shape) {                      // outline the real shape, grown by pad
+      const shape = shapeOf(thing.def.shape);
+      withPose(thing.inst.x, thing.inst.y, thing.inst.angle, () => {
+        shape.path(ctx, shape.pad(geomFor(thing.def, thing.inst), pad), s); ctx.stroke();
+      });
+    } else {
+      const [sx, sy] = worldToScreen(thing.inst.x, thing.inst.y);
+      ctx.beginPath(); ctx.arc(sx, sy, (0.3 + pad) * s, 0, TAU); ctx.stroke();
+    }
   } else {
     if (thing.dead) return;
     const t = thing.body.translation();
@@ -177,14 +277,35 @@ function ringAround(thing, kind, pad) {
   }
 }
 
+export function handleRadiusPx() {
+  return Math.max(CONFIG.input.handleMinPixels, CONFIG.input.handleRadius * S());
+}
+
+// End handles of the selected component: hollow rings, filled when hovered
+// or being dragged.
+function drawHandles(comp) {
+  if (!comp.def.handles) return;
+  const r = handleRadiusPx() * 0.6;
+  const h = G.pointer.drag ?? G.pointer.hover;
+  comp.def.handles.forEach((hd, i) => {
+    const p = hd.get(comp.inst);
+    const [sx, sy] = worldToScreen(p.x, p.y);
+    const hot = h?.kind === 'handle' && h.ref === comp && h.handle === i;
+    ctx.beginPath(); ctx.arc(sx, sy, r, 0, TAU);
+    ctx.fillStyle = hot ? R.handle : R.background; ctx.fill();
+    ctx.strokeStyle = R.handle; ctx.stroke();
+  });
+}
+
 function drawHover() {
   ctx.lineWidth = 1.5;
   if (G.selected && !G.selected.removed) {
     ctx.strokeStyle = R.selected; ctx.setLineDash([]);
     ringAround(G.selected, 'component', 0.2);
+    drawHandles(G.selected);
   }
   const h = G.pointer.drag ?? G.pointer.hover;
-  if (h && h.ref !== G.selected) {
+  if (h && h.kind !== 'handle' && h.ref !== G.selected) {
     ctx.strokeStyle = R.hover;
     ringAround(h.ref, h.kind, 0.12);
   }
@@ -193,13 +314,16 @@ function drawHover() {
 export function render() {
   ctx.fillStyle = R.background;
   ctx.fillRect(0, 0, W, H);
-  drawGrid();
+  drawStars();
+  drawPlanet();
+  drawRings();
   drawFields();
   drawFloor();
-  drawSpawner();
+  drawSatellite();
   drawBins();
   drawComponents();
   drawObjects();
+  drawShips();
   drawParticles();
   drawHover();
 }

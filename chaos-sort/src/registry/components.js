@@ -10,6 +10,13 @@
 //                          collider + default hit test + default outline.
 //                          Omit `shape` for a pure field effect with no
 //                          body (the puffer).
+//   geomOf(inst)         - optional: geometry that depends on the instance
+//                          (a plank's length). The sim rebuilds the collider
+//                          whenever it changes. Always read geometry through
+//                          geomFor(def, inst), never def.geom directly.
+//   handles              - optional grab points shown when the component is
+//                          selected: [{ get(inst) -> {x, y}, set(inst, x, y) }]
+//                          in WORLD space. Dragging one calls set() every frame.
 //   friction, restitution- (physical only) collider material
 //   rotatable            - can the player rotate it? (default true)
 //   fill, stroke         - flat colours for the default renderer
@@ -58,10 +65,15 @@ export function registerComponentType(def) {
   };
   if (!full.hitTest) {
     if (!full.shape) throw new Error(`component "${full.id}" has no shape and no hitTest`);
-    full.hitTest = (inst, wx, wy) => hitTestPosed(full.shape, full.geom, inst, wx, wy, 0.12);
+    full.hitTest = (inst, wx, wy) => hitTestPosed(full.shape, geomFor(full, inst), inst, wx, wy, 0.12);
   }
   COMPONENT_TYPES[full.id] = full;
   return full;
+}
+
+// Geometry for one instance: static def.geom or per-instance def.geomOf.
+export function geomFor(def, inst) {
+  return def.geomOf ? def.geomOf(inst) : def.geom;
 }
 
 export function listComponentTypes() {
@@ -147,13 +159,40 @@ registerComponentType({
 });
 
 const PL = CONFIG.components.plank;
+const clampLen = (l) => Math.max(PL.minLength, Math.min(PL.maxLength, l));
+// End `sign` (±1) of a plank in world space.
+function plankEnd(inst, sign) {
+  return { x: inst.x + Math.cos(inst.angle) * inst.length / 2 * sign, y: inst.y + Math.sin(inst.angle) * inst.length / 2 * sign };
+}
+// Move end `sign` to (x, y), keeping the other end where it is.
+function setPlankEnd(inst, sign, x, y) {
+  const other = plankEnd(inst, -sign);
+  const dx = x - other.x, dy = y - other.y;
+  const d = Math.hypot(dx, dy);
+  if (d < 1e-6) return;
+  const len = clampLen(d);
+  const ux = dx / d, uy = dy / d;
+  inst.length = len;
+  inst.angle = Math.atan2(uy * sign, ux * sign);
+  inst.x = other.x + ux * len / 2; inst.y = other.y + uy * len / 2;
+}
 registerComponentType({
   id: 'plank',
   label: 'Plank',
   description: 'A flat bar. Tilt it to build ramps.',
-  howItWorks: 'Solid on both faces. Objects roll along it and drop off the low end, so its angle decides where they go.',
+  howItWorks: 'Solid on both faces. Objects roll along it and drop off the low end, so its angle decides where they go. '
+    + 'Select it and drag either end to stretch or re-aim it.',
   shape: 'box',
-  geom: { halfWidth: PL.halfWidth, halfHeight: PL.halfHeight },
+  geom: { halfWidth: PL.length / 2, halfHeight: PL.halfHeight },
+  geomOf: (inst) => ({ halfWidth: inst.length / 2, halfHeight: PL.halfHeight }),
+  defaults: { length: PL.length },
+  settings: [
+    { key: 'length', label: 'Length', type: 'number', min: PL.minLength, max: PL.maxLength, step: 0.1, unit: 'm' },
+  ],
+  handles: [
+    { get: (inst) => plankEnd(inst, -1), set: (inst, x, y) => setPlankEnd(inst, -1, x, y) },
+    { get: (inst) => plankEnd(inst, 1), set: (inst, x, y) => setPlankEnd(inst, 1, x, y) },
+  ],
   friction: PL.friction,
   restitution: PL.restitution,
 });

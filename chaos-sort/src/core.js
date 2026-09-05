@@ -9,7 +9,12 @@ export const ctx = cv.getContext('2d');
 export let W = 0, H = 0;
 const dpr = Math.min(window.devicePixelRatio || 1, 2);
 
-export const cam = { x: CONFIG.camera.start.x, y: CONFIG.camera.start.y, zoom: 1 };
+export const cam = { x: CONFIG.camera.start.x, y: CONFIG.camera.start.y, zoom: CONFIG.camera.homeZoom };
+
+// Snap back to the facility (the Home button / H key).
+export function goHome() {
+  cam.x = CONFIG.camera.start.x; cam.y = CONFIG.camera.start.y; cam.zoom = CONFIG.camera.homeZoom;
+}
 
 // current pixels-per-metre
 export const S = () => CONFIG.pixelsPerMeter * cam.zoom;

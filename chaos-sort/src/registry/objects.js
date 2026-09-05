@@ -8,14 +8,14 @@
 //     mark?,             // colour of the spin mark; default = darker fill
 //     sortKey,           // which bin accepts it (matches bin.sortKey)
 //     tags: [],          // free-form, for future rules (e.g. 'heavy', 'fragile')
-//     spawnWeight,       // relative odds in the random spawner (0 = never spawns)
+//     spawnWeight,       // relative odds when a ring with yields: null makes an asteroid (0 = never)
 //     draw?(ctx, type, S) // optional custom renderer in local frame
 //   }
 //
 // The two v0 circle types are GENERATED from CONFIG.colors so adding a
 // colour is a one-line config change. Anything else — a heavy green square,
 // a bouncy triangle — is registerObjectType({...}) with no other edits:
-// spawn, physics, bins and rendering all read the record.
+// rings, physics, bins and rendering all read the record.
 
 import { CONFIG } from '../gameConfig.js';
 
@@ -52,16 +52,4 @@ export function listObjectTypes() {
 
 export function spawnableTypes() {
   return listObjectTypes().filter((t) => t.spawnWeight > 0);
-}
-
-let roundRobinIdx = 0;
-
-export function pickSpawnType(mode = CONFIG.spawn.pick) {
-  const types = spawnableTypes();
-  if (types.length === 0) throw new Error('no spawnable object types');
-  if (mode === 'roundRobin') return types[roundRobinIdx++ % types.length];
-  const total = types.reduce((s, t) => s + t.spawnWeight, 0);
-  let r = Math.random() * total;
-  for (const t of types) { r -= t.spawnWeight; if (r <= 0) return t; }
-  return types[types.length - 1];
 }

@@ -4,7 +4,10 @@
 // a hitch slows the world rather than freezing the tab.
 import { CONFIG } from './gameConfig.js';
 import { G } from './state.js';
-import { tickSpawn, tickObjectDrag, tickReap, tickRememberPositions } from './sim/objects.js';
+import { tickObjectDrag, tickReap, tickRememberPositions } from './sim/objects.js';
+import { tickSatellite } from './sim/satellite.js';
+import { tickRings } from './sim/rings.js';
+import { tickShips } from './sim/ships.js';
 import { tickComponents } from './sim/components.js';
 import { tickBins } from './sim/bins.js';
 import { tickParticles } from './sim/particles.js';
@@ -17,7 +20,9 @@ import { cv } from './core.js';
 const DT = CONFIG.physics.dt;
 
 export function tick() {
-  tickSpawn(DT);
+  tickSatellite();         // drift around its home point
+  tickRings(DT);           // belts refill
+  tickShips(DT);           // ferry asteroids; unloading drops new objects
   tickObjectDrag(DT);      // steer the held object toward the cursor
   tickComponents(DT);      // sync kinematic poses + run component effects
   tickRememberPositions();

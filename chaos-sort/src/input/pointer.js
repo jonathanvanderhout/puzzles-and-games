@@ -1,15 +1,34 @@
-// All mouse + keyboard input. Left-drag grabs an object or a component;
-// right-drag pans; wheel zooms (or rotates the component under the cursor);
-// Q/E rotate the hovered/dragged component; Delete returns it to inventory.
+// All mouse + keyboard input. Left-drag grabs an object, a component, the
+// satellite, or an end handle of the selected component; right-drag pans
+// and a right-CLICK (no movement) on a component opens its menu; wheel
+// zooms (or rotates the component under the cursor); Q/E rotate the
+// hovered/dragged component; Delete returns it to inventory; H snaps the
+// camera home.
 //
 // Nothing here pauses or steps the simulation. A drag only updates a
 // target pose; the sim tick moves the bodies while everything else keeps
 // running underneath.
 import { CONFIG } from '../gameConfig.js';
 import { G } from '../state.js';
-import { cv, cam, S, screenToWorld, zoomAt } from '../core.js';
+import { cv, cam, S, screenToWorld, zoomAt, goHome } from '../core.js';
 import { placeComponent, removeComponent } from '../sim/components.js';
 import { beginObjectDrag, endObjectDrag } from '../sim/objects.js';
+import { satelliteHitTest, setSatelliteHome } from '../sim/satellite.js';
+import { giveBack } from '../economy.js';
+import { openContextMenu, closeContextMenu } from '../ui/menu.js';
+import { handleRadiusPx } from '../render/draw.js';
+
+// End handle of the selected component under the cursor, if any.
+function handleAt(wx, wy) {
+  const comp = G.selected;
+  if (!comp || comp.removed || !comp.def.handles) return null;
+  const r = handleRadiusPx() / S();
+  for (let i = 0; i < comp.def.handles.length; i++) {
+    const p = comp.def.handles[i].get(comp.inst);
+    if (Math.hypot(p.x - wx, p.y - wy) <= r) return { kind: 'handle', ref: comp, handle: i };
+  }
+  return null;
+}
 import { shapeOf } from '../registry/shapes.js';
 
 function topComponentAt(wx, wy) {
@@ -49,10 +68,13 @@ function objectAt(wx, wy) {
 }
 
 export function thingAt(wx, wy) {
+  const handle = handleAt(wx, wy);
+  if (handle) return handle;
   const comp = topComponentAt(wx, wy);
   if (comp) return { kind: 'component', ref: comp };
   const obj = objectAt(wx, wy);
   if (obj) return { kind: 'object', ref: obj };
+  if (satelliteHitTest(wx, wy)) return { kind: 'satellite', ref: G.satellite };
   return null;
 }
 
@@ -63,9 +85,13 @@ function updatePointer(e) {
 
 function startDrag(hit) {
   G.pointer.drag = hit;
+  if (hit.kind === 'handle') return;          // the component stays put; only its end moves
   hit.ref.dragging = true;
   if (hit.kind === 'object') beginObjectDrag(hit.ref);
 }
+
+// Where the right button went down, so mouseup can tell a click from a pan.
+let rightDown = null;
 
 // Palette entry point: a new instance appears under the cursor and is
 // immediately being dragged, so click-and-drop is one gesture.
@@ -79,11 +105,17 @@ export function beginPaletteDrag(kind) {
 
 function onDown(e) {
   updatePointer(e);
+  closeContextMenu();
   G.pointer.down = true;
-  if (e.button === CONFIG.camera.panButton) { G.pointer.panning = true; return; }
+  if (e.button === CONFIG.camera.panButton) {
+    G.pointer.panning = true;
+    const hit = thingAt(G.pointer.wx, G.pointer.wy);
+    rightDown = { sx: e.clientX, sy: e.clientY, comp: hit?.kind === 'component' ? hit.ref : hit?.kind === 'handle' ? hit.ref : null };
+    return;
+  }
   if (e.button !== 0 || G.pointer.drag) return;
   const hit = thingAt(G.pointer.wx, G.pointer.wy);
-  G.selected = hit?.kind === 'component' ? hit.ref : null;
+  if (hit?.kind !== 'handle') G.selected = hit?.kind === 'component' ? hit.ref : null;
   if (hit) startDrag(hit);
 }
 
@@ -96,14 +128,26 @@ function onMove(e) {
   updatePointer(e);
   const d = G.pointer.drag;
   if (d?.kind === 'component') { d.ref.inst.x = G.pointer.wx; d.ref.inst.y = G.pointer.wy; }
+  else if (d?.kind === 'handle') d.ref.def.handles[d.handle].set(d.ref.inst, G.pointer.wx, G.pointer.wy);
+  else if (d?.kind === 'satellite') setSatelliteHome(G.pointer.wx, G.pointer.wy);
   G.pointer.hover = d ? null : thingAt(G.pointer.wx, G.pointer.wy);
 }
 
 function onUp(e) {
-  if (e.button === CONFIG.camera.panButton) G.pointer.panning = false;
+  if (e.button === CONFIG.camera.panButton) {
+    G.pointer.panning = false;
+    // A right button that came back up (almost) where it went down is a
+    // click, not a pan: open the menu for the component under it.
+    if (rightDown && rightDown.comp && !rightDown.comp.removed &&
+        Math.hypot(e.clientX - rightDown.sx, e.clientY - rightDown.sy) <= CONFIG.input.contextClickSlop) {
+      G.selected = rightDown.comp;
+      openContextMenu(rightDown.comp, e.clientX, e.clientY);
+    }
+    rightDown = null;
+  }
   if (e.button === 0 && G.pointer.drag) {
     const d = G.pointer.drag;
-    d.ref.dragging = false;
+    if (d.kind !== 'handle') d.ref.dragging = false;
     if (d.kind === 'object') endObjectDrag(d.ref);
     G.pointer.drag = null;
   }
@@ -132,6 +176,8 @@ function onWheel(e) {
 
 function onKey(e) {
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+  if (e.key === 'Escape') { closeContextMenu(); return; }
+  if (e.key === 'h' || e.key === 'H') { goHome(); return; }
   const comp = rotateTarget(true);
   if (!comp) return;
   if (e.key === 'q' || e.key === 'Q') comp.inst.angle -= CONFIG.input.keyRotateStep;
@@ -141,7 +187,7 @@ function onKey(e) {
 
 export function returnToInventory(comp) {
   removeComponent(comp);
-  G.inventory[comp.kind] = (G.inventory[comp.kind] || 0) + 1;
+  giveBack(comp.kind);
 }
 
 export function initPointer() {
@@ -149,7 +195,7 @@ export function initPointer() {
   cv.addEventListener('mousedown', onDown);
   window.addEventListener('mousemove', onMove);
   window.addEventListener('mouseup', onUp);
-  cv.addEventListener('wheel', onWheel, { passive: false });
+  cv.addEventListener('wheel', (e) => { closeContextMenu(); onWheel(e); }, { passive: false });
   window.addEventListener('keydown', onKey);
   window.addEventListener('blur', () => { G.pointer.panning = false; });
 }

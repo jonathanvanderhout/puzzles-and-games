@@ -7,7 +7,8 @@
 // translated/rotated to the body's pose (for canvas) or attaches the
 // collider to a positioned body (for Rapier).
 //
-// To add a shape: add an entry with the same four functions.
+// To add a shape: add an entry with the same five functions (pad() returns
+// the geom grown by a margin, for selection outlines).
 
 const TAU = Math.PI * 2;
 
@@ -27,6 +28,7 @@ export const SHAPES = {
     hitTest: (g, lx, ly, pad = 0) => Math.hypot(lx, ly) <= g.radius + pad,
     path(ctx, g, S) { ctx.beginPath(); ctx.arc(0, 0, g.radius * S, 0, TAU); },
     boundingRadius: (g) => g.radius,
+    pad: (g, p) => ({ radius: g.radius + p }),
     // a circle is symmetric, so give it an off-centre dot that shows spin
     spinMark(ctx, g, S) {
       const r = g.radius * S;
@@ -44,6 +46,7 @@ export const SHAPES = {
       ctx.roundRect(-w, -h, w * 2, h * 2, Math.min(w, h) * 0.6);
     },
     boundingRadius: (g) => Math.hypot(g.halfWidth, g.halfHeight),
+    pad: (g, p) => ({ halfWidth: g.halfWidth + p, halfHeight: g.halfHeight + p }),
   },
 
   polygon: {
@@ -66,6 +69,12 @@ export const SHAPES = {
       ctx.closePath();
     },
     boundingRadius: (g) => Math.max(...g.points.map(([x, y]) => Math.hypot(x, y))),
+    // push every vertex away from the centroid; close enough for an outline
+    pad(g, p) {
+      const n = g.points.length;
+      const cx = g.points.reduce((s, [x]) => s + x, 0) / n, cy = g.points.reduce((s, [, y]) => s + y, 0) / n;
+      return { points: g.points.map(([x, y]) => { const d = Math.hypot(x - cx, y - cy) || 1; return [x + (x - cx) / d * p, y + (y - cy) / d * p]; }) };
+    },
   },
 };
 

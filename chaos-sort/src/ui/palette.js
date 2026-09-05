@@ -1,15 +1,21 @@
-// Right-edge component palette, generated from the component registry and
-// CONFIG.economy.inventory. Press-and-drag a button to pull a new piece
-// into the world. Owned pieces are free; otherwise it costs sets.
+// Right-edge palette. Top: components, generated from the component
+// registry and CONFIG.economy.inventory; press-and-drag one to pull a new
+// piece into the world. Owned pieces are free; otherwise it costs sets.
+// Below a divider: the fleet, from the ship registry and
+// CONFIG.economy.ships; click to buy a ship, which sets out at once.
 import { CONFIG } from '../gameConfig.js';
 import { G } from '../state.js';
-import { listComponentTypes, createInstance } from '../registry/components.js';
+import { listComponentTypes, createInstance, geomFor } from '../registry/components.js';
+import { costOf, ownedOf, tryTake } from '../economy.js';
+import { listShipTypes } from '../registry/ships.js';
 import { beginPaletteDrag } from '../input/pointer.js';
-import { drawComponentBody } from '../render/draw.js';
+import { drawComponentBody, drawShipBody } from '../render/draw.js';
 import { shapeOf } from '../registry/shapes.js';
+import { addShip, shipCount } from '../sim/ships.js';
 
 const ICON = 56;
-const entries = [];
+const entries = [];        // component pieces
+const fleet = [];          // ship pieces
 
 // Draw a component type centred and fitted into a square canvas. Shared
 // with the inspector header. `inst` is optional: pass a live instance so
@@ -19,58 +25,92 @@ export function drawComponentIcon(canvas, def, inst) {
   const c = canvas.getContext('2d');
   c.clearRect(0, 0, size, size);
   const i = inst ? { ...inst, angle: def.shape ? -0.25 : 0 } : createInstance(def.id, 0, 0, def.shape ? -0.25 : 0);
-  const r = def.shape ? shapeOf(def.shape).boundingRadius(def.geom) : 0.5;
+  const r = def.shape ? shapeOf(def.shape).boundingRadius(geomFor(def, i)) : 0.5;
   c.save(); c.translate(size / 2, size / 2); c.rotate(i.angle);
   drawComponentBody(c, def, i, (size * 0.42) / r);
   c.restore();
 }
 
-function costFor(kind) {
-  return CONFIG.economy.inventory[kind]?.cost ?? Infinity;
+function shipCostFor(kind) {
+  return CONFIG.economy.ships[kind]?.cost ?? Infinity;
 }
+
+function piece(label, description, drawIcon) {
+  const el = document.createElement('div');
+  el.className = 'piece';
+  el.title = description || '';
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = ICON;
+  drawIcon(canvas);
+  const name = document.createElement('div'); name.className = 'name'; name.textContent = label;
+  const meta = document.createElement('div'); meta.className = 'meta';
+  el.append(canvas, name, meta);
+  return { el, meta };
+}
+
+function shake(el) { el.classList.remove('shake'); void el.offsetWidth; el.classList.add('shake'); }
 
 export function initPalette() {
   const root = document.getElementById('palette');
   root.innerHTML = '';
   for (const def of listComponentTypes()) {
     if (!(def.id in CONFIG.economy.inventory)) continue;   // not purchasable yet
-    const el = document.createElement('div');
-    el.className = 'piece';
-    el.title = def.description || '';
-    const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = ICON;
-    drawComponentIcon(canvas, def);
-    const name = document.createElement('div'); name.className = 'name'; name.textContent = def.label;
-    const meta = document.createElement('div'); meta.className = 'meta';
-    el.append(canvas, name, meta);
+    const { el, meta } = piece(def.label, def.description, (c) => drawComponentIcon(c, def));
     el.addEventListener('mousedown', (e) => {
       if (e.button !== 0) return;
       e.preventDefault();
-      if (!tryTake(def.id)) { el.classList.remove('shake'); void el.offsetWidth; el.classList.add('shake'); return; }
+      if (!tryTake(def.id)) { shake(el); return; }
       G.pointer.sx = e.clientX; G.pointer.sy = e.clientY;
       beginPaletteDrag(def.id);
     });
     root.appendChild(el);
     entries.push({ def, el, meta });
   }
+
+  const ships = listShipTypes().filter((def) => def.id in CONFIG.economy.ships);
+  if (ships.length) {
+    const rule = document.createElement('div'); rule.className = 'rule';
+    root.appendChild(rule);
+  }
+  for (const def of ships) {
+    const { el, meta } = piece(def.label, def.description, (c) => drawShipIcon(c, def));
+    el.classList.add('ship');
+    el.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      const cost = shipCostFor(def.id);
+      if (G.sets < cost) { shake(el); return; }
+      G.sets -= cost;
+      addShip(def.id);
+    });
+    root.appendChild(el);
+    fleet.push({ def, el, meta });
+  }
   refreshPalette();
 }
 
-
-function tryTake(kind) {
-  if ((G.inventory[kind] || 0) > 0) { G.inventory[kind]--; return true; }
-  const cost = costFor(kind);
-  if (G.sets >= cost) { G.sets -= cost; return true; }
-  return false;
+export function drawShipIcon(canvas, def) {
+  const size = canvas.width;
+  const c = canvas.getContext('2d');
+  c.clearRect(0, 0, size, size);
+  c.save(); c.translate(size / 2, size / 2); c.rotate(-Math.PI / 2);
+  drawShipBody(c, def, null, size * 0.55);
+  c.restore();
 }
+
 
 let lastKey = '';
 export function refreshPalette() {
-  const key = `${G.sets}|${Object.values(G.inventory).join(',')}`;
+  const key = `${G.sets}|${Object.values(G.inventory).join(',')}|${G.ships.length}`;
   if (key === lastKey) return;
   lastKey = key;
+  for (const { def, el, meta } of fleet) {
+    const cost = shipCostFor(def.id), owned = shipCount(def.id);
+    meta.textContent = `×${owned} · ${cost} set${cost === 1 ? '' : 's'}`;
+    el.classList.toggle('unaffordable', G.sets < cost);
+  }
   for (const { def, el, meta } of entries) {
-    const owned = G.inventory[def.id] || 0, cost = costFor(def.id);
+    const owned = ownedOf(def.id), cost = costOf(def.id);
     if (owned > 0) { meta.textContent = `×${owned} ready`; meta.className = 'meta free'; el.classList.remove('unaffordable'); }
     else {
       meta.textContent = `${cost} set${cost === 1 ? '' : 's'}`; meta.className = 'meta';

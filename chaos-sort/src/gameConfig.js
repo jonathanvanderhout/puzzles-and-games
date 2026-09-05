@@ -1,5 +1,5 @@
 // gameConfig.js — the one file to open when you want to change how the game
-// plays. Every number the simulation, spawner, bins, economy, camera and
+// plays. Every number the simulation, satellite, rings, ships, bins, economy, camera and
 // renderer read lives here. Nothing in here is code; it's all data.
 //
 // Things that are *definitions* rather than tunables (what shapes exist,
@@ -26,10 +26,20 @@ export const CONFIG = {
     despawnBelowFloor: 30,         // objects that fall this far past the floor are reaped
   },
 
+  // ---- planet -----------------------------------------------------------
+  // The facility sits on a flat pad (the physical floor above) on top of a
+  // big round planet. The planet is drawn only: its top is tangent to the
+  // floor at x = 0 and it curves away under the pad's edges. Rings are
+  // measured from its centre, so "altitude" means height above the surface.
+  planet: {
+    radius: 600,
+  },
+
   // ---- camera -----------------------------------------------------------
   camera: {
-    start: { x: 0, y: -6 },        // world point at the centre of the screen on boot
-    zoom: { min: 0.35, max: 2.5, wheelFactor: 1.1 },
+    start: { x: 0, y: -7 },        // world point at the centre of the screen on boot
+    zoom: { min: 0.012, max: 2.5, wheelFactor: 1.1 },   // min is far enough out to see every ring
+    homeZoom: 1,                   // the Home button / H key restores start + homeZoom
     panButton: 2,                  // mouse button that pans (2 = right)
   },
 
@@ -54,13 +64,25 @@ export const CONFIG = {
     spawnWeight: 1,
   },
 
-  // ---- spawner ----------------------------------------------------------
-  spawn: {
-    x: 0, y: -14,                  // "top of the world"
-    jitterX: 1.2,                  // random horizontal scatter around x
-    interval: 3,                   // seconds between drops
-    initialDelay: 1,
-    pick: 'random',                // 'random' (weighted) | 'roundRobin'
+  // ---- satellite --------------------------------------------------------
+  // The orbital processing station. Ships unload asteroids into it and it
+  // drops them toward the facility below. It idles with a slow drift and
+  // the player can drag it anywhere inside the band.
+  satellite: {
+    start: { x: 0, y: -14 },
+    band: {                        // where the player may put it
+      minAltitude: 8,              // metres above the floor
+      maxAltitude: 26,
+      maxX: 20,                    // |x - bins.centerX| limit
+    },
+    drift: { ampX: 0.35, ampY: 0.2, periodX: 11, periodY: 7 },   // idle wobble, metres / seconds
+    bodyHalfWidth: 0.9,            // hit box + drawn hull
+    bodyHalfHeight: 0.45,
+    panelSpan: 2.2,                // solar panels, tip to tip
+    dropOffset: 0.9,               // objects appear this far below the hull centre
+    dropJitterX: 0.6,              // random horizontal scatter on the drop
+    dockOffset: 1.4,               // ships park this far above the hull centre to unload
+    minPixels: 12,                 // never drawn narrower than this when zoomed out
   },
 
   // ---- bins -------------------------------------------------------------
@@ -86,6 +108,69 @@ export const CONFIG = {
       wedge:  { start: 1, cost: 1 },
       puffer: { start: 0, cost: 2 },
     },
+    // Per ship type: how many you start with, and what one more costs.
+    ships: {
+      scout: { start: 1, cost: 3 },
+    },
+  },
+
+  // ---- resource rings ---------------------------------------------------
+  // Asteroid belts orbiting the planet. Each entry becomes one ring in
+  // registry/rings.js. A ring is a stock of asteroids in an arc-shaped band;
+  // ships take one at a time and it refills at replenishPerSecond while
+  // below capacity. `yields` is null (= every spawnable object type, by its
+  // spawnWeight) or an explicit [{ type, weight }] list. To add a ring with
+  // a new resource: register the object type, then add an entry here.
+  rings: [
+    {
+      id: 'inner',
+      label: 'Inner belt',
+      altitude: 150,               // metres above the planet surface (at x = 0)
+      width: 14,                   // radial thickness of the band
+      arcHalfAngle: Math.PI / 9,   // half-span, centred straight above the facility
+      capacity: 300,
+      replenishPerSecond: 2,
+      yields: null,
+      asteroidRadius: 1.2,         // drawn size (metres); asteroids are not physical
+    },
+    // Each ring out is twice as far. Same rules and yields for now; the
+    // point of a farther belt is that a ship's round trip takes longer.
+    {
+      id: 'middle',
+      label: 'Middle belt',
+      altitude: 300,
+      width: 14,
+      arcHalfAngle: Math.PI / 9,
+      capacity: 300,
+      replenishPerSecond: 2,
+      yields: null,
+      asteroidRadius: 1.2,
+    },
+    {
+      id: 'outer',
+      label: 'Outer belt',
+      altitude: 600,
+      width: 14,
+      arcHalfAngle: Math.PI / 9,
+      capacity: 300,
+      replenishPerSecond: 2,
+      yields: null,
+      asteroidRadius: 1.2,
+    },
+  ],
+
+  // ---- ships ------------------------------------------------------------
+  // Tunables for each ship type in registry/ships.js. speed is m/s. With
+  // the inner belt ~135–270 m from the satellite (mean ≈ 200 m, so ≈ 400 m
+  // per round trip) a scout at 160 m/s plus two 0.25 s dwells lands one
+  // asteroid roughly every 3 s.
+  ships: {
+    scout: {
+      speed: 160,
+      dwell: 0.25,                 // seconds to load at the belt / unload at the satellite
+      size: 1.1,                   // hull length, metres
+      minPixels: 7,                // never drawn smaller than this when zoomed out
+    },
   },
 
   // ---- component tunables (the registry reads these) ---------------------
@@ -97,7 +182,9 @@ export const CONFIG = {
       hitRadius: 0.4,
     },
     plank: {
-      halfWidth: 0.9,
+      length: 1.8,                 // default length of a new plank
+      minLength: 0.6,
+      maxLength: 8,
       halfHeight: 0.08,
       friction: 0.4,
       restitution: 0.2,
@@ -119,6 +206,10 @@ export const CONFIG = {
     throwScale: 1,                 // multiplier on release velocity
     rotateStep: Math.PI / 24,      // radians per wheel notch when rotating a component
     keyRotateStep: Math.PI / 12,   // Q / E
+    handleRadius: 0.22,            // grab radius (metres) of a selected component's end handles
+    handleMinPixels: 9,            // ...but never smaller than this on screen
+    contextClickSlop: 5,           // a right-click that moves less than this (px) opens the menu; more = pan
+    duplicateOffset: 0.8,          // metres a duplicate is offset from its original
   },
 
   // ---- effects ----------------------------------------------------------
@@ -129,13 +220,18 @@ export const CONFIG = {
   },
 
   // ---- render -----------------------------------------------------------
-  // Three roles, three tones. World structure (floor, bins, spawner) is one
-  // dark ink; every player component is one bone tone; saturated colour is
-  // reserved for sortable objects, so colour always means "sort me".
+  // Three roles, three tones. World structure (planet, pad, bins, satellite)
+  // is dark ink; everything the player owns (components, ships) is one bone
+  // tone; saturated colour is reserved for sortable objects and the
+  // asteroids that become them, so colour always means "sort me".
   render: {
-    background: '#1c1e24',
-    grid: { size: 2, dot: 1.5, color: 'rgba(255,255,255,0.10)' },
-    ink: '#2e313a',                  // floor, bin walls, spawner
+    background: '#14161b',           // space
+    // Star field: one dot per cell, per layer. A layer fades in as its cell
+    // grows past fadeInPx on screen and out as it passes fadeOutPx.
+    stars: { layers: [3, 30, 300], density: 0.35, dot: 1, color: 'rgba(255,255,255,0.35)', fadeInPx: 14, fadeOutPx: 1400 },
+    planet: '#21242c',
+    ring: 'rgba(255,255,255,0.045)',  // the belt's band
+    ink: '#2e313a',                  // pad, bin walls, satellite
     inkEdge: 'rgba(255,255,255,0.08)',
     tool: '#e8e2d1',                 // components
     toolDim: '#b3ad9c',              // component detail (nozzle, etc.)
@@ -144,6 +240,7 @@ export const CONFIG = {
     text: 'rgba(255,255,255,0.7)',
     hover: 'rgba(255,255,255,0.28)',
     selected: 'rgba(255,255,255,0.9)',
+    handle: '#e8e2d1',               // end handles on a selected component
   },
 };
 
@@ -155,4 +252,6 @@ export const HINT_LINES = [
   ['wheel', 'zoom · rotate over a piece'],
   ['Q / E', 'rotate'],
   ['del', 'return piece'],
+  ['right-click', 'piece menu'],
+  ['H', 'home view'],
 ];

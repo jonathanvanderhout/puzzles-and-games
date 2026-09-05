@@ -1,17 +1,14 @@
-// Spawning, destroying, dragging and reaping sortable objects. Everything
-// type-specific comes from the object's registry record.
+// Creating, destroying, dragging and reaping sortable objects. Everything
+// type-specific comes from the object's registry record. Nothing here
+// decides WHEN an object appears: ships unload into the satellite, and
+// sim/satellite.js calls spawnObject.
 import { CONFIG } from '../gameConfig.js';
 import { G } from '../state.js';
-import { pickSpawnType } from '../registry/objects.js';
 import { shapeOf } from '../registry/shapes.js';
 import { burst } from './particles.js';
 
-export function spawnObject(type = pickSpawnType(), x, y) {
+export function spawnObject(type, px, py) {
   const R = G.RAPIER;
-  const sp = CONFIG.spawn;
-  const px = x ?? sp.x + (Math.random() * 2 - 1) * sp.jitterX;
-  const py = y ?? sp.y;
-
   const body = G.world.createRigidBody(
     R.RigidBodyDesc.dynamic().setTranslation(px, py).setLinearDamping(type.linearDamping).setCcdEnabled(true),
   );
@@ -41,14 +38,6 @@ export function destroyObject(obj, effect) {
       effect === 'incinerate' ? CONFIG.effects.incinerateParticles : CONFIG.effects.clearParticles);
   }
   G.world.removeRigidBody(obj.body);
-}
-
-export function tickSpawn(dt) {
-  G.spawnTimer += dt;
-  if (G.spawnTimer >= CONFIG.spawn.interval) {
-    G.spawnTimer -= CONFIG.spawn.interval;
-    spawnObject();
-  }
 }
 
 // A dragged object stays a live dynamic body: we steer it toward the cursor

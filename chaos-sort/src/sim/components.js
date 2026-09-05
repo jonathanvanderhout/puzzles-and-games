@@ -4,25 +4,46 @@
 // running simulation collides with it correctly); any type with a tick()
 // gets called before each step.
 import { G } from '../state.js';
-import { COMPONENT_TYPES, createInstance } from '../registry/components.js';
+import { COMPONENT_TYPES, createInstance, geomFor } from '../registry/components.js';
 import { shapeOf } from '../registry/shapes.js';
+import { CONFIG } from '../gameConfig.js';
+
+function geomKey(def, inst) {
+  return def.geomOf ? JSON.stringify(def.geomOf(inst)) : '';
+}
+
+function buildCollider(comp) {
+  const R = G.RAPIER, def = comp.def;
+  if (comp.collider) G.world.removeCollider(comp.collider, true);
+  comp.collider = G.world.createCollider(
+    shapeOf(def.shape).collider(R, geomFor(def, comp.inst)).setFriction(def.friction).setRestitution(def.restitution),
+    comp.body,
+  );
+  comp.geomKey = geomKey(def, comp.inst);
+}
 
 export function placeComponent(kind, x, y, angle = 0) {
   const def = COMPONENT_TYPES[kind];
   const inst = createInstance(kind, x, y, angle);
-  const comp = { id: G.nextCompId++, kind, def, inst, body: null, collider: null, dragging: false };
+  const comp = { id: G.nextCompId++, kind, def, inst, body: null, collider: null, dragging: false, geomKey: '' };
 
   if (def.shape) {
     const R = G.RAPIER;
     comp.body = G.world.createRigidBody(
       R.RigidBodyDesc.kinematicPositionBased().setTranslation(x, y).setRotation(angle),
     );
-    comp.collider = G.world.createCollider(
-      shapeOf(def.shape).collider(R, def.geom).setFriction(def.friction).setRestitution(def.restitution),
-      comp.body,
-    );
+    buildCollider(comp);
   }
   G.components.push(comp);
+  return comp;
+}
+
+// A copy with the same settings, offset a little so it does not sit on
+// top of the original. The caller has already paid for it.
+export function duplicateComponent(src) {
+  const o = CONFIG.input.duplicateOffset;
+  const comp = placeComponent(src.kind, src.inst.x + o, src.inst.y + o, src.inst.angle);
+  Object.assign(comp.inst, structuredClone(src.inst), { x: comp.inst.x, y: comp.inst.y });
   return comp;
 }
 
@@ -40,6 +61,7 @@ export function tickComponents(dt) {
   const sim = { objects: G.objects, world: G.world, RAPIER: G.RAPIER, dt };
   for (const comp of G.components) {
     if (comp.body) {
+      if (comp.def.geomOf && geomKey(comp.def, comp.inst) !== comp.geomKey) buildCollider(comp);
       comp.body.setNextKinematicTranslation({ x: comp.inst.x, y: comp.inst.y });
       comp.body.setNextKinematicRotation(comp.inst.angle);
     }

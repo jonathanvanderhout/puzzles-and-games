@@ -11,12 +11,15 @@ export const G = {
   objects: [],           // { id, type, body, collider, dragging, dead, heldBy, enteredAt }
   components: [],        // { id, kind, def, inst, body, collider, dragging }
   bins: [],              // built by sim/bins.js from CONFIG.colors
+  rings: [],             // { def, asteroids: [{ x, y, type, claimed }], refill }  (sim/rings.js)
+  ships: [],             // { id, type, x, y, angle, state, cargo, target, ring, timer } (sim/ships.js)
+  satellite: null,       // { x, y, home: { x, y }, dragging }  (sim/satellite.js)
   particles: [],         // transient visual bits
   selected: null,        // component shown in the inspector panel
 
   nextObjId: 1,
   nextCompId: 1,
-  spawnTimer: -CONFIG.spawn.initialDelay,
+  nextShipId: 1,
 
   sets: CONFIG.economy.startingSets,   // spendable
   setsCleared: 0,                      // lifetime
@@ -30,7 +33,7 @@ export const G = {
     wx: 0, wy: 0,        // world metres
     down: false,
     panning: false,
-    drag: null,          // { kind: 'object'|'component', ref }
+    drag: null,          // { kind: 'object'|'component'|'satellite', ref }
     hover: null,         // { kind, ref } under the cursor when idle
   },
 };
