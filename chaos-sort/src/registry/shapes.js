@@ -37,16 +37,17 @@ export const SHAPES = {
   },
 
   box: {
-    // geom: { halfWidth, halfHeight }
-    collider: (R, g) => R.ColliderDesc.cuboid(g.halfWidth, g.halfHeight),
-    hitTest: (g, lx, ly, pad = 0) => Math.abs(lx) <= g.halfWidth + pad && Math.abs(ly) <= g.halfHeight + pad,
+    // geom: { halfWidth, halfHeight, cx?, cy? } — cx/cy offset the box from
+    // the body origin (a flap hinged at one end: cx = halfWidth)
+    collider: (R, g) => R.ColliderDesc.cuboid(g.halfWidth, g.halfHeight).setTranslation(g.cx || 0, g.cy || 0),
+    hitTest: (g, lx, ly, pad = 0) => Math.abs(lx - (g.cx || 0)) <= g.halfWidth + pad && Math.abs(ly - (g.cy || 0)) <= g.halfHeight + pad,
     path(ctx, g, S) {
       const w = g.halfWidth * S, h = g.halfHeight * S;
       ctx.beginPath();
-      ctx.roundRect(-w, -h, w * 2, h * 2, Math.min(w, h) * 0.6);
+      ctx.roundRect((g.cx || 0) * S - w, (g.cy || 0) * S - h, w * 2, h * 2, Math.min(w, h) * 0.6);
     },
-    boundingRadius: (g) => Math.hypot(g.halfWidth, g.halfHeight),
-    pad: (g, p) => ({ halfWidth: g.halfWidth + p, halfHeight: g.halfHeight + p }),
+    boundingRadius: (g) => Math.hypot(Math.abs(g.cx || 0) + g.halfWidth, Math.abs(g.cy || 0) + g.halfHeight),
+    pad: (g, p) => ({ ...g, halfWidth: g.halfWidth + p, halfHeight: g.halfHeight + p }),
   },
 
   polygon: {

@@ -6,7 +6,7 @@ import { CONFIG } from '../gameConfig.js';
 import { G } from '../state.js';
 import { ctx, W, H, S, cam, worldToScreen } from '../core.js';
 import { shapeOf } from '../registry/shapes.js';
-import { geomFor } from '../registry/components.js';
+import { geomFor, bodyPoseOf } from '../registry/components.js';
 import { heldIn } from '../sim/bins.js';
 import { planetCenter } from '../registry/rings.js';
 
@@ -262,7 +262,8 @@ function ringAround(thing, kind, pad) {
     if (thing.removed) return;
     if (thing.def.shape) {                      // outline the real shape, grown by pad
       const shape = shapeOf(thing.def.shape);
-      withPose(thing.inst.x, thing.inst.y, thing.inst.angle, () => {
+      const pose = bodyPoseOf(thing.def, thing.inst);
+      withPose(pose.x, pose.y, pose.angle, () => {
         shape.path(ctx, shape.pad(geomFor(thing.def, thing.inst), pad), s); ctx.stroke();
       });
     } else {
@@ -292,7 +293,7 @@ function drawHandles(comp) {
     const [sx, sy] = worldToScreen(p.x, p.y);
     const hot = h?.kind === 'handle' && h.ref === comp && h.handle === i;
     ctx.beginPath(); ctx.arc(sx, sy, r, 0, TAU);
-    ctx.fillStyle = hot ? R.handle : R.background; ctx.fill();
+    if (hot) { ctx.fillStyle = R.handle; ctx.fill(); }   // hollow otherwise: whatever it marks stays visible
     ctx.strokeStyle = R.handle; ctx.stroke();
   });
 }

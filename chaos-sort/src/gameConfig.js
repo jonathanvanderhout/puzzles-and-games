@@ -104,9 +104,14 @@ export const CONFIG = {
     // Per component type: how many you own for free at boot, and what one
     // more costs in spendable sets. The puffer is earned, not given.
     inventory: {
-      plank:  { start: 3, cost: 1 },
-      wedge:  { start: 1, cost: 1 },
-      puffer: { start: 0, cost: 2 },
+      plank:   { start: 3, cost: 1 },
+      wedge:   { start: 1, cost: 1 },
+      puffer:  { start: 0, cost: 2 },
+      gate:    { start: 0, cost: 2 },
+      kicker:  { start: 0, cost: 2 },
+      bumper:  { start: 0, cost: 1 },
+      spinner: { start: 0, cost: 2 },
+      portal:  { start: 0, cost: 3 },
     },
     // Per ship type: how many you start with, and what one more costs.
     ships: {
@@ -193,6 +198,66 @@ export const CONFIG = {
       size: 0.8,                   // leg length of the right-triangle deflector
       friction: 0.3,
       restitution: 0.3,
+    },
+    gate: {
+      length: 1.6,                 // default arm length from the pivot; the tip is draggable
+      minLength: 0.6,
+      maxLength: 4,
+      halfHeight: 0.08,
+      pivotRadius: 0.16,           // drawn pivot
+      rest: -Math.PI / 5,          // default rest position, from straight down (rad; + = clockwise)
+      open: Math.PI / 5,           // default open position (where the arm goes for its colour); both may be anywhere on the circle
+      // The arm has to cross open−rest to change its answer. At the default
+      // speed that is 0.17 s; an object at drop speed (~15 m/s) crosses the
+      // range in ~0.33 s, so one object always beats the arm and the limit
+      // bites when two arrive close together.
+      swingSpeed: Math.PI * 2.4,   // rad/s
+      maxSwingSpeed: Math.PI * 6,
+      range: 5,                    // default trigger range, metres from the pivot
+      maxRange: 12,
+      arc: Math.PI * 2,            // default trigger arc (2π = all round)
+      arcDir: 0,                   // default arc direction, from straight up (rad; + = clockwise)
+      cooldown: 0.8,               // paddle mode: seconds after a swing before it can fire again
+      friction: 0.25,
+      restitution: 0.1,
+    },
+    kicker: {
+      length: 1.2,                 // paddle length (across the facing direction)
+      thickness: 0.16,             // paddle thickness
+      rest: 0.45,                  // paddle face distance from the base at rest
+      stroke: 1.0,                 // how far the paddle travels on a strike
+      speed: 16,                   // m/s of the strike; objects leave at about this speed
+      maxSpeed: 30,
+      retractTime: 0.25,           // seconds to return after a strike
+      cooldown: 1.0,               // seconds after returning before it can fire again
+      triggerDepth: 0.6,           // zone in front of the face; an object's EDGE entering it fires
+      hitRadius: 0.35,             // grab radius of the base
+      friction: 0.3,
+      restitution: 0.4,
+    },
+    bumper: {
+      radius: 0.45,
+      kick: 4,                     // impulse (N·s) given outward on contact; ~12 m/s to a circle
+      cooldown: 0.25,              // seconds before the same object can be kicked again
+      spread: 0.12,                // radians of random error on the kick direction: no perfect vertical loops
+      friction: 0.2,
+      restitution: 0.6,
+    },
+    spinner: {
+      length: 2.4,                 // default; ends are draggable like a plank
+      minLength: 0.8,
+      maxLength: 6,
+      halfHeight: 0.08,
+      spin: Math.PI,               // rad/s, default; negative = clockwise
+      maxSpin: Math.PI * 3,
+      friction: 0.7,
+      restitution: 0.2,
+    },
+    portal: {
+      radius: 0.5,                 // entrance and exit rings
+      exit: { dx: 4, dy: -2 },     // default exit offset from the entrance
+      cooldown: 0.4,               // seconds an object ignores every portal after a jump
+      boost: 1,                    // default speed multiplier on exit
     },
   },
 

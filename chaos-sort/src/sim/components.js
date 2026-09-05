@@ -1,12 +1,14 @@
-// Places, moves and drives component instances. Generic over the registry:
+// Places, moves and drives component instances. The `sim` context handed
+// to def.tick is { objects, world, RAPIER, dt, time, burst }. Generic over the registry:
 // any type with a shape gets a kinematic body that is re-synced from its
 // instance pose every tick (so dragging/rotating it live just works and the
 // running simulation collides with it correctly); any type with a tick()
 // gets called before each step.
 import { G } from '../state.js';
-import { COMPONENT_TYPES, createInstance, geomFor } from '../registry/components.js';
+import { COMPONENT_TYPES, createInstance, geomFor, bodyPoseOf } from '../registry/components.js';
 import { shapeOf } from '../registry/shapes.js';
 import { CONFIG } from '../gameConfig.js';
+import { burst } from './particles.js';
 
 function geomKey(def, inst) {
   return def.geomOf ? JSON.stringify(def.geomOf(inst)) : '';
@@ -28,9 +30,9 @@ export function placeComponent(kind, x, y, angle = 0) {
   const comp = { id: G.nextCompId++, kind, def, inst, body: null, collider: null, dragging: false, geomKey: '' };
 
   if (def.shape) {
-    const R = G.RAPIER;
+    const R = G.RAPIER, pose = bodyPoseOf(def, inst);
     comp.body = G.world.createRigidBody(
-      R.RigidBodyDesc.kinematicPositionBased().setTranslation(x, y).setRotation(angle),
+      R.RigidBodyDesc.kinematicPositionBased().setTranslation(pose.x, pose.y).setRotation(pose.angle),
     );
     buildCollider(comp);
   }
@@ -58,12 +60,13 @@ export function removeComponent(comp) {
 }
 
 export function tickComponents(dt) {
-  const sim = { objects: G.objects, world: G.world, RAPIER: G.RAPIER, dt };
+  const sim = { objects: G.objects, world: G.world, RAPIER: G.RAPIER, dt, time: G.time, burst };
   for (const comp of G.components) {
     if (comp.body) {
       if (comp.def.geomOf && geomKey(comp.def, comp.inst) !== comp.geomKey) buildCollider(comp);
-      comp.body.setNextKinematicTranslation({ x: comp.inst.x, y: comp.inst.y });
-      comp.body.setNextKinematicRotation(comp.inst.angle);
+      const pose = bodyPoseOf(comp.def, comp.inst);
+      comp.body.setNextKinematicTranslation({ x: pose.x, y: pose.y });
+      comp.body.setNextKinematicRotation(pose.angle);
     }
     if (comp.def.tick) comp.def.tick(comp.inst, sim);
   }

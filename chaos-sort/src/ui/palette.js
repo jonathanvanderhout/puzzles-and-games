@@ -13,7 +13,7 @@ import { drawComponentBody, drawShipBody } from '../render/draw.js';
 import { shapeOf } from '../registry/shapes.js';
 import { addShip, shipCount } from '../sim/ships.js';
 
-const ICON = 56;
+const ICON = 48;
 const entries = [];        // component pieces
 const fleet = [];          // ship pieces
 
@@ -24,7 +24,8 @@ export function drawComponentIcon(canvas, def, inst) {
   const size = canvas.width;
   const c = canvas.getContext('2d');
   c.clearRect(0, 0, size, size);
-  const i = inst ? { ...inst, angle: def.shape ? -0.25 : 0 } : createInstance(def.id, 0, 0, def.shape ? -0.25 : 0);
+  const iconAngle = def.iconAngle ?? (def.shape ? -0.25 : 0);
+  const i = inst ? { ...inst, angle: iconAngle } : { ...createInstance(def.id, 0, 0), angle: iconAngle };
   const r = def.shape ? shapeOf(def.shape).boundingRadius(geomFor(def, i)) : 0.5;
   c.save(); c.translate(size / 2, size / 2); c.rotate(i.angle);
   drawComponentBody(c, def, i, (size * 0.42) / r);

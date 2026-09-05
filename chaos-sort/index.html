@@ -74,17 +74,19 @@
     /* ---- right: component palette ------------------------------------ */
     #palette {
       position: fixed; top: 0; right: 0; bottom: 0;
-      display: flex; flex-direction: column; justify-content: center;
-      gap: 8px;
-      padding: 16px;
+      display: grid; grid-template-columns: 84px 84px; align-content: center;
+      gap: 6px;
+      padding: 12px;
       pointer-events: none;
+      overflow-y: auto;
+      scrollbar-width: none;
     }
     #palette .piece {
       pointer-events: auto;
       display: flex; flex-direction: column; align-items: center;
       gap: 1px;
       width: 84px;
-      padding: 10px 6px 9px;
+      padding: 8px 6px 7px;
       background: var(--panel);
       border-radius: var(--radius);
       cursor: grab;
@@ -97,7 +99,7 @@
     #palette .piece.shake { animation: shake .25s; }
     #palette .piece canvas { display: block; margin-bottom: 4px; }
     #palette .piece.ship { cursor: pointer; }
-    #palette .rule { width: 40px; height: 1px; margin: 6px auto; background: var(--panel-hi2); }
+    #palette .rule { grid-column: 1 / -1; width: 40px; height: 1px; margin: 4px auto; background: var(--panel-hi2); }
     #palette .piece .name { font-weight: 600; }
     #palette .piece .meta { font-size: 11px; color: var(--dim); }
     #palette .piece .meta.free { color: var(--tool); }

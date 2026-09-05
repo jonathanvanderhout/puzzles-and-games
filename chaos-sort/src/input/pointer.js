@@ -23,11 +23,13 @@ function handleAt(wx, wy) {
   const comp = G.selected;
   if (!comp || comp.removed || !comp.def.handles) return null;
   const r = handleRadiusPx() / S();
+  let best = null, bestD = r;                     // nearest handle wins when two overlap
   for (let i = 0; i < comp.def.handles.length; i++) {
     const p = comp.def.handles[i].get(comp.inst);
-    if (Math.hypot(p.x - wx, p.y - wy) <= r) return { kind: 'handle', ref: comp, handle: i };
+    const d = Math.hypot(p.x - wx, p.y - wy);
+    if (d <= bestD) { best = { kind: 'handle', ref: comp, handle: i }; bestD = d; }
   }
-  return null;
+  return best;
 }
 import { shapeOf } from '../registry/shapes.js';
 
@@ -180,8 +182,8 @@ function onKey(e) {
   if (e.key === 'h' || e.key === 'H') { goHome(); return; }
   const comp = rotateTarget(true);
   if (!comp) return;
-  if (e.key === 'q' || e.key === 'Q') comp.inst.angle -= CONFIG.input.keyRotateStep;
-  else if (e.key === 'e' || e.key === 'E') comp.inst.angle += CONFIG.input.keyRotateStep;
+  if (e.key === 'q' || e.key === 'Q') { if (comp.def.rotatable) comp.inst.angle -= CONFIG.input.keyRotateStep; }
+  else if (e.key === 'e' || e.key === 'E') { if (comp.def.rotatable) comp.inst.angle += CONFIG.input.keyRotateStep; }
   else if (e.key === 'Delete' || e.key === 'Backspace') returnToInventory(comp);
 }
 
