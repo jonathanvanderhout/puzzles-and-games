@@ -21,6 +21,14 @@
 //   handles              - optional grab points shown when the component is
 //                          selected: [{ get(inst) -> {x, y}, set(inst, x, y) }]
 //                          in WORLD space. Dragging one calls set() every frame.
+//   motor                - optional: the body is dynamic, hinged at the pose's
+//                          x/y and turned by a velocity motor of finite
+//                          strength instead of a kinematic body (which has
+//                          infinite mass and launches whatever it pinches).
+//                            { strength,              // torque per rad/s of error
+//                              drive(inst, dt) -> rad/s the motor should aim for now,
+//                              settle(inst, angle) }  // the body's world angle after
+//                                                     // the step: write it back onto inst
 //   friction, restitution- (physical only) collider material
 //   rotatable            - can the player rotate it? (default true)
 //   fill, stroke         - flat colours for the default renderer
@@ -52,6 +60,7 @@ import { CONFIG } from '../gameConfig.js';
 import { hitTestPosed, shapeOf } from './shapes.js';
 
 const TAU = Math.PI * 2;
+const wrapAngle = (a) => { while (a > Math.PI) a -= TAU; while (a <= -Math.PI) a += TAU; return a; };
 export const COMPONENT_TYPES = {};
 
 function hexAlpha(hex, a) {
@@ -287,7 +296,7 @@ registerComponentType({
   label: 'Spinner',
   description: 'A bar that turns on its own.',
   howItWorks: 'Rotates steadily about its middle and never stops. Objects that land on it get carried round and flung off; '
-    + 'set the speed low for a slow paddle or high for a propeller. Drag either end to change its length.',
+    + 'set the speed low for a slow paddle or high for a propeller. A jam stalls it until it clears. Drag either end to change its length.',
   shape: 'box',
   geom: { halfWidth: SPN.length / 2, halfHeight: SPN.halfHeight },
   geomOf: barGeom(SPN.halfHeight),
@@ -299,10 +308,12 @@ registerComponentType({
   handles: barHandles(SPN.minLength, SPN.maxLength),
   friction: SPN.friction,
   restitution: SPN.restitution,
-
-  tick(inst, sim) {
-    inst.angle += inst.spin * sim.dt;
-    if (inst.angle > Math.PI) inst.angle -= TAU; else if (inst.angle < -Math.PI) inst.angle += TAU;
+  // a motor-driven hinge: it turns at its spin rate and stalls on a jam
+  // instead of launching whatever it pinches
+  motor: {
+    strength: SPN.motorStrength,
+    drive: (inst) => inst.spin,
+    settle(inst, angle) { inst.angle = wrapAngle(angle); },
   },
 
   draw(ctx, inst, S) {
@@ -383,7 +394,16 @@ registerComponentType({
 // The swing rate is the whole point: a fast stream arrives while it is
 // still moving.
 const GT = CONFIG.components.gate;
-const gateState = new WeakMap();   // inst -> { active, phase: 'idle'|'out'|'back', coolUntil }
+const gateState = new WeakMap();   // inst -> { active, phase: 'idle'|'out'|'back', coolUntil, set }
+// The arm is a motor-driven hinge: `set` is where the arm is TOLD to be
+// (advanced at swingSpeed every tick) and inst.flap is where it IS (written
+// back from the body after each step). Unloaded they are a frame apart;
+// pinched, the arm stalls and the setpoint carries on without it.
+const gateStateOf = (inst) => {
+  let st = gateState.get(inst);
+  if (!st) { st = { active: false, phase: 'idle', coolUntil: -1, set: inst.flap }; gateState.set(inst, st); }
+  return st;
+};
 const gateGeom = (inst) => ({ halfWidth: inst.length / 2, halfHeight: GT.halfHeight, cx: inst.length / 2 });
 const swingFor = (inst, active) => (active ? inst.open : inst.rest);
 const gatePose = (inst) => ({ x: inst.x, y: inst.y, angle: inst.angle + inst.flap, length: inst.length });
@@ -391,7 +411,6 @@ const gateTip = (inst, flap, extra = 0) => {
   const a = inst.angle + flap, r = inst.length + extra;
   return { x: inst.x + Math.cos(a) * r, y: inst.y + Math.sin(a) * r };
 };
-const wrapAngle = (a) => { while (a > Math.PI) a -= TAU; while (a <= -Math.PI) a += TAU; return a; };
 // relative angle of a world point about the pivot (0 = straight down), wrapped to (-π, π]
 const relAngle = (inst, x, y) => wrapAngle(Math.atan2(y - inst.y, x - inst.x) - inst.angle);
 const MARK_OUT = 0.4;    // marks sit this far past the tip (clear of the tip handle)
@@ -402,8 +421,8 @@ registerComponentType({
   howItWorks: 'Hangs from its pivot and swings between the two marks. It rests at the dim mark; when its colour is '
     + 'the majority of what is inside its trigger area, it swings to the coloured mark. As a gate it stays there '
     + 'until that colour has cleared the area; as a paddle it swings straight back and then has to reset. It can '
-    + 'only swing so fast: a second object arrives while it is still moving. Drag either mark to place it, and '
-    + 'the tip to set the length.',
+    + 'only swing so fast: a second object arrives while it is still moving, and anything that jams it stalls it '
+    + 'until the jam clears. Drag either mark to place it, and the tip to set the length.',
   shape: 'box',
   geom: { halfWidth: GT.length / 2, halfHeight: GT.halfHeight, cx: GT.length / 2 },
   geomOf: gateGeom,
@@ -412,7 +431,17 @@ registerComponentType({
   iconAngle: Math.PI / 2 - 0.35,
   friction: GT.friction,
   restitution: GT.restitution,
-  // angle is fixed (hangs down); ready is visual state kept current by tick
+  motor: {
+    strength: GT.motorStrength,
+    // chase the setpoint: close the gap within a step, but never ask for more
+    // than catchup x the swing rate, so a stalled arm pushes with bounded force
+    drive(inst, dt) {
+      const err = wrapAngle(gateStateOf(inst).set - inst.flap), vmax = inst.swingSpeed * GT.motorCatchup;
+      return Math.max(-vmax, Math.min(vmax, err / dt));
+    },
+    settle(inst, angle) { inst.flap = wrapAngle(angle - inst.angle); },
+  },
+  // angle is fixed (hangs down); flap is where the arm is (from the body); ready is visual state kept current by tick
   defaults: { angle: Math.PI / 2, flap: GT.rest, length: GT.length, rest: GT.rest, open: GT.open, swingSpeed: GT.swingSpeed,
     color: CONFIG.colors[0].key, range: GT.range, arc: GT.arc, arcDir: GT.arcDir, mode: 'gate', cooldown: GT.cooldown, ready: 1 },
   settings: [
@@ -442,8 +471,7 @@ registerComponentType({
   ],
 
   tick(inst, sim) {
-    let st = gateState.get(inst);
-    if (!st) { st = { active: false, phase: 'idle', coolUntil: -1 }; gateState.set(inst, st); }
+    const st = gateStateOf(inst);
     let mine = 0, others = 0;
     const half = inst.arc / 2;
     for (const obj of sim.objects) {
@@ -458,7 +486,7 @@ registerComponentType({
       if (obj.type.sortKey === inst.color) mine++; else others++;
     }
     const trigger = mine > 0 && mine > others;
-    const atTarget = (a) => Math.abs(wrapAngle(swingFor(inst, a) - inst.flap)) < 1e-4;
+    const atTarget = (a) => Math.abs(wrapAngle(swingFor(inst, a) - st.set)) < 1e-4;
     if (inst.mode === 'gate') {
       // latch: open on a majority, close only once the colour has cleared the area
       if (!st.active) { if (trigger) st.active = true; } else if (mine === 0) st.active = false;
@@ -476,8 +504,8 @@ registerComponentType({
     }
     // swing the short way round; positions may be anywhere on the circle
     const step = inst.swingSpeed * sim.dt;
-    const diff = wrapAngle(swingFor(inst, st.active) - inst.flap);
-    inst.flap = wrapAngle(inst.flap + (Math.abs(diff) <= step ? diff : Math.sign(diff) * step));
+    const diff = wrapAngle(swingFor(inst, st.active) - st.set);
+    st.set = wrapAngle(st.set + (Math.abs(diff) <= step ? diff : Math.sign(diff) * step));
   },
 
   // the trigger area: a sector about the pivot (local +x = down, so straight up is π)

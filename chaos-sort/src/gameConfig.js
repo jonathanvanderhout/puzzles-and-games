@@ -14,6 +14,12 @@ export const CONFIG = {
     gravity: 20,                   // m/s², +y is DOWN (screen-space convention)
     dt: 1 / 60,                    // fixed simulation step (seconds)
     maxStepsPerFrame: 4,           // catch-up cap after a hitch; sim never pauses, it just slows
+    // Collision layers (bit masks). Rapier skips a pair unless BOTH sides
+    // accept the other, so: objects hit everything; components and the
+    // fixed world (floor, bin walls) each only accept objects. A swinging
+    // gate or spinner therefore passes through planks, bin walls, the floor
+    // and other arms instead of jamming on them.
+    layers: { object: 0x0001, component: 0x0002, world: 0x0004 },
   },
 
   // ---- world ------------------------------------------------------------
@@ -218,6 +224,13 @@ export const CONFIG = {
       arc: Math.PI * 2,            // default trigger arc (2π = all round)
       arcDir: 0,                   // default arc direction, from straight up (rad; + = clockwise)
       cooldown: 0.8,               // paddle mode: seconds after a swing before it can fire again
+      // The arm is a real hinged body turned by a motor, not a kinematic
+      // wall, so a pinched object stalls it instead of being launched.
+      // strength = torque per rad/s of speed error (unloaded the arm trails
+      // its setpoint by about a frame); catchup caps how much faster than
+      // swingSpeed it may chase, which bounds the force it can pinch with.
+      motorStrength: 100,          // user wants a firm arm; corner pinches can reach ~20 m/s at this strength (normal drop ~15)
+      motorCatchup: 2,
       friction: 0.25,
       restitution: 0.1,
     },
@@ -250,6 +263,7 @@ export const CONFIG = {
       halfHeight: 0.08,
       spin: Math.PI,               // rad/s, default; negative = clockwise
       maxSpin: Math.PI * 3,
+      motorStrength: 100,          // hinged + motor-driven like the gate: holds its spin, stalls on a jam
       friction: 0.7,
       restitution: 0.2,
     },

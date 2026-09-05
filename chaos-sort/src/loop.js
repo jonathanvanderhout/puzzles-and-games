@@ -8,7 +8,7 @@ import { tickObjectDrag, tickReap, tickRememberPositions } from './sim/objects.j
 import { tickSatellite } from './sim/satellite.js';
 import { tickRings } from './sim/rings.js';
 import { tickShips } from './sim/ships.js';
-import { tickComponents } from './sim/components.js';
+import { tickComponents, settleComponents } from './sim/components.js';
 import { tickBins } from './sim/bins.js';
 import { tickParticles } from './sim/particles.js';
 import { render } from './render/draw.js';
@@ -27,6 +27,7 @@ export function tick() {
   tickComponents(DT);      // sync kinematic poses + run component effects
   tickRememberPositions();
   G.world.step();
+  settleComponents();      // hinged components: read back where the physics put them
   tickBins(DT);
   tickReap();
   tickParticles(DT);

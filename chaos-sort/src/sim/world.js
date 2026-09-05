@@ -3,6 +3,12 @@
 import { CONFIG } from '../gameConfig.js';
 import { G } from '../state.js';
 
+// collision groups for fixed world geometry: only sortable objects touch it
+export function worldGroups() {
+  const L = CONFIG.physics.layers;
+  return (L.world << 16) | L.object;
+}
+
 export function initWorld(RAPIER) {
   G.RAPIER = RAPIER;
   G.world = new RAPIER.World({ x: 0, y: CONFIG.physics.gravity });
@@ -15,7 +21,8 @@ export function initWorld(RAPIER) {
   G.world.createCollider(
     RAPIER.ColliderDesc.cuboid(w.floorHalfWidth, w.floorThickness / 2)
       .setFriction(w.floorFriction)
-      .setRestitution(w.floorRestitution),
+      .setRestitution(w.floorRestitution)
+      .setCollisionGroups(worldGroups()),
     floor,
   );
 }

@@ -88,6 +88,8 @@ function updatePointer(e) {
 function startDrag(hit) {
   G.pointer.drag = hit;
   if (hit.kind === 'handle') return;          // the component stays put; only its end moves
+  // grab a component where it was clicked, not by its origin: keep that offset for the whole drag
+  if (hit.kind === 'component') { hit.dx = hit.ref.inst.x - G.pointer.wx; hit.dy = hit.ref.inst.y - G.pointer.wy; }
   hit.ref.dragging = true;
   if (hit.kind === 'object') beginObjectDrag(hit.ref);
 }
@@ -129,7 +131,7 @@ function onMove(e) {
   }
   updatePointer(e);
   const d = G.pointer.drag;
-  if (d?.kind === 'component') { d.ref.inst.x = G.pointer.wx; d.ref.inst.y = G.pointer.wy; }
+  if (d?.kind === 'component') { d.ref.inst.x = G.pointer.wx + d.dx; d.ref.inst.y = G.pointer.wy + d.dy; }
   else if (d?.kind === 'handle') d.ref.def.handles[d.handle].set(d.ref.inst, G.pointer.wx, G.pointer.wy);
   else if (d?.kind === 'satellite') setSatelliteHome(G.pointer.wx, G.pointer.wy);
   G.pointer.hover = d ? null : thingAt(G.pointer.wx, G.pointer.wy);

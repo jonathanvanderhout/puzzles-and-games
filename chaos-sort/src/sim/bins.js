@@ -10,6 +10,7 @@
 //                                                       +1 spendable set
 import { CONFIG } from '../gameConfig.js';
 import { G } from '../state.js';
+import { worldGroups } from './world.js';
 import { destroyObject } from './objects.js';
 
 export function initBins() {
@@ -27,7 +28,8 @@ export function initBins() {
       G.world.createCollider(
         R.ColliderDesc.cuboid(B.wallThickness / 2, B.wallHeight / 2)
           .setTranslation(side * halfW, -B.wallHeight / 2)
-          .setFriction(B.wallFriction),
+          .setFriction(B.wallFriction)
+          .setCollisionGroups(worldGroups()),
         body,
       );
     }
