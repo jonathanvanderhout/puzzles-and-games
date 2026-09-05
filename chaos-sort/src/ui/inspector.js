@@ -2,13 +2,20 @@
 // works, and its live settings. Built generically from def.settings so a
 // new component gets a panel by declaring its controls, not by touching
 // this file. Edits write straight into the instance while the sim runs.
+//
+// With two or more components selected the same panel shows the group
+// instead: what is in it, and Duplicate / Return for the lot. Duplicate is
+// disabled while the copies cannot all be paid for.
 import { G } from '../state.js';
-import { returnToInventory } from '../input/pointer.js';
+import { returnToInventory, duplicateSelection, returnGroup } from '../input/pointer.js';
+import { quoteAll, priceLabelAll } from '../economy.js';
 import { drawComponentIcon } from './palette.js';
 
 const root = document.getElementById('inspector');
 let shown = null;          // the comp the panel is currently built for
+let shownGroupKey = '';    // ids of the group the panel is built for ('' = not a group)
 let liveInputs = [];       // [{ setting, input }] refreshed each frame unless focused
+let groupDup = null;       // { btn, meta } of the group panel, refreshed as prices change
 
 function angleSetting() {
   return { key: 'angle', label: 'Angle', type: 'number', min: -180, max: 180, step: 1, scale: 180 / Math.PI, unit: '°', wrap: true };
@@ -72,7 +79,52 @@ function row(st, inst) {
   return r;
 }
 
+function buildGroup(group) {
+  root.innerHTML = '';
+  liveInputs = [];
+  const head = document.createElement('div'); head.className = 'head';
+  const h = document.createElement('div'); h.className = 'title'; h.textContent = `${group.length} pieces selected`;
+  head.append(h);
+  const counts = new Map();
+  for (const c of group) counts.set(c.def.label, (counts.get(c.def.label) || 0) + 1);
+  const d = document.createElement('div'); d.className = 'desc';
+  d.textContent = [...counts].map(([label, n]) => (n > 1 ? `${n}× ${label}` : label)).join(', ');
+  const how = document.createElement('div'); how.className = 'how';
+  how.textContent = 'Drag any piece to move them together. Q / E turn the group. Del returns them all.';
+  root.append(head, d, how);
+
+  const dup = document.createElement('button');
+  dup.className = 'dup';
+  const meta = document.createElement('span'); meta.className = 'meta';
+  dup.append(document.createTextNode(`Duplicate all `), meta);
+  dup.addEventListener('click', () => duplicateSelection(group));
+  const ret = document.createElement('button');
+  ret.textContent = 'Return all to palette';
+  ret.addEventListener('click', () => returnGroup(group));
+  root.append(dup, ret);
+  groupDup = { btn: dup, meta };
+  refreshGroupPrice(group);
+}
+
+function refreshGroupPrice(group) {
+  const kinds = group.map((c) => c.kind);
+  const q = quoteAll(kinds);
+  groupDup.btn.disabled = !q.ok;
+  groupDup.btn.title = q.ok ? '' : `Needs ${q.sets} set${q.sets === 1 ? '' : 's'}`;
+  groupDup.meta.textContent = priceLabelAll(kinds);
+}
+
 export function refreshInspector() {
+  const group = G.selection.length > 1 ? G.selection : null;
+  const groupKey = group ? group.map((c) => c.id).join(',') : '';
+  if (groupKey !== shownGroupKey) {
+    shownGroupKey = groupKey;
+    shown = null;
+    if (group) { root.hidden = false; buildGroup(group); return; }
+    root.hidden = true;
+  }
+  if (group) { refreshGroupPrice(group); return; }
+
   const comp = G.selected && !G.selected.removed ? G.selected : null;
   if (comp !== shown) {
     shown = comp;

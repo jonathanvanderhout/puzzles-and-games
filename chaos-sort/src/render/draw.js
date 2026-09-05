@@ -300,16 +300,29 @@ function drawHandles(comp) {
 
 function drawHover() {
   ctx.lineWidth = 1.5;
-  if (G.selected && !G.selected.removed) {
-    ctx.strokeStyle = R.selected; ctx.setLineDash([]);
-    ringAround(G.selected, 'component', 0.2);
-    drawHandles(G.selected);
-  }
+  ctx.strokeStyle = R.selected; ctx.setLineDash([]);
+  for (const c of G.selection) ringAround(c, 'component', 0.2);
+  if (G.selected && !G.selected.removed) drawHandles(G.selected);   // handles only when it is the one
   const h = G.pointer.drag ?? G.pointer.hover;
-  if (h && h.kind !== 'handle' && h.ref !== G.selected) {
+  if (h && h.kind !== 'handle' && !G.selection.includes(h.ref)) {
     ctx.strokeStyle = R.hover;
     ringAround(h.ref, h.kind, 0.12);
   }
+  drawMarquee();
+}
+
+// The box-select rectangle, in screen space, while the left button drags
+// across empty space.
+function drawMarquee() {
+  const b = G.pointer.box;
+  if (!b) return;
+  const [ax, ay] = worldToScreen(b.x0, b.y0), [bx, by] = worldToScreen(b.x1, b.y1);
+  const x = Math.min(ax, bx), y = Math.min(ay, by), w = Math.abs(bx - ax), h = Math.abs(by - ay);
+  if (w < 1 && h < 1) return;
+  ctx.fillStyle = R.marqueeFill; ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = R.marquee; ctx.lineWidth = 1; ctx.setLineDash([4, 4]);
+  ctx.strokeRect(x + 0.5, y + 0.5, w, h);
+  ctx.setLineDash([]);
 }
 
 export function render() {

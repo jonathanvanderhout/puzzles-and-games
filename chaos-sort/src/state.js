@@ -15,7 +15,9 @@ export const G = {
   ships: [],             // { id, type, x, y, angle, state, cargo, target, ring, timer } (sim/ships.js)
   satellite: null,       // { x, y, home: { x, y }, dragging }  (sim/satellite.js)
   particles: [],         // transient visual bits
-  selected: null,        // component shown in the inspector panel
+  selected: null,        // the one selected component (inspector), null when 0 or 2+ (see selection.js)
+  selection: [],         // every selected component; box select / shift-click build it
+  shipsPaused: false,    // Pause-ships button: the fleet freezes where it is
 
   nextObjId: 1,
   nextCompId: 1,
@@ -35,5 +37,6 @@ export const G = {
     panning: false,
     drag: null,          // { kind: 'object'|'component'|'satellite', ref }
     hover: null,         // { kind, ref } under the cursor when idle
+    box: null,           // { x0, y0, x1, y1, sx, sy, add } world-space marquee while box-selecting
   },
 };

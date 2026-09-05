@@ -5,16 +5,22 @@
 // hovered/dragged component; Delete returns it to inventory; H snaps the
 // camera home.
 //
+// Selection: a left-drag that starts on empty space draws a marquee and
+// selects every component whose origin it covers; shift-click adds or
+// removes one. Anything done to a member of a multi-selection (drag,
+// rotate, return, duplicate) happens to the whole group.
+//
 // Nothing here pauses or steps the simulation. A drag only updates a
 // target pose; the sim tick moves the bodies while everything else keeps
 // running underneath.
 import { CONFIG } from '../gameConfig.js';
 import { G } from '../state.js';
 import { cv, cam, S, screenToWorld, zoomAt, goHome } from '../core.js';
-import { placeComponent, removeComponent } from '../sim/components.js';
+import { placeComponent, removeComponent, duplicateComponents } from '../sim/components.js';
+import { select, toggleSelected, addToSelection, clearSelection, inGroup, groupOf, selectionCentroid, componentsInRect } from '../selection.js';
 import { beginObjectDrag, endObjectDrag } from '../sim/objects.js';
 import { satelliteHitTest, setSatelliteHome } from '../sim/satellite.js';
-import { giveBack } from '../economy.js';
+import { giveBack, tryTakeAll } from '../economy.js';
 import { openContextMenu, closeContextMenu } from '../ui/menu.js';
 import { handleRadiusPx } from '../render/draw.js';
 
@@ -88,8 +94,11 @@ function updatePointer(e) {
 function startDrag(hit) {
   G.pointer.drag = hit;
   if (hit.kind === 'handle') return;          // the component stays put; only its end moves
-  // grab a component where it was clicked, not by its origin: keep that offset for the whole drag
-  if (hit.kind === 'component') { hit.dx = hit.ref.inst.x - G.pointer.wx; hit.dy = hit.ref.inst.y - G.pointer.wy; }
+  // grab a component where it was clicked, not by its origin: keep that offset
+  // for the whole drag. A member of a group brings the whole group along.
+  if (hit.kind === 'component') {
+    hit.group = groupOf(hit.ref).map((c) => ({ c, dx: c.inst.x - G.pointer.wx, dy: c.inst.y - G.pointer.wy }));
+  }
   hit.ref.dragging = true;
   if (hit.kind === 'object') beginObjectDrag(hit.ref);
 }
@@ -101,8 +110,7 @@ let rightDown = null;
 // immediately being dragged, so click-and-drop is one gesture.
 export function beginPaletteDrag(kind) {
   const comp = placeComponent(kind, G.pointer.wx, G.pointer.wy);
-  // move the new piece to the end so it draws/hits on top
-  G.selected = comp;
+  select([comp]);
   startDrag({ kind: 'component', ref: comp });
   return comp;
 }
@@ -117,10 +125,19 @@ function onDown(e) {
     rightDown = { sx: e.clientX, sy: e.clientY, comp: hit?.kind === 'component' ? hit.ref : hit?.kind === 'handle' ? hit.ref : null };
     return;
   }
-  if (e.button !== 0 || G.pointer.drag) return;
+  if (e.button !== 0 || G.pointer.drag || G.pointer.box) return;
   const hit = thingAt(G.pointer.wx, G.pointer.wy);
-  if (hit?.kind !== 'handle') G.selected = hit?.kind === 'component' ? hit.ref : null;
-  if (hit) startDrag(hit);
+  if (!hit) {
+    // empty space: a marquee begins here; it becomes a real box select once
+    // the mouse has moved past the slop, otherwise it is a click that clears
+    G.pointer.box = { x0: G.pointer.wx, y0: G.pointer.wy, x1: G.pointer.wx, y1: G.pointer.wy, sx: e.clientX, sy: e.clientY, add: e.shiftKey };
+    return;
+  }
+  if (hit.kind === 'component') {
+    if (e.shiftKey) { toggleSelected(hit.ref); return; }     // shift-click only edits the selection
+    if (!inGroup(hit.ref)) select([hit.ref]);               // clicking a group member keeps the group
+  } else if (hit.kind !== 'handle') clearSelection();
+  startDrag(hit);
 }
 
 function onMove(e) {
@@ -130,8 +147,10 @@ function onMove(e) {
     cam.y -= (e.clientY - psy) / S();
   }
   updatePointer(e);
+  const b = G.pointer.box;
+  if (b) { b.x1 = G.pointer.wx; b.y1 = G.pointer.wy; G.pointer.hover = null; return; }
   const d = G.pointer.drag;
-  if (d?.kind === 'component') { d.ref.inst.x = G.pointer.wx + d.dx; d.ref.inst.y = G.pointer.wy + d.dy; }
+  if (d?.kind === 'component') for (const g of d.group) { g.c.inst.x = G.pointer.wx + g.dx; g.c.inst.y = G.pointer.wy + g.dy; }
   else if (d?.kind === 'handle') d.ref.def.handles[d.handle].set(d.ref.inst, G.pointer.wx, G.pointer.wy);
   else if (d?.kind === 'satellite') setSatelliteHome(G.pointer.wx, G.pointer.wy);
   G.pointer.hover = d ? null : thingAt(G.pointer.wx, G.pointer.wy);
@@ -144,10 +163,17 @@ function onUp(e) {
     // click, not a pan: open the menu for the component under it.
     if (rightDown && rightDown.comp && !rightDown.comp.removed &&
         Math.hypot(e.clientX - rightDown.sx, e.clientY - rightDown.sy) <= CONFIG.input.contextClickSlop) {
-      G.selected = rightDown.comp;
+      if (!inGroup(rightDown.comp)) select([rightDown.comp]);
       openContextMenu(rightDown.comp, e.clientX, e.clientY);
     }
     rightDown = null;
+  }
+  if (e.button === 0 && G.pointer.box) {
+    const b = G.pointer.box;
+    G.pointer.box = null;
+    const moved = Math.hypot(e.clientX - b.sx, e.clientY - b.sy) > CONFIG.input.boxSelectSlop;
+    const picked = moved ? componentsInRect(b.x0, b.y0, b.x1, b.y1) : [];
+    if (b.add) addToSelection(picked); else select(picked);
   }
   if (e.button === 0 && G.pointer.drag) {
     const d = G.pointer.drag;
@@ -164,14 +190,44 @@ function rotateTarget(includeSelected = false) {
   if (d?.kind === 'component') return d.ref;
   const h = G.pointer.hover;
   if (h?.kind === 'component') return h.ref;
-  return includeSelected ? G.selected : null;
+  return includeSelected ? (G.selected ?? G.selection[0] ?? null) : null;   // any group member stands for the group
+}
+
+// Rotate a component by `step`; a member of a group turns the whole group
+// about its centroid so the layout rotates as one piece.
+function rotateBy(comp, step) {
+  const group = groupOf(comp).filter((c) => c.def.rotatable);
+  if (group.length === 0) return;
+  if (group.length === 1) { group[0].inst.angle += step; return; }
+  const c = selectionCentroid(group), cos = Math.cos(step), sin = Math.sin(step);
+  for (const m of group) {
+    const dx = m.inst.x - c.x, dy = m.inst.y - c.y;
+    m.inst.x = c.x + dx * cos - dy * sin;
+    m.inst.y = c.y + dx * sin + dy * cos;
+    m.inst.angle += step;
+  }
+}
+
+// Copies of the selection (or the one component), paid for as a batch:
+// nothing happens unless every copy is affordable. The copies become the
+// selection, offset from the originals, ready to be dragged into place.
+export function duplicateSelection(comps = G.selection) {
+  if (comps.length === 0) return null;
+  if (!tryTakeAll(comps.map((c) => c.kind))) return null;
+  const copies = duplicateComponents(comps);
+  select(copies);
+  return copies;
+}
+
+export function returnGroup(comps) {
+  for (const c of [...comps]) returnToInventory(c);
 }
 
 function onWheel(e) {
   e.preventDefault();
   const comp = rotateTarget();
   if (comp && comp.def.rotatable) {
-    comp.inst.angle += Math.sign(e.deltaY) * CONFIG.input.rotateStep;
+    rotateBy(comp, Math.sign(e.deltaY) * CONFIG.input.rotateStep);
   } else {
     const f = CONFIG.camera.zoom.wheelFactor;
     zoomAt(e.clientX, e.clientY, e.deltaY < 0 ? f : 1 / f);
@@ -182,11 +238,13 @@ function onKey(e) {
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
   if (e.key === 'Escape') { closeContextMenu(); return; }
   if (e.key === 'h' || e.key === 'H') { goHome(); return; }
+  if (e.key === 'd' || e.key === 'D') { duplicateSelection(); return; }
+  if ((e.key === 'Delete' || e.key === 'Backspace') && G.selection.length > 1) { returnGroup(G.selection); return; }
   const comp = rotateTarget(true);
   if (!comp) return;
-  if (e.key === 'q' || e.key === 'Q') { if (comp.def.rotatable) comp.inst.angle -= CONFIG.input.keyRotateStep; }
-  else if (e.key === 'e' || e.key === 'E') { if (comp.def.rotatable) comp.inst.angle += CONFIG.input.keyRotateStep; }
-  else if (e.key === 'Delete' || e.key === 'Backspace') returnToInventory(comp);
+  if (e.key === 'q' || e.key === 'Q') rotateBy(comp, -CONFIG.input.keyRotateStep);
+  else if (e.key === 'e' || e.key === 'E') rotateBy(comp, CONFIG.input.keyRotateStep);
+  else if (e.key === 'Delete' || e.key === 'Backspace') returnGroup(groupOf(comp));
 }
 
 export function returnToInventory(comp) {
@@ -201,5 +259,5 @@ export function initPointer() {
   window.addEventListener('mouseup', onUp);
   cv.addEventListener('wheel', (e) => { closeContextMenu(); onWheel(e); }, { passive: false });
   window.addEventListener('keydown', onKey);
-  window.addEventListener('blur', () => { G.pointer.panning = false; });
+  window.addEventListener('blur', () => { G.pointer.panning = false; G.pointer.box = null; });
 }

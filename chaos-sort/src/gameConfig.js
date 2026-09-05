@@ -289,6 +289,7 @@ export const CONFIG = {
     handleMinPixels: 9,            // ...but never smaller than this on screen
     contextClickSlop: 5,           // a right-click that moves less than this (px) opens the menu; more = pan
     duplicateOffset: 0.8,          // metres a duplicate is offset from its original
+    boxSelectSlop: 4,              // a left-drag on empty space that moves less than this (px) is a click; more = box select
   },
 
   // ---- effects ----------------------------------------------------------
@@ -320,6 +321,8 @@ export const CONFIG = {
     hover: 'rgba(255,255,255,0.28)',
     selected: 'rgba(255,255,255,0.9)',
     handle: '#e8e2d1',               // end handles on a selected component
+    marquee: 'rgba(255,255,255,0.55)',   // box-select rectangle outline
+    marqueeFill: 'rgba(255,255,255,0.05)',
   },
 };
 
@@ -327,6 +330,9 @@ export const CONFIG = {
 // wording changes don't touch code.
 export const HINT_LINES = [
   ['drag', 'move'],
+  ['drag space', 'box select'],
+  ['shift-click', 'add to selection'],
+  ['D', 'duplicate'],
   ['right-drag', 'pan'],
   ['wheel', 'zoom · rotate over a piece'],
   ['Q / E', 'rotate'],

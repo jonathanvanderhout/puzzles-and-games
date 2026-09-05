@@ -19,6 +19,7 @@ import { COMPONENT_TYPES, createInstance, geomFor, bodyPoseOf } from '../registr
 import { shapeOf } from '../registry/shapes.js';
 import { CONFIG } from '../gameConfig.js';
 import { burst } from './particles.js';
+import { dropFromSelection } from '../selection.js';
 
 function geomKey(def, inst) {
   return def.geomOf ? JSON.stringify(def.geomOf(inst)) : '';
@@ -78,11 +79,18 @@ export function duplicateComponent(src) {
   return comp;
 }
 
+// Copies of several components at once, keeping their layout: every copy
+// is offset by the same amount, so the group lands intact beside the
+// original. The caller has already paid for them.
+export function duplicateComponents(srcs) {
+  return srcs.map((src) => duplicateComponent(src));
+}
+
 export function removeComponent(comp) {
   if (G.pointer.drag?.ref === comp) G.pointer.drag = null;
   if (G.pointer.hover?.ref === comp) G.pointer.hover = null;
-  if (G.selected === comp) G.selected = null;
   comp.removed = true;
+  dropFromSelection(comp);
   if (comp.body) G.world.removeRigidBody(comp.body);      // takes its collider and joint with it
   if (comp.anchor) G.world.removeRigidBody(comp.anchor);
   comp.body = comp.anchor = comp.joint = null;

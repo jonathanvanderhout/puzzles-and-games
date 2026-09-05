@@ -66,6 +66,7 @@ function flyToward(ship, tx, ty, dt) {
 }
 
 export function tickShips(dt) {
+  if (G.shipsPaused) return;          // the fleet holds wherever it is, cargo and claims intact
   for (const ship of G.ships) {
     switch (ship.state) {
       case 'outbound':

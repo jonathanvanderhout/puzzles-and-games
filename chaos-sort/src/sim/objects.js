@@ -80,6 +80,18 @@ export function endObjectDrag(obj) {
   obj.body.setLinvel({ x: v.x * CONFIG.input.throwScale, y: v.y * CONFIG.input.throwScale }, true);
 }
 
+// The Clear button: every object not sitting in its bin (and not in the
+// player's hand) is destroyed. Sorted objects stay where they are.
+export function clearLooseObjects() {
+  let n = 0;
+  for (const obj of G.objects) {
+    if (obj.dead || obj.dragging || obj.heldBy) continue;
+    destroyObject(obj, 'clear'); n++;
+  }
+  G.objects = G.objects.filter((o) => !o.dead);
+  return n;
+}
+
 export function tickReap() {
   const limit = CONFIG.world.floorY + CONFIG.world.despawnBelowFloor;
   for (const obj of G.objects) {
