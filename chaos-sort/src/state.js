@@ -9,7 +9,7 @@ export const G = {
   ticks: 0,
 
   objects: [],           // { id, type, body, collider, dragging, dead, heldBy, enteredAt }
-  components: [],        // { id, kind, def, inst, body, collider, dragging }
+  components: [],        // { id, kind, def, inst, body, collider, dragging }; inst.x/y is always a grid cell centre (grid.js)
   bins: [],              // built by sim/bins.js from CONFIG.colors
   rings: [],             // { def, asteroids: [{ x, y, type, claimed }], refill }  (sim/rings.js)
   ships: [],             // { id, type, x, y, angle, state, cargo, target, ring, timer } (sim/ships.js)
@@ -35,7 +35,7 @@ export const G = {
     wx: 0, wy: 0,        // world metres
     down: false,
     panning: false,
-    drag: null,          // { kind: 'object'|'component'|'satellite', ref }
+    drag: null,          // { kind: 'object'|'component'|'handle'|'satellite', ref, group?, blocked? }  (see input/pointer.js)
     hover: null,         // { kind, ref } under the cursor when idle
     box: null,           // { x0, y0, x1, y1, sx, sy, add } world-space marquee while box-selecting
   },

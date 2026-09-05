@@ -20,6 +20,7 @@ import { shapeOf } from '../registry/shapes.js';
 import { CONFIG } from '../gameConfig.js';
 import { burst } from './particles.js';
 import { dropFromSelection } from '../selection.js';
+import { snapToGrid, quantizeAngle, centerOf, cellOfComponent, planCopyCells } from '../grid.js';
 
 function geomKey(def, inst) {
   return def.geomOf ? JSON.stringify(def.geomOf(inst)) : '';
@@ -53,9 +54,13 @@ function buildHinge(comp, pose) {
 
 const wrapAngle = (a) => { while (a > Math.PI) a -= Math.PI * 2; while (a <= -Math.PI) a += Math.PI * 2; return a; };
 
+// A new tile at the cell containing (x, y): the pose is snapped to the cell
+// centre and one of the eight directions. Occupancy is the caller's job
+// (input/pointer.js and duplicateComponents below pick free cells).
 export function placeComponent(kind, x, y, angle = 0) {
   const def = COMPONENT_TYPES[kind];
-  const inst = createInstance(kind, x, y, angle);
+  const p = snapToGrid(x, y);
+  const inst = createInstance(kind, p.x, p.y, quantizeAngle(angle));
   const comp = { id: G.nextCompId++, kind, def, inst, body: null, collider: null, anchor: null, joint: null, dragging: false, geomKey: '' };
 
   if (def.shape) {
@@ -70,20 +75,24 @@ export function placeComponent(kind, x, y, angle = 0) {
   return comp;
 }
 
-// A copy with the same settings, offset a little so it does not sit on
-// top of the original. The caller has already paid for it.
-export function duplicateComponent(src) {
-  const o = CONFIG.input.duplicateOffset;
-  const comp = placeComponent(src.kind, src.inst.x + o, src.inst.y + o, src.inst.angle);
-  Object.assign(comp.inst, structuredClone(src.inst), { x: comp.inst.x, y: comp.inst.y });
-  return comp;
+// Where copies of these tiles would land (see grid.planCopyCells), or null
+// when the grid has no room for them. Ask before paying.
+export function planDuplicate(srcs) {
+  return planCopyCells(srcs.map(cellOfComponent));
 }
 
-// Copies of several components at once, keeping their layout: every copy
-// is offset by the same amount, so the group lands intact beside the
-// original. The caller has already paid for them.
-export function duplicateComponents(srcs) {
-  return srcs.map((src) => duplicateComponent(src));
+// Copies of several tiles at once with the same settings, keeping their
+// layout where the grid allows: every copy is offset by the same amount, so
+// the group lands intact beside the original. `cells` comes from
+// planDuplicate; the caller has already paid.
+export function duplicateComponents(srcs, cells = planDuplicate(srcs)) {
+  if (!cells) return [];
+  return srcs.map((src, i) => {
+    const p = centerOf(cells[i].col, cells[i].row);
+    const comp = placeComponent(src.kind, p.x, p.y, src.inst.angle);
+    Object.assign(comp.inst, structuredClone(src.inst), { x: comp.inst.x, y: comp.inst.y });
+    return comp;
+  });
 }
 
 export function removeComponent(comp) {

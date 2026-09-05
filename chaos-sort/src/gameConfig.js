@@ -32,6 +32,16 @@ export const CONFIG = {
     despawnBelowFloor: 30,         // objects that fall this far past the floor are reaped
   },
 
+  // ---- build grid -------------------------------------------------------
+  // Every component is a tile in this grid: one per cell, centred, facing
+  // one of eight directions. The grid stands on the floor, centred on x = 0.
+  // Tiles cannot be placed outside it or on top of each other.
+  grid: {
+    cell: 1,                       // metres per cell (an object is 0.64 across, so one fits with room)
+    halfCols: 24,                  // columns each side of x = 0
+    rows: 24,                      // rows up from the floor (the satellite band tops out at 26)
+  },
+
   // ---- planet -----------------------------------------------------------
   // The facility sits on a flat pad (the physical floor above) on top of a
   // big round planet. The planet is drawn only: its top is tangent to the
@@ -193,26 +203,25 @@ export const CONFIG = {
       hitRadius: 0.4,
     },
     plank: {
-      length: 1.8,                 // default length of a new plank
-      minLength: 0.6,
-      maxLength: 8,
+      // A plank is one tile long: it fills its cell flat, and stretches
+      // corner to corner (cell × √2) on a diagonal so tiles chain into ramps.
       halfHeight: 0.08,
       friction: 0.4,
       restitution: 0.2,
     },
     wedge: {
-      size: 0.8,                   // leg length of the right-triangle deflector
+      size: 1,                     // leg length of the right-triangle deflector; = grid.cell so it fills its tile
       friction: 0.3,
       restitution: 0.3,
     },
     gate: {
-      length: 1.6,                 // default arm length from the pivot; the tip is draggable
-      minLength: 0.6,
+      length: 1.5,                 // default arm length from the pivot (metres; the pivot sits at the tile centre)
+      minLength: 1,
       maxLength: 4,
       halfHeight: 0.08,
       pivotRadius: 0.16,           // drawn pivot
-      rest: -Math.PI / 5,          // default rest position, from straight down (rad; + = clockwise)
-      open: Math.PI / 5,           // default open position (where the arm goes for its colour); both may be anywhere on the circle
+      rest: -Math.PI / 4,          // default rest position, from straight down (rad; + = clockwise); positions snap to 45°
+      open: Math.PI / 4,           // default open position (where the arm goes for its colour); both may be anywhere on the circle
       // The arm has to cross open−rest to change its answer. At the default
       // speed that is 0.17 s; an object at drop speed (~15 m/s) crosses the
       // range in ~0.33 s, so one object always beats the arm and the limit
@@ -235,7 +244,7 @@ export const CONFIG = {
       restitution: 0.1,
     },
     kicker: {
-      length: 1.2,                 // paddle length (across the facing direction)
+      length: 1.0,                 // paddle length (across the facing direction); one tile wide by default
       thickness: 0.16,             // paddle thickness
       rest: 0.45,                  // paddle face distance from the base at rest
       stroke: 1.0,                 // how far the paddle travels on a strike
@@ -257,9 +266,9 @@ export const CONFIG = {
       restitution: 0.6,
     },
     spinner: {
-      length: 2.4,                 // default; ends are draggable like a plank
-      minLength: 0.8,
-      maxLength: 6,
+      length: 2,                   // default; it sweeps the neighbouring tiles as it turns
+      minLength: 1,
+      maxLength: 5,
       halfHeight: 0.08,
       spin: Math.PI,               // rad/s, default; negative = clockwise
       maxSpin: Math.PI * 3,
@@ -269,7 +278,7 @@ export const CONFIG = {
     },
     portal: {
       radius: 0.5,                 // entrance and exit rings
-      exit: { dx: 4, dy: -2 },     // default exit offset from the entrance
+      exit: { dx: 4, dy: -2 },     // default exit offset from the entrance, in whole tiles (metres when cell = 1)
       cooldown: 0.4,               // seconds an object ignores every portal after a jump
       boost: 1,                    // default speed multiplier on exit
     },
@@ -283,12 +292,10 @@ export const CONFIG = {
     dragMaxSpeed: 45,
     dragAngularDamping: 30,        // a held object stops rolling almost immediately
     throwScale: 1,                 // multiplier on release velocity
-    rotateStep: Math.PI / 24,      // radians per wheel notch when rotating a component
-    keyRotateStep: Math.PI / 12,   // Q / E
-    handleRadius: 0.22,            // grab radius (metres) of a selected component's end handles
+    wheelRotateNotch: 60,          // wheel delta (px) per 45° turn when rotating a tile; one mouse notch is ~100
+    handleRadius: 0.22,            // grab radius (metres) of a selected component's handles (the portal exit)
     handleMinPixels: 9,            // ...but never smaller than this on screen
     contextClickSlop: 5,           // a right-click that moves less than this (px) opens the menu; more = pan
-    duplicateOffset: 0.8,          // metres a duplicate is offset from its original
     boxSelectSlop: 4,              // a left-drag on empty space that moves less than this (px) is a click; more = box select
   },
 
@@ -313,6 +320,10 @@ export const CONFIG = {
     ring: 'rgba(255,255,255,0.045)',  // the belt's band
     ink: '#2e313a',                  // pad, bin walls, satellite
     inkEdge: 'rgba(255,255,255,0.08)',
+    grid: 'rgba(255,255,255,0.045)',     // build-grid lines, once a cell is at least gridFadeInPx wide
+    gridDrag: 'rgba(255,255,255,0.1)',   // ...brighter while a tile is being dragged
+    gridFadeInPx: 10,
+    cellBlocked: 'rgba(255,140,66,0.3)', // the cell a dragged tile cannot move into
     tool: '#e8e2d1',                 // components
     toolDim: '#b3ad9c',              // component detail (nozzle, etc.)
     toolField: 'rgba(232,226,209,0.06)',
@@ -329,14 +340,14 @@ export const CONFIG = {
 // Controls strip shown bottom-centre: [keys, action]. Copy lives here so
 // wording changes don't touch code.
 export const HINT_LINES = [
-  ['drag', 'move'],
+  ['drag', 'move tile'],
   ['drag space', 'box select'],
   ['shift-click', 'add to selection'],
   ['D', 'duplicate'],
   ['right-drag', 'pan'],
-  ['wheel', 'zoom · rotate over a piece'],
-  ['Q / E', 'rotate'],
-  ['del', 'return piece'],
-  ['right-click', 'piece menu'],
+  ['wheel', 'zoom · turn over a tile'],
+  ['Q / E', 'turn 45°'],
+  ['del', 'return tile'],
+  ['right-click', 'tile menu'],
   ['H', 'home view'],
 ];

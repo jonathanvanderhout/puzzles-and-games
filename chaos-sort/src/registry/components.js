@@ -4,6 +4,12 @@
 // input layer, the physics sync and the renderer all iterate this table and
 // never special-case a type.
 //
+// Every component is a TILE: inst.x/y is always the centre of one grid cell
+// (src/grid.js) and inst.angle, for rotatable types, is one of eight
+// directions (45° steps). A type's geometry should fit, or at least be
+// centred on, one cell; things that reach further (a spinner's bar, a
+// puffer's cone, a gate's arm) sweep the neighbouring cells.
+//
 // Contract:
 //   id, label, description
 //   shape, geom          - (physical components only) geometry for the
@@ -20,7 +26,8 @@
 //   iconAngle            - optional angle the palette icon is drawn at.
 //   handles              - optional grab points shown when the component is
 //                          selected: [{ get(inst) -> {x, y}, set(inst, x, y) }]
-//                          in WORLD space. Dragging one calls set() every frame.
+//                          in WORLD space. Dragging one calls set() with the
+//                          centre of the cell under the cursor (the portal exit).
 //   motor                - optional: the body is dynamic, hinged at the pose's
 //                          x/y and turned by a velocity motor of finite
 //                          strength instead of a kinematic body (which has
@@ -30,7 +37,8 @@
 //                              settle(inst, angle) }  // the body's world angle after
 //                                                     // the step: write it back onto inst
 //   friction, restitution- (physical only) collider material
-//   rotatable            - can the player rotate it? (default true)
+//   rotatable            - can the player turn it? (default true) Turning
+//                          steps inst.angle through the eight directions.
 //   fill, stroke         - flat colours for the default renderer
 //   defaults             - per-instance tunables copied onto each instance
 //                          (inst.x, inst.y, inst.angle are always present)
@@ -40,7 +48,7 @@
 //                            { key, label, type: 'number', min, max, step, scale?, unit? }
 //                            { key, label, type: 'select', options: [{ value, label }] }
 //                          `scale` maps inst value -> UI value (e.g. rad->deg).
-//                          Rotatable types get an angle control for free.
+//                          Rotatable types get a Facing control for free.
 //   tick(inst, sim)      - optional, called before every physics step.
 //                          `sim` = { objects, world, RAPIER, dt, time, burst }.
 //                          This is the whole "affect the simulation" hook.
@@ -58,6 +66,7 @@
 
 import { CONFIG } from '../gameConfig.js';
 import { hitTestPosed, shapeOf } from './shapes.js';
+import { CELL, isDiagonal } from '../grid.js';
 
 const TAU = Math.PI * 2;
 const wrapAngle = (a) => { while (a > Math.PI) a -= TAU; while (a <= -Math.PI) a += TAU; return a; };
@@ -185,45 +194,24 @@ registerComponentType({
   },
 });
 
-// ---- bars: anything with an inst.length whose ends can be dragged ----------
-// End `sign` (±1) of a bar in world space.
-function barEnd(inst, sign) {
-  return { x: inst.x + Math.cos(inst.angle) * inst.length / 2 * sign, y: inst.y + Math.sin(inst.angle) * inst.length / 2 * sign };
-}
-// Move end `sign` to (x, y), keeping the other end where it is.
-function setBarEnd(inst, sign, x, y, minLen, maxLen) {
-  const other = barEnd(inst, -sign);
-  const dx = x - other.x, dy = y - other.y;
-  const d = Math.hypot(dx, dy);
-  if (d < 1e-6) return;
-  const len = Math.max(minLen, Math.min(maxLen, d));
-  const ux = dx / d, uy = dy / d;
-  inst.length = len;
-  inst.angle = Math.atan2(uy * sign, ux * sign);
-  inst.x = other.x + ux * len / 2; inst.y = other.y + uy * len / 2;
-}
-function barHandles(minLen, maxLen) {
-  return [-1, 1].map((sign) => ({
-    get: (inst) => barEnd(inst, sign),
-    set: (inst, x, y) => setBarEnd(inst, sign, x, y, minLen, maxLen),
-  }));
-}
+// ---- bars: anything with an inst.length, drawn as a box about its centre --
 const barGeom = (halfHeight) => (inst) => ({ halfWidth: inst.length / 2, halfHeight });
 const lengthSetting = (min, max) => ({ key: 'length', label: 'Length', type: 'number', min, max, step: 0.1, unit: 'm' });
 
+// A plank is exactly one tile long: flat it spans the cell edge to edge, on
+// a diagonal it spans corner to corner, so neighbouring planks meet.
 const PL = CONFIG.components.plank;
+const plankLength = (inst) => (isDiagonal(inst.angle) ? CELL * Math.SQRT2 : CELL);
+const plankGeom = (inst) => ({ halfWidth: plankLength(inst) / 2, halfHeight: PL.halfHeight });
 registerComponentType({
   id: 'plank',
   label: 'Plank',
-  description: 'A flat bar. Tilt it to build ramps.',
-  howItWorks: 'Solid on both faces. Objects roll along it and drop off the low end, so its angle decides where they go. '
-    + 'Select it and drag either end to stretch or re-aim it.',
+  description: 'A flat bar, one tile long. Turn it to build ramps.',
+  howItWorks: 'Solid on both faces. Objects roll along it and drop off the low end, so its facing decides where they go. '
+    + 'Flat it fills its tile; on a diagonal it runs corner to corner, so a row of planks makes a ramp.',
   shape: 'box',
-  geom: { halfWidth: PL.length / 2, halfHeight: PL.halfHeight },
-  geomOf: barGeom(PL.halfHeight),
-  defaults: { length: PL.length },
-  settings: [lengthSetting(PL.minLength, PL.maxLength)],
-  handles: barHandles(PL.minLength, PL.maxLength),
+  geom: { halfWidth: CELL / 2, halfHeight: PL.halfHeight },
+  geomOf: plankGeom,
   friction: PL.friction,
   restitution: PL.restitution,
 });
@@ -295,17 +283,17 @@ registerComponentType({
   id: 'spinner',
   label: 'Spinner',
   description: 'A bar that turns on its own.',
-  howItWorks: 'Rotates steadily about its middle and never stops. Objects that land on it get carried round and flung off; '
-    + 'set the speed low for a slow paddle or high for a propeller. A jam stalls it until it clears. Drag either end to change its length.',
+  howItWorks: 'Rotates steadily about the middle of its tile and never stops. Objects that land on it get carried round and flung off; '
+    + 'set the speed low for a slow paddle or high for a propeller. A jam stalls it until it clears. Its length is how far it sweeps into the tiles around it.',
   shape: 'box',
   geom: { halfWidth: SPN.length / 2, halfHeight: SPN.halfHeight },
   geomOf: barGeom(SPN.halfHeight),
+  rotatable: false,             // it is always turning; a starting angle means nothing
   defaults: { length: SPN.length, spin: SPN.spin },
   settings: [
     { key: 'spin', label: 'Spin', type: 'number', min: -SPN.maxSpin * 180 / Math.PI, max: SPN.maxSpin * 180 / Math.PI, step: 5, scale: 180 / Math.PI, unit: '°/s' },
     lengthSetting(SPN.minLength, SPN.maxLength),
   ],
-  handles: barHandles(SPN.minLength, SPN.maxLength),
   friction: SPN.friction,
   restitution: SPN.restitution,
   // a motor-driven hinge: it turns at its spin rate and stalls on a jam
@@ -332,7 +320,7 @@ registerComponentType({
   label: 'Portal',
   description: 'Two rings. In one, out the other.',
   howItWorks: 'An object that enters the bright ring reappears at the dim ring, still moving the same way. '
-    + 'Select the portal and drag the dim ring wherever you want the exit; moving the portal moves both.',
+    + 'Select the portal and drag the dim ring onto whichever tile you want the exit in; moving the portal moves both.',
   // no shape: the entrance is a field
   rotatable: false,
   defaults: { dx: PO.exit.dx, dy: PO.exit.dy, boost: PO.boost },
@@ -380,14 +368,14 @@ registerComponentType({
 });
 
 // ---- gate ------------------------------------------------------------------
-// One arm hanging straight down from a pivot (the gate itself never
-// rotates). It swings between two positions, each marked by a dot where the
-// arm's tip lands: the coloured mark is where it goes when its trigger
-// colour holds a strict majority of what is inside its trigger area, the
-// dim mark is where it rests. Both marks and the tip are draggable when the
-// gate is selected. The trigger area is a sector of configurable radius,
-// arc and direction (default: straight up); a full-circle arc counts
-// everything in range.
+// One arm hanging from a pivot at the centre of its tile (the gate itself
+// never rotates). It swings between two positions, each marked by a dot
+// where the arm's tip lands: the coloured mark is where it goes when its
+// trigger colour holds a strict majority of what is inside its trigger
+// area, the dim mark is where it rests. Both positions are set in the
+// inspector, in 45° steps. The trigger area is a sector of configurable
+// radius, arc and direction (default: straight up); a full-circle arc
+// counts everything in range.
 //   gate mode   - latches: once open it stays open until no trigger-colour
 //                 object is left in the area.
 //   paddle mode - swings out and straight back, then waits out a cooldown.
@@ -407,13 +395,9 @@ const gateStateOf = (inst) => {
 const gateGeom = (inst) => ({ halfWidth: inst.length / 2, halfHeight: GT.halfHeight, cx: inst.length / 2 });
 const swingFor = (inst, active) => (active ? inst.open : inst.rest);
 const gatePose = (inst) => ({ x: inst.x, y: inst.y, angle: inst.angle + inst.flap, length: inst.length });
-const gateTip = (inst, flap, extra = 0) => {
-  const a = inst.angle + flap, r = inst.length + extra;
-  return { x: inst.x + Math.cos(a) * r, y: inst.y + Math.sin(a) * r };
-};
 // relative angle of a world point about the pivot (0 = straight down), wrapped to (-π, π]
 const relAngle = (inst, x, y) => wrapAngle(Math.atan2(y - inst.y, x - inst.x) - inst.angle);
-const MARK_OUT = 0.4;    // marks sit this far past the tip (clear of the tip handle)
+const MARK_OUT = 0.4;    // position marks sit this far past the tip
 registerComponentType({
   id: 'gate',
   label: 'Gate',
@@ -422,7 +406,7 @@ registerComponentType({
     + 'the majority of what is inside its trigger area, it swings to the coloured mark. As a gate it stays there '
     + 'until that colour has cleared the area; as a paddle it swings straight back and then has to reset. It can '
     + 'only swing so fast: a second object arrives while it is still moving, and anything that jams it stalls it '
-    + 'until the jam clears. Drag either mark to place it, and the tip to set the length.',
+    + 'until the jam clears. The rest and open positions are set below, in 45° steps.',
   shape: 'box',
   geom: { halfWidth: GT.length / 2, halfHeight: GT.halfHeight, cx: GT.length / 2 },
   geomOf: gateGeom,
@@ -448,11 +432,11 @@ registerComponentType({
     { key: 'color', label: 'Colour', type: 'select', options: CONFIG.colors.map((c) => ({ value: c.key, label: c.label })) },
     { key: 'mode', label: 'Acts as', type: 'select', options: [{ value: 'gate', label: 'Gate · holds until clear' }, { value: 'paddle', label: 'Paddle · swings and returns' }] },
     { key: 'range', label: 'Trigger range', type: 'number', min: 0.5, max: GT.maxRange, step: 0.1, unit: 'm' },
-    { key: 'arc', label: 'Trigger arc', type: 'number', min: 10, max: 360, step: 5, scale: 180 / Math.PI, unit: '°' },
-    { key: 'arcDir', label: 'Trigger direction', type: 'number', min: -180, max: 180, step: 5, scale: 180 / Math.PI, unit: '°' },
+    { key: 'arc', label: 'Trigger arc', type: 'number', min: 45, max: 360, step: 45, scale: 180 / Math.PI, unit: '°' },
+    { key: 'arcDir', label: 'Trigger direction', type: 'number', min: -180, max: 180, step: 45, scale: 180 / Math.PI, unit: '°' },
     { key: 'cooldown', label: 'Paddle reset', type: 'number', min: 0, max: 4, step: 0.1, unit: 's' },
-    { key: 'rest', label: 'Rest position', type: 'number', min: -180, max: 180, step: 1, scale: 180 / Math.PI, unit: '°', wrap: true },
-    { key: 'open', label: 'Open position', type: 'number', min: -180, max: 180, step: 1, scale: 180 / Math.PI, unit: '°', wrap: true },
+    { key: 'rest', label: 'Rest position', type: 'number', min: -180, max: 180, step: 45, scale: 180 / Math.PI, unit: '°', wrap: true },
+    { key: 'open', label: 'Open position', type: 'number', min: -180, max: 180, step: 45, scale: 180 / Math.PI, unit: '°', wrap: true },
     { key: 'swingSpeed', label: 'Swing speed', type: 'number', min: 30, max: GT.maxSwingSpeed * 180 / Math.PI, step: 10, scale: 180 / Math.PI, unit: '°/s' },
     lengthSetting(GT.minLength, GT.maxLength),
   ],
@@ -460,15 +444,6 @@ registerComponentType({
     if (Math.hypot(wx - inst.x, wy - inst.y) <= GT.pivotRadius + 0.12) return true;
     return hitTestPosed('box', gateGeom(inst), gatePose(inst), wx, wy, 0.12);
   },
-  handles: [
-    // the tip: length (the pivot stays put)
-    { get: (inst) => gateTip(inst, inst.flap),
-      set: (inst, x, y) => { inst.length = Math.max(GT.minLength, Math.min(GT.maxLength, Math.hypot(x - inst.x, y - inst.y))); } },
-    // the coloured mark: open position
-    { get: (inst) => gateTip(inst, inst.open, MARK_OUT), set: (inst, x, y) => { inst.open = relAngle(inst, x, y); } },
-    // the dim mark: rest position
-    { get: (inst) => gateTip(inst, inst.rest, MARK_OUT), set: (inst, x, y) => { inst.rest = relAngle(inst, x, y); } },
-  ],
 
   tick(inst, sim) {
     const st = gateStateOf(inst);

@@ -10,15 +10,18 @@ import { G } from '../state.js';
 import { returnToInventory, duplicateSelection, returnGroup } from '../input/pointer.js';
 import { quoteAll, priceLabelAll } from '../economy.js';
 import { drawComponentIcon } from './palette.js';
+import { DIRECTION_LABELS, dirOf, angleOf } from '../grid.js';
 
 const root = document.getElementById('inspector');
 let shown = null;          // the comp the panel is currently built for
 let shownGroupKey = '';    // ids of the group the panel is built for ('' = not a group)
-let liveInputs = [];       // [{ setting, input }] refreshed each frame unless focused
+let liveInputs = [];       // [{ el, sync }] refreshed each frame unless focused
 let groupDup = null;       // { btn, meta } of the group panel, refreshed as prices change
 
-function angleSetting() {
-  return { key: 'angle', label: 'Angle', type: 'number', min: -180, max: 180, step: 1, scale: 180 / Math.PI, unit: '°', wrap: true };
+// Rotatable tiles face one of eight directions; the angle is picked from a
+// list, not dialled in.
+function facingSetting() {
+  return { key: 'angle', label: 'Facing', type: 'direction' };
 }
 
 function build(comp) {
@@ -38,7 +41,7 @@ function build(comp) {
     root.append(w);
   }
 
-  const settings = [...(def.rotatable ? [angleSetting()] : []), ...(def.settings || [])];
+  const settings = [...(def.rotatable ? [facingSetting()] : []), ...(def.settings || [])];
   if (settings.length) {
     const sec = document.createElement('div'); sec.className = 'settings';
     sec.innerHTML = '<div class="label">Settings</div>';
@@ -58,7 +61,15 @@ function row(st, inst) {
   const name = document.createElement('span'); name.textContent = st.label;
   top.append(name);
   r.append(top);
-  if (st.type === 'select') {
+  if (st.type === 'direction') {
+    const sel = document.createElement('select');
+    DIRECTION_LABELS.forEach((label, dir) => { const op = document.createElement('option'); op.value = String(dir); op.textContent = label; sel.append(op); });
+    const read = () => String(dirOf(inst[st.key]));
+    sel.value = read();
+    sel.addEventListener('change', () => { inst[st.key] = angleOf(Number(sel.value)); });
+    r.append(sel);
+    liveInputs.push({ el: sel, sync() { const v = read(); if (sel.value !== v) sel.value = v; } });   // Q / E / wheel turn it too
+  } else if (st.type === 'select') {
     const sel = document.createElement('select');
     for (const o of st.options) { const op = document.createElement('option'); op.value = o.value; op.textContent = o.label; sel.append(op); }
     sel.value = String(inst[st.key]);
@@ -74,7 +85,11 @@ function row(st, inst) {
     range.value = inst[st.key] * scale; show(range.value);
     range.addEventListener('input', () => { inst[st.key] = Number(range.value) / scale; show(range.value); });
     r.append(range);
-    liveInputs.push({ st, range, show });
+    liveInputs.push({ el: range, sync() {
+      let v = inst[st.key] * scale;
+      if (st.wrap) { v = ((v + 180) % 360 + 360) % 360 - 180; }
+      if (Math.abs(Number(range.value) - v) > 1e-6) { range.value = v; show(v); }
+    } });
   }
   return r;
 }
@@ -90,7 +105,7 @@ function buildGroup(group) {
   const d = document.createElement('div'); d.className = 'desc';
   d.textContent = [...counts].map(([label, n]) => (n > 1 ? `${n}× ${label}` : label)).join(', ');
   const how = document.createElement('div'); how.className = 'how';
-  how.textContent = 'Drag any piece to move them together. Q / E turn the group. Del returns them all.';
+  how.textContent = 'Drag any tile to move them together; the layout holds. Q / E turn each tile in place. Del returns them all.';
   root.append(head, d, how);
 
   const dup = document.createElement('button');
@@ -133,11 +148,8 @@ export function refreshInspector() {
     return;
   }
   if (!comp) return;
-  // keep sliders in step with wheel / key rotation and any sim-driven change
-  for (const { st, range, show } of liveInputs) {
-    if (document.activeElement === range) continue;
-    let v = comp.inst[st.key] * (st.scale ?? 1);
-    if (st.wrap) { v = ((v + 180) % 360 + 360) % 360 - 180; }
-    if (Math.abs(Number(range.value) - v) > 1e-6) { range.value = v; show(v); }
+  // keep controls in step with wheel / key turns and any sim-driven change
+  for (const { el, sync } of liveInputs) {
+    if (document.activeElement !== el) sync();
   }
 }

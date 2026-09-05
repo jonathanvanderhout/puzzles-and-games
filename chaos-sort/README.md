@@ -6,8 +6,14 @@ them onto the processing facility below; steer each one into the matching
 bin. Wrong bin incinerates. One object of every colour across all bins = one
 spendable set, which buys components and more ships.
 
-The simulation never pauses. Dragging, placing, rotating, panning, zooming
+The simulation never pauses. Dragging, placing, turning, panning, zooming
 all happen against the running world.
+
+Components are tiles: each one sits centred in a cell of the build grid
+(`src/grid.js`, sized by `CONFIG.grid`), one per cell, and anything with a
+facing points in one of eight directions. A drag jumps from cell to cell and
+is refused (the tile stays put, the cell is marked) when the target is off
+the grid or already taken. Q / E and the wheel turn by 45°.
 
 ```
 npm install
@@ -23,6 +29,7 @@ npm run dev
 | add a resource ring (altitude, stock, refill, what it yields) | `CONFIG.rings` in `gameConfig.js` (or `registerRing` in `src/registry/rings.js`) |
 | add a ship class (speed, dwell, look)       | `src/registry/ships.js` → `registerShipType({...})`, tunables in `CONFIG.ships`, price in `CONFIG.economy.ships` |
 | move the satellite's allowed band / drift   | `CONFIG.satellite` |
+| resize the build grid (cell size, extent)   | `CONFIG.grid` |
 | add a sortable object type                  | `src/registry/objects.js` → `registerObjectType({...})` |
 | add a component (active or passive)         | `src/registry/components.js` → `registerComponentType({...})`, then give it a price in `CONFIG.economy.inventory` |
 | add a new collider/outline geometry         | `src/registry/shapes.js` |
@@ -49,3 +56,8 @@ registerComponentType({
   draw(ctx, inst, S) {},        // optional, local frame; default fills the shape
 });
 ```
+
+`inst.x/y` is always a cell centre and `inst.angle` (for `rotatable` types)
+one of the eight directions, so geometry should fit, or be centred on, one
+cell (`CELL` from `src/grid.js`). Things that reach further (a spinner's bar,
+a puffer's cone) sweep the cells around them; that is fine.

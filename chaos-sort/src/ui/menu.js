@@ -2,10 +2,9 @@
 // right-click that did not turn into a pan; closed by any other press,
 // wheel, Escape, or choosing an item. Items act on the sim at once.
 import { G } from '../state.js';
-import { canTake, priceLabel, tryTake, quoteAll, priceLabelAll } from '../economy.js';
-import { duplicateComponent } from '../sim/components.js';
+import { canTake, priceLabel, quoteAll, priceLabelAll } from '../economy.js';
 import { returnToInventory, duplicateSelection, returnGroup } from '../input/pointer.js';
-import { inGroup, select } from '../selection.js';
+import { inGroup } from '../selection.js';
 
 const root = document.getElementById('menu');
 let comp = null;
@@ -31,10 +30,7 @@ export function openContextMenu(target, sx, sy) {
     root.append(item('Return all to palette', '', true, () => returnGroup(group)));
   } else {
     title.textContent = comp.def.label;
-    root.append(item('Duplicate', priceLabel(comp.kind), canTake(comp.kind), () => {
-      if (!tryTake(comp.kind)) return;
-      select([duplicateComponent(comp)]);
-    }));
+    root.append(item('Duplicate', priceLabel(comp.kind), canTake(comp.kind), () => duplicateSelection([comp])));
     root.append(item('Return to palette', '', true, () => returnToInventory(comp)));
   }
   root.hidden = false;

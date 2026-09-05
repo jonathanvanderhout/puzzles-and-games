@@ -6,7 +6,7 @@
 import { CONFIG } from '../gameConfig.js';
 import { G } from '../state.js';
 import { listComponentTypes, createInstance, geomFor } from '../registry/components.js';
-import { costOf, ownedOf, tryTake } from '../economy.js';
+import { costOf, ownedOf, tryTake, giveBack } from '../economy.js';
 import { listShipTypes } from '../registry/ships.js';
 import { beginPaletteDrag } from '../input/pointer.js';
 import { drawComponentBody, drawShipBody } from '../render/draw.js';
@@ -62,7 +62,7 @@ export function initPalette() {
       e.preventDefault();
       if (!tryTake(def.id)) { shake(el); return; }
       G.pointer.sx = e.clientX; G.pointer.sy = e.clientY;
-      beginPaletteDrag(def.id);
+      if (!beginPaletteDrag(def.id)) { giveBack(def.id); shake(el); }   // no free cell left
     });
     root.appendChild(el);
     entries.push({ def, el, meta });

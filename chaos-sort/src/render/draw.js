@@ -1,14 +1,15 @@
 // Renders the whole scene from G every frame. Flat fills only. Reads the
 // registries for shapes; never branches on a specific type id.
-// Order, back to front: stars, planet, rings, fields, pad, satellite, bins,
-// components, objects, ships, particles, hover.
+// Order, back to front: stars, planet, rings, grid, fields, pad, satellite,
+// bins, components, objects, ships, particles, hover.
 import { CONFIG } from '../gameConfig.js';
 import { G } from '../state.js';
 import { ctx, W, H, S, cam, worldToScreen } from '../core.js';
 import { shapeOf } from '../registry/shapes.js';
-import { geomFor, bodyPoseOf } from '../registry/components.js';
+import { geomFor } from '../registry/components.js';
 import { heldIn } from '../sim/bins.js';
 import { planetCenter } from '../registry/rings.js';
+import { CELL, gridBounds, centerOf } from '../grid.js';
 
 const TAU = Math.PI * 2;
 const R = CONFIG.render;
@@ -83,6 +84,33 @@ function drawFloor() {
   ctx.closePath(); ctx.fill();
   ctx.fillStyle = R.inkEdge;                  // one crisp highlight line on the top edge
   ctx.fillRect(lx, ly, rx - lx, 1);
+}
+
+// The build grid: faint lines over the tile area once a cell is wide enough
+// on screen to mean anything, a little brighter while a tile is in hand.
+function drawGrid() {
+  const s = S(), px = CELL * s;
+  if (px < R.gridFadeInPx) return;
+  const b = gridBounds();
+  const [x0, y0] = worldToScreen(b.x0, b.y0), [x1, y1] = worldToScreen(b.x1, b.y1);
+  if (x1 < 0 || y1 < 0 || x0 > W || y0 > H) return;
+  const dragging = G.pointer.drag?.kind === 'component';
+  ctx.globalAlpha = Math.min(1, (px - R.gridFadeInPx) / R.gridFadeInPx);
+  ctx.strokeStyle = dragging ? R.gridDrag : R.grid; ctx.lineWidth = 1;
+  ctx.beginPath();
+  const cx0 = Math.max(0, x0), cx1 = Math.min(W, x1), cy0 = Math.max(0, y0), cy1 = Math.min(H, y1);
+  for (let x = b.x0; x <= b.x1 + 1e-9; x += CELL) {
+    const sx = Math.round(worldToScreen(x, 0)[0]) + 0.5;
+    if (sx < 0 || sx > W) continue;
+    ctx.moveTo(sx, cy0); ctx.lineTo(sx, cy1);
+  }
+  for (let y = b.y0; y <= b.y1 + 1e-9; y += CELL) {
+    const sy = Math.round(worldToScreen(0, y)[1]) + 0.5;
+    if (sy < 0 || sy > H) continue;
+    ctx.moveTo(cx0, sy); ctx.lineTo(cx1, sy);
+  }
+  ctx.stroke();
+  ctx.globalAlpha = 1;
 }
 
 // The band is a faint arc; each asteroid is a flat disc in the colour of the
@@ -253,6 +281,12 @@ function drawParticles() {
   ctx.globalAlpha = 1;
 }
 
+// A tile's cell as a rounded square path, grown by pad (metres).
+function cellPath(x, y, pad) {
+  const s = S(), [sx, sy] = worldToScreen(x, y), h = (CELL / 2 + pad) * s;
+  ctx.beginPath(); ctx.roundRect(sx - h, sy - h, h * 2, h * 2, Math.min(h * 0.25, 0.12 * s + 2));
+}
+
 function ringAround(thing, kind, pad) {
   const s = S();
   if (kind === 'satellite') {
@@ -260,16 +294,7 @@ function ringAround(thing, kind, pad) {
     ctx.beginPath(); ctx.arc(sx, sy, (CONFIG.satellite.panelSpan / 2 + pad) * s, 0, TAU); ctx.stroke();
   } else if (kind === 'component') {
     if (thing.removed) return;
-    if (thing.def.shape) {                      // outline the real shape, grown by pad
-      const shape = shapeOf(thing.def.shape);
-      const pose = bodyPoseOf(thing.def, thing.inst);
-      withPose(pose.x, pose.y, pose.angle, () => {
-        shape.path(ctx, shape.pad(geomFor(thing.def, thing.inst), pad), s); ctx.stroke();
-      });
-    } else {
-      const [sx, sy] = worldToScreen(thing.inst.x, thing.inst.y);
-      ctx.beginPath(); ctx.arc(sx, sy, (0.3 + pad) * s, 0, TAU); ctx.stroke();
-    }
+    cellPath(thing.inst.x, thing.inst.y, pad); ctx.stroke();   // a tile is outlined by its cell
   } else {
     if (thing.dead) return;
     const t = thing.body.translation();
@@ -282,8 +307,8 @@ export function handleRadiusPx() {
   return Math.max(CONFIG.input.handleMinPixels, CONFIG.input.handleRadius * S());
 }
 
-// End handles of the selected component: hollow rings, filled when hovered
-// or being dragged.
+// Handles of the selected component (the portal's exit): hollow rings,
+// filled when hovered or being dragged.
 function drawHandles(comp) {
   if (!comp.def.handles) return;
   const r = handleRadiusPx() * 0.6;
@@ -298,7 +323,16 @@ function drawHandles(comp) {
   });
 }
 
+// The cells a dragged group was refused (off the grid or already taken).
+function drawBlockedCells() {
+  const d = G.pointer.drag;
+  if (d?.kind !== 'component' || !d.blocked) return;
+  ctx.fillStyle = R.cellBlocked;
+  for (const { col, row } of d.blocked) { const p = centerOf(col, row); cellPath(p.x, p.y, -0.04); ctx.fill(); }
+}
+
 function drawHover() {
+  drawBlockedCells();
   ctx.lineWidth = 1.5;
   ctx.strokeStyle = R.selected; ctx.setLineDash([]);
   for (const c of G.selection) ringAround(c, 'component', 0.2);
@@ -331,6 +365,7 @@ export function render() {
   drawStars();
   drawPlanet();
   drawRings();
+  drawGrid();
   drawFields();
   drawFloor();
   drawSatellite();
