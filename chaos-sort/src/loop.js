@@ -1,44 +1,33 @@
 // Fixed-timestep simulation driven by requestAnimationFrame. The sim
 // NEVER pauses: dragging, panning, placing, zooming all happen against a
-// world that keeps stepping. A long frame is capped to maxStepsPerFrame so
-// a hitch slows the world rather than freezing the tab.
+// world that keeps stepping; Play only changes what the ship parts are. A
+// long frame is capped to maxStepsPerFrame so a hitch slows the world
+// rather than freezing the tab.
 import { CONFIG } from './gameConfig.js';
 import { G } from './state.js';
 import { tickObjectDrag, tickReap, tickRememberPositions } from './sim/objects.js';
-import { tickSatellite } from './sim/satellite.js';
-import { tickRings } from './sim/rings.js';
-import { tickShips } from './sim/ships.js';
-import { tickEnemies } from './sim/enemies.js';
-import { tickBullets } from './sim/bullets.js';
-import { tickImpacts } from './sim/impacts.js';
-import { tickBuilding } from './sim/building.js';
 import { tickComponents, settleComponents } from './sim/components.js';
-import { tickBins } from './sim/bins.js';
+import { tickShip, settleShip } from './sim/ship.js';
 import { tickParticles } from './sim/particles.js';
+import { tickCamera } from './camera.js';
 import { render } from './render/draw.js';
 import { refreshHud } from './ui/hud.js';
-import { refreshPalette } from './ui/palette.js';
 import { refreshInspector } from './ui/inspector.js';
 import { cv } from './core.js';
 
 const DT = CONFIG.physics.dt;
 
 export function tick() {
-  tickSatellite();         // drift around its home point
-  tickRings(DT);           // belts refill
-  tickShips(DT);           // ferry asteroids; unloading drops new objects
-  tickEnemies(DT);         // raiders fetch rocks and let them go over the grid
-  tickObjectDrag(DT);      // steer the held object toward the cursor
-  tickComponents(DT);      // sync kinematic poses + run component effects (turrets fire here)
-  tickBullets(DT);         // bullets fly and break rocks
+  tickObjectDrag(DT);      // steer the held shape toward the cursor
+  tickShip(DT);            // keyboard -> wheel motors
+  tickComponents(DT);      // sync kinematic poses + run level-piece effects (on shapes and the ship)
   tickRememberPositions();
-  G.world.step(G.eventQueue);
-  settleComponents();      // hinged components: read back where the physics put them
-  tickImpacts();           // rocks that hit something explode and deal damage
-  tickBuilding(DT);
-  tickBins(DT);
+  G.world.step();
+  settleComponents();      // hinged pieces: read back where the physics put them
+  settleShip();            // part tiles follow their bodies
   tickReap();
   tickParticles(DT);
+  tickCamera(DT);          // the view rides the vehicle while playing
   G.time += DT; G.ticks++;
 }
 
@@ -52,7 +41,6 @@ function frame(now) {
   if (steps === CONFIG.physics.maxStepsPerFrame) acc = 0;   // drop the backlog, never spiral
   render();
   refreshHud();
-  refreshPalette();
   refreshInspector();
   cv.className = G.pointer.panning ? 'panning' : G.pointer.drag ? 'grabbing' : G.pointer.hover ? 'grab' : '';
   requestAnimationFrame(frame);

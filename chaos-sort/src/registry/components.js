@@ -1,8 +1,8 @@
-// Component registry. A component is anything the player places and moves
-// around the world, live. Every type — active (puffer) or passive (plank,
-// wedge) — is one record implementing the same contract; the palette, the
-// input layer, the physics sync and the renderer all iterate this table and
-// never special-case a type.
+// Component registry. A component is any tile the player places: a ship
+// part (body, wheel) or a level piece (plank, puffer, goal...). Every type
+// is one record implementing the same contract; the palette, the input
+// layer, the physics sync and the renderer all iterate this table and never
+// special-case a type.
 //
 // Every component is a TILE: inst.x/y is always the centre of one grid cell
 // (src/grid.js) and inst.angle, for rotatable types, is one of eight
@@ -32,11 +32,19 @@
 //                          x/y and turned by a velocity motor of finite
 //                          strength instead of a kinematic body (which has
 //                          infinite mass and launches whatever it pinches).
-//                            { strength,              // torque per rad/s of error
+//                            { strength,              // torque per rad/s of error; 0 = no motor,
+//                                                     // the arm just swings (the pendulum)
+//                              gravity,               // optional: the arm has weight (default: not)
+//                              damping,               // optional angular damping
 //                              drive(inst, dt) -> rad/s the motor should aim for now,
 //                              settle(inst, angle) }  // the body's world angle after
 //                                                     // the step: write it back onto inst
 //   friction, restitution- (physical only) collider material
+//   materialOf(inst)     - optional: per-instance { friction, restitution }
+//                          (an ice slab's grip, a trampoline's bounce). Like
+//                          geomOf, the collider is rebuilt when it changes.
+//   solid(inst)          - optional: false switches the collider off without
+//                          losing the body (a shattered pane of glass)
 //   rotatable            - can the player turn it? (default true) Turning
 //                          steps inst.angle through the eight directions.
 //   fill, stroke         - flat colours for the default renderer
@@ -49,12 +57,37 @@
 //                            { key, label, type: 'select', options: [{ value, label }] }
 //                          `scale` maps inst value -> UI value (e.g. rad->deg).
 //                          Rotatable types get a Facing control for free.
-//   health               - optional hits it takes before it breaks (default
-//                          CONFIG.defense.componentHealth); only shaped types
-//                          can be hit at all
+//   part                 - makes it a SHIP PART: { attach: 'rigid'|'fused'|'wheel', density }.
+//                          On Play the tile joins the live vehicle (sim/ship.js):
+//                          'rigid' gets its own body, welded to its structural
+//                          neighbours with fixed joints (which flex a little);
+//                          'fused' shares ONE body with the fused patch it is
+//                          part of, so that patch cannot flex at all; 'wheel'
+//                          hinges onto a structural neighbour with a motor.
+//                          inst.density / inst.friction / inst.bounce, when
+//                          present, override the type's for that one part.
+//   controls             - (parts) keyboard bindings the player can change:
+//                          [{ id, label, key }] with `key` a KeyboardEvent.code.
+//                          Each instance gets inst.keys = { id: code }.
+//   drive(inst, held, dt)- (parts) called every tick in play; `held(code)` says
+//                          whether a key is down. Return { velocity, torque }
+//                          (rad/s wanted, N·m available) for a wheel's motor,
+//                          { thrust } (N along the part's facing) for a rocket,
+//                          or nothing.
+//   partTick(inst, ctx)  - (parts) the part's own physics, every step in play.
+//                          `ctx` (sim/ship.js: partContext) = { dt, time, held,
+//                          pose, build, body, objects, push, turn, impulse, vel,
+//                          spin, ray, burst }: where the part is now, where it
+//                          was built, and how to push on it. The gyro, hover
+//                          pad, wing, balloon, magnet and jumper are all this.
 //   tick(inst, sim)      - optional, called before every physics step.
-//                          `sim` = { objects, world, RAPIER, dt, time, burst, fire }.
-//                          fire(x, y, angle, damage) launches a bullet (sim/bullets.js).
+//                          `sim` = { objects, world, RAPIER, dt, time, burst, spawn, destroy, playing, partInCell }.
+//                          `objects` is everything dynamic (dropped shapes and,
+//                          in play, the ship's parts). spawn(type, x, y, vx, vy)
+//                          drops a shape, destroy(obj) removes one (never a ship
+//                          part). Read an object's pose and push it through
+//                          sim/objref.js — a fused ship part is one of several
+//                          inside a shared body, so obj.body's pose is not its own.
 //                          This is the whole "affect the simulation" hook.
 //                          Per-object transient state (cooldowns) belongs in
 //                          a module WeakMap, not on inst: inst is cloned on
@@ -66,11 +99,15 @@
 //   icon(ctx, S)         - optional palette icon; default calls draw()
 //
 // Tunables come from CONFIG.components[id] so rebalancing rarely means
-// opening this file.
+// opening this file. Two more files register into this same table:
+// registry/parts.js (the rest of the ship parts) and registry/hazards.js
+// (the rest of the level pieces).
 
 import { CONFIG } from '../gameConfig.js';
 import { hitTestPosed, shapeOf } from './shapes.js';
 import { CELL, isDiagonal } from '../grid.js';
+import { OBJECT_TYPES } from './objects.js';
+import { objPos, objVel, objPush } from '../sim/objref.js';
 
 const TAU = Math.PI * 2;
 const wrapAngle = (a) => { while (a > Math.PI) a -= TAU; while (a <= -Math.PI) a += TAU; return a; };
@@ -92,12 +129,15 @@ export function registerComponentType(def) {
   const full = {
     rotatable: true,
     defaults: {},
-    fill: CONFIG.render.tool,
+    fill: def.part ? CONFIG.render.ship : CONFIG.render.tool,
     stroke: null,
     friction: 0.4,
     restitution: 0.2,
     ...def,
   };
+  if (full.controls) {   // default bindings live on the instance so each part can be rebound
+    full.defaults = { ...full.defaults, keys: Object.fromEntries(full.controls.map((c) => [c.id, c.key])) };
+  }
   if (!full.hitTest) {
     if (!full.shape) throw new Error(`component "${full.id}" has no shape and no hitTest`);
     full.hitTest = (inst, wx, wy) => hitTestPosed(full.shape, geomFor(full, inst), bodyPoseOf(full, inst), wx, wy, 0.12);
@@ -134,7 +174,7 @@ export function createInstance(kind, x, y, angle = 0) {
 
 const PUF = CONFIG.components.puffer;
 const colorOptions = [{ value: 'all', label: 'Everything' },
-  ...CONFIG.colors.map((c) => ({ value: c.key, label: `${c.label} only` }))];
+  ...CONFIG.colors.map((c) => ({ value: c.key, label: `${c.label} shapes only` }))];
 const colorHex = Object.fromEntries(CONFIG.colors.map((c) => [c.key, c.hex]));
 
 registerComponentType({
@@ -142,7 +182,7 @@ registerComponentType({
   label: 'Puffer',
   description: 'Blows nearby objects in the direction it faces.',
   howItWorks: 'Pushes anything inside its cone away from the nozzle, hardest up close and fading to '
-    + 'nothing at the edge of its range. Set it to one colour to pick that colour out of a mixed stream.',
+    + 'nothing at the edge of its range. Set it to one colour to push only shapes of that colour; the ship counts as everything.',
   // no shape: it occupies no physical space, it is a field
   defaults: { range: PUF.range, coneHalfAngle: PUF.coneHalfAngle, strength: PUF.strength, affects: 'all' },
   settings: [
@@ -159,14 +199,14 @@ registerComponentType({
     for (const obj of sim.objects) {
       if (obj.dragging) continue;
       if (inst.affects !== 'all' && obj.type.sortKey !== inst.affects) continue;
-      const t = obj.body.translation();
+      const t = objPos(obj);
       const dx = t.x - inst.x, dy = t.y - inst.y;
       const dist = Math.hypot(dx, dy);
       if (dist < 1e-3 || dist > inst.range) continue;
       if ((dx * fx + dy * fy) / dist < cosLimit) continue;
       const falloff = 1 - dist / inst.range;
       const mag = inst.strength * falloff * falloff * sim.dt;
-      obj.body.applyImpulse({ x: fx * mag, y: fy * mag }, true);
+      objPush(obj, fx * mag, fy * mag);
     }
   },
 
@@ -257,7 +297,7 @@ registerComponentType({
     if (!hits) { hits = new Map(); bumperHits.set(inst, hits); }
     for (const obj of sim.objects) {
       if (obj.dragging) continue;
-      const t = obj.body.translation();
+      const t = objPos(obj);
       const dx = t.x - inst.x, dy = t.y - inst.y;
       const dist = Math.hypot(dx, dy);
       const reach = BU.radius + shapeOf(obj.type.shape).boundingRadius(obj.type.geom) + 0.04;
@@ -266,7 +306,7 @@ registerComponentType({
       if (last !== undefined && sim.time - last < BU.cooldown) continue;
       hits.set(obj.id, sim.time);
       const a = Math.atan2(dy, dx) + (Math.random() * 2 - 1) * BU.spread;
-      obj.body.applyImpulse({ x: Math.cos(a) * inst.kick, y: Math.sin(a) * inst.kick }, true);
+      objPush(obj, Math.cos(a) * inst.kick, Math.sin(a) * inst.kick);
       inst.flash = 1;
     }
     if (hits.size > 64) for (const [id, t] of hits) if (sim.time - t > 1) hits.delete(id);
@@ -318,7 +358,7 @@ registerComponentType({
 
 // ---- portal ----------------------------------------------------------------
 const PO = CONFIG.components.portal;
-const portalLock = new WeakMap();   // obj -> time until which it ignores portals
+const portalLock = new Map();   // body handle -> time until which it ignores portals
 registerComponentType({
   id: 'portal',
   label: 'Portal',
@@ -339,14 +379,15 @@ registerComponentType({
   tick(inst, sim) {
     for (const obj of sim.objects) {
       if (obj.dragging) continue;
-      const t = obj.body.translation();
+      const t = objPos(obj);
       if (Math.hypot(t.x - inst.x, t.y - inst.y) > PO.radius) continue;
-      const until = portalLock.get(obj);
+      const until = portalLock.get(obj.body.handle);
       if (until !== undefined && sim.time < until) continue;
-      portalLock.set(obj, sim.time + PO.cooldown);
+      portalLock.set(obj.body.handle, sim.time + PO.cooldown);
       const ex = inst.x + inst.dx, ey = inst.y + inst.dy;
-      const v = obj.body.linvel();
-      obj.body.setTranslation({ x: ex + (t.x - inst.x), y: ey + (t.y - inst.y) }, true);
+      const v = obj.body.linvel(), b = obj.body.translation();
+      // the offset is the whole body's, so a vehicle goes through in one piece
+      obj.body.setTranslation({ x: b.x + ex - inst.x, y: b.y + ey - inst.y }, true);
       obj.body.setLinvel({ x: v.x * inst.boost, y: v.y * inst.boost }, true);
       obj.prev.x = ex; obj.prev.y = ey;         // no swept-grab ghost trail across the map
       sim.burst(inst.x, inst.y, this.fill, 4);
@@ -405,10 +446,10 @@ const MARK_OUT = 0.4;    // position marks sit this far past the tip
 registerComponentType({
   id: 'gate',
   label: 'Gate',
-  description: 'A hinged arm that swings aside for one colour.',
-  howItWorks: 'Hangs from its pivot and swings between the two marks. It rests at the dim mark; when its colour is '
-    + 'the majority of what is inside its trigger area, it swings to the coloured mark. As a gate it stays there '
-    + 'until that colour has cleared the area; as a paddle it swings straight back and then has to reset. It can '
+  description: 'A hinged arm that swings aside when something comes near.',
+  howItWorks: 'Hangs from its pivot and swings between the two marks. It rests at the dim mark; when what it is '
+    + 'triggered by is the majority of what is inside its trigger area, it swings to the other mark. As a gate it stays there '
+    + 'until the area has cleared; as a paddle it swings straight back and then has to reset. It can '
     + 'only swing so fast: a second object arrives while it is still moving, and anything that jams it stalls it '
     + 'until the jam clears. The rest and open positions are set below, in 45° steps.',
   shape: 'box',
@@ -431,9 +472,9 @@ registerComponentType({
   },
   // angle is fixed (hangs down); flap is where the arm is (from the body); ready is visual state kept current by tick
   defaults: { angle: Math.PI / 2, flap: GT.rest, length: GT.length, rest: GT.rest, open: GT.open, swingSpeed: GT.swingSpeed,
-    color: CONFIG.colors[0].key, range: GT.range, arc: GT.arc, arcDir: GT.arcDir, mode: 'gate', cooldown: GT.cooldown, ready: 1 },
+    color: 'all', range: GT.range, arc: GT.arc, arcDir: GT.arcDir, mode: 'gate', cooldown: GT.cooldown, ready: 1 },
   settings: [
-    { key: 'color', label: 'Colour', type: 'select', options: CONFIG.colors.map((c) => ({ value: c.key, label: c.label })) },
+    { key: 'color', label: 'Triggered by', type: 'select', options: [{ value: 'all', label: 'Anything' }, ...CONFIG.colors.map((c) => ({ value: c.key, label: `${c.label} shapes` }))] },
     { key: 'mode', label: 'Acts as', type: 'select', options: [{ value: 'gate', label: 'Gate · holds until clear' }, { value: 'paddle', label: 'Paddle · swings and returns' }] },
     { key: 'range', label: 'Trigger range', type: 'number', min: 0.5, max: GT.maxRange, step: 0.1, unit: 'm' },
     { key: 'arc', label: 'Trigger arc', type: 'number', min: 45, max: 360, step: 45, scale: 180 / Math.PI, unit: '°' },
@@ -455,14 +496,14 @@ registerComponentType({
     const half = inst.arc / 2;
     for (const obj of sim.objects) {
       if (obj.dragging) continue;
-      const t = obj.body.translation();
+      const t = objPos(obj);
       if (Math.hypot(t.x - inst.x, t.y - inst.y) > inst.range) continue;
       if (half < Math.PI) {                                         // sector: arcDir from straight up
         let a = relAngle(inst, t.x, t.y) - Math.PI - inst.arcDir;  // 0 = the sector's centre line
         while (a > Math.PI) a -= TAU; while (a <= -Math.PI) a += TAU;
         if (Math.abs(a) > half) continue;
       }
-      if (obj.type.sortKey === inst.color) mine++; else others++;
+      if (inst.color === 'all' || obj.type.sortKey === inst.color) mine++; else others++;
     }
     const trigger = mine > 0 && mine > others;
     const atTarget = (a) => Math.abs(wrapAngle(swingFor(inst, a) - st.set)) < 1e-4;
@@ -490,7 +531,7 @@ registerComponentType({
   // the trigger area: a sector about the pivot (local +x = down, so straight up is π)
   drawUnder(ctx, inst, S) {
     const half = Math.min(Math.PI, inst.arc / 2), r = inst.range * S, c = Math.PI + inst.arcDir;
-    ctx.fillStyle = hexAlpha(colorHex[inst.color] || '#ffffff', 0.07);
+    ctx.fillStyle = inst.color === 'all' ? CONFIG.render.toolField : hexAlpha(colorHex[inst.color] || '#ffffff', 0.07);
     ctx.globalAlpha = 0.35 + 0.65 * inst.ready;
     ctx.beginPath();
     if (half >= Math.PI) ctx.arc(0, 0, r, 0, TAU);
@@ -502,7 +543,7 @@ registerComponentType({
   draw(ctx, inst, S) {
     // marks where the tip lands: coloured for open, dim for rest
     const r = (inst.length + MARK_OUT) * S;
-    for (const [a, hex] of [[inst.open, colorHex[inst.color] || '#fff'], [inst.rest, CONFIG.render.toolDim]]) {
+    for (const [a, hex] of [[inst.open, colorHex[inst.color] || CONFIG.render.tool], [inst.rest, CONFIG.render.toolDim]]) {
       ctx.fillStyle = hex;
       ctx.beginPath(); ctx.arc(Math.cos(a) * r, Math.sin(a) * r, 0.07 * S, 0, TAU); ctx.fill();
     }
@@ -576,7 +617,7 @@ registerComponentType({
     for (const obj of sim.objects) {
       if (obj.dragging) continue;
       if (inst.affects !== 'all' && obj.type.sortKey !== inst.affects) continue;
-      const t = obj.body.translation();
+      const t = objPos(obj);
       const dx = t.x - inst.x, dy = t.y - inst.y;
       const along = dx * fx + dy * fy - face;             // distance of the centre past the face
       const lateral = -dx * fy + dy * fx;
@@ -616,78 +657,213 @@ registerComponentType({
   },
 });
 
-// ---- turret ----------------------------------------------------------------
-// Anti-rock. Picks the nearest hostile object inside its range, swings the
-// barrel onto where that rock will be when the bullet gets there, and
-// fires at its rate while it has a bead. Bullets only hurt rocks. It has a
-// solid base, so a rock that reaches it breaks it like anything else.
-const TU = CONFIG.components.turret;
-const BL = CONFIG.defense.bullets;
-const turretState = new WeakMap();   // inst -> { cool }
+// ===========================================================================
+// Ship parts
+// ===========================================================================
+
+// ---- body ------------------------------------------------------------------
+// The block a vehicle is built from. Bodies in edge-adjacent cells weld into
+// one rigid frame when Play starts; wheels hang off them.
+const BO = CONFIG.components.body;
 registerComponentType({
-  id: 'turret',
-  label: 'Turret',
-  description: 'Shoots incoming rocks.',
-  howItWorks: 'Tracks the nearest rock inside its range, aims ahead of it and fires. It takes '
-    + `${CONFIG.defense.rock.hp} hits to break a rock, and only rocks are hit. The barrel can only swing so fast, `
-    + 'so a wide range with a low fire rate leaves gaps; it cannot shoot the ships, only what they drop.',
-  shape: 'circle',
-  geom: { radius: TU.radius },
-  rotatable: false,             // it aims itself
-  friction: TU.friction,
-  restitution: TU.restitution,
-  defaults: { range: TU.range, fireRate: TU.fireRate, aim: -Math.PI / 2, flash: 0 },
+  id: 'body',
+  label: 'Body',
+  description: 'A solid block. Bodies side by side become one frame.',
+  howItWorks: 'Fills its tile. When you press Play, every body touching another edge to edge is welded to it, '
+    + 'and a wheel next to a body hinges onto it. A body on its own is just a crate.',
+  part: { attach: 'rigid', density: BO.density },
+  shape: 'box',
+  geom: { halfWidth: BO.halfSize, halfHeight: BO.halfSize },
+  rotatable: false,
+  friction: CONFIG.ship.partFriction,
+  restitution: CONFIG.ship.partRestitution,
+  defaults: { density: BO.density },
   settings: [
-    { key: 'range', label: 'Range', type: 'number', min: 2, max: TU.maxRange, step: 0.5, unit: 'm' },
-    { key: 'fireRate', label: 'Fire rate', type: 'number', min: 0.5, max: TU.maxFireRate, step: 0.5, unit: '/s' },
+    { key: 'density', label: 'Density', type: 'number', min: 0.1, max: BO.maxDensity, step: 0.1 },
   ],
 
-  tick(inst, sim) {
-    let st = turretState.get(inst);
-    if (!st) { st = { cool: 0 }; turretState.set(inst, st); }
-    st.cool = Math.max(0, st.cool - sim.dt);
-    inst.flash = Math.max(0, inst.flash - sim.dt * 6);
-
-    let target = null, bestD = inst.range;
-    for (const obj of sim.objects) {
-      if (obj.dead || obj.dragging || !obj.type.hostile) continue;
-      const t = obj.body.translation();
-      const d = Math.hypot(t.x - inst.x, t.y - inst.y);
-      if (d < bestD) { target = obj; bestD = d; }
-    }
-    if (!target) return;
-
-    // lead: aim where the rock will be when the bullet arrives (one pass is plenty)
-    const t = target.body.translation(), v = target.body.linvel();
-    const flight = bestD / BL.speed;
-    const ax = t.x + v.x * flight - inst.x, ay = t.y + v.y * flight - inst.y;
-    const want = Math.atan2(ay, ax);
-    const err = wrapAngle(want - inst.aim), step = TU.turnSpeed * sim.dt;
-    inst.aim = wrapAngle(inst.aim + (Math.abs(err) <= step ? err : Math.sign(err) * step));
-    if (Math.abs(err) > TU.aimTolerance || st.cool > 0) return;
-    const muzzle = TU.radius + 0.2;
-    sim.fire(inst.x + Math.cos(inst.aim) * muzzle, inst.y + Math.sin(inst.aim) * muzzle, inst.aim, TU.damage);
-    st.cool = 1 / inst.fireRate;
-    inst.flash = 1;
+  draw(ctx, inst, S) {
+    const h = BO.halfSize * S;
+    ctx.fillStyle = this.fill;
+    ctx.beginPath(); ctx.roundRect(-h, -h, h * 2, h * 2, 0.08 * S); ctx.fill();
+    ctx.fillStyle = CONFIG.render.shipDim;                       // a rivet line so the frame reads as panels
+    ctx.fillRect(-h * 0.7, -h * 0.7, h * 1.4, Math.max(1, 0.05 * S));
   },
+});
 
-  // the range, as a thin dashed ring: enough to plan overlap, not a wall of tint
-  drawUnder(ctx, inst, S) {
-    ctx.strokeStyle = CONFIG.render.toolField; ctx.lineWidth = Math.max(1, 0.05 * S);
-    ctx.setLineDash([0.4 * S, 0.4 * S]);
-    ctx.beginPath(); ctx.arc(0, 0, inst.range * S, 0, TAU); ctx.stroke();
-    ctx.setLineDash([]);
+// ---- wheel -----------------------------------------------------------------
+// A driven wheel. Hinges onto the nearest neighbouring body on Play; its
+// motor is steered by two keys the player can rebind per wheel.
+const WH = CONFIG.components.wheel;
+registerComponentType({
+  id: 'wheel',
+  label: 'Wheel',
+  description: 'A driven wheel. Bind keys to roll it either way.',
+  howItWorks: 'Put it in the tile beside or below a body and it hinges onto that body when you press Play. '
+    + 'Hold its keys to spin it: the motor pushes toward the speed you set with up to the strength you set, so a heavy '
+    + 'vehicle on a weak wheel crawls up a ramp and a strong one pops a wheelie. With no key held it freewheels, '
+    + 'or brakes if you set it to. Rebind the keys to give each wheel its own control.',
+  part: { attach: 'wheel', density: WH.density },
+  shape: 'circle',
+  geom: { radius: WH.radius },
+  rotatable: false,
+  friction: WH.friction,
+  restitution: WH.bounce,
+  defaults: { speed: WH.speed, torque: WH.torque, density: WH.density, friction: WH.friction, bounce: WH.bounce, idle: 'free' },
+  controls: [
+    { id: 'right', label: 'Roll right', key: WH.keys.right },
+    { id: 'left', label: 'Roll left', key: WH.keys.left },
+  ],
+  settings: [
+    { key: 'speed', label: 'Speed', type: 'number', min: 1, max: WH.maxSpeed, step: 1, unit: ' rad/s' },
+    { key: 'torque', label: 'Strength', type: 'number', min: 1, max: WH.maxTorque, step: 1, unit: ' N·m' },
+    { key: 'density', label: 'Density', type: 'number', min: 0.1, max: WH.maxDensity, step: 0.1 },
+    { key: 'friction', label: 'Grip', type: 'number', min: 0, max: WH.maxFriction, step: 0.1 },
+    { key: 'bounce', label: 'Bounce', type: 'number', min: 0, max: 1, step: 0.05 },
+    { key: 'idle', label: 'No key held', type: 'select', options: [{ value: 'free', label: 'Freewheel' }, { value: 'brake', label: 'Brake' }] },
+  ],
+  drive(inst, held) {
+    const dir = (held(inst.keys.right) ? 1 : 0) - (held(inst.keys.left) ? 1 : 0);   // +angle = clockwise = rolls right
+    if (dir === 0 && inst.idle !== 'brake') return null;
+    return { velocity: dir * inst.speed, torque: inst.torque };
   },
 
   draw(ctx, inst, S) {
-    const r = TU.radius * S;
+    const r = WH.radius * S;
     ctx.fillStyle = this.fill;
-    ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.fill();       // base
-    ctx.save(); ctx.rotate(inst.aim);
-    ctx.fillStyle = inst.flash > 0 ? mixHex(CONFIG.render.toolDim, '#ffffff', inst.flash * 0.7) : CONFIG.render.toolDim;
-    ctx.fillRect(0, -0.09 * S, (TU.radius + 0.28) * S, 0.18 * S); // barrel
-    ctx.restore();
-    ctx.fillStyle = CONFIG.render.toolDim;
-    ctx.beginPath(); ctx.arc(0, 0, r * 0.45, 0, TAU); ctx.fill(); // the mount
+    ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.fill();
+    ctx.fillStyle = CONFIG.render.shipDim;                       // spokes show the spin
+    for (let i = 0; i < 3; i++) {
+      ctx.save(); ctx.rotate((i * TAU) / 3);
+      ctx.fillRect(0, -0.05 * S, r * 0.8, 0.1 * S);
+      ctx.restore();
+    }
+    ctx.beginPath(); ctx.arc(0, 0, r * 0.3, 0, TAU); ctx.fill();   // hub
+  },
+});
+
+// ---- rocket ----------------------------------------------------------------
+// A thruster. Welds to neighbouring bodies like a block and, while its key
+// is held, pushes the vehicle the way it faces (the exhaust is behind it).
+// Turn it to point it: a rocket facing up lifts, one facing right shoves.
+const RK = CONFIG.components.rocket;
+registerComponentType({
+  id: 'rocket',
+  label: 'Rocket',
+  description: 'A thruster. Hold its key to push the way it faces.',
+  howItWorks: 'Welds to the bodies beside it. While its key is held it pushes with its thrust along the way it '
+    + 'faces, wherever the vehicle has turned to by then, so a rocket on the tail pushes forward and one '
+    + 'underneath lifts. Its push is on itself, not the middle of the vehicle: a rocket far from the centre '
+    + 'spins the vehicle as much as it moves it.',
+  part: { attach: 'rigid', density: RK.density },
+  shape: 'box',
+  geom: { halfWidth: RK.halfLength, halfHeight: RK.halfWidth },
+  iconAngle: -Math.PI / 2,
+  friction: CONFIG.ship.partFriction,
+  restitution: CONFIG.ship.partRestitution,
+  defaults: { angle: 3 * Math.PI / 2, thrust: RK.thrust, density: RK.density, firing: 0 },   // faces up by default
+  controls: [{ id: 'fire', label: 'Fire', key: RK.key }],
+  settings: [
+    { key: 'thrust', label: 'Thrust', type: 'number', min: 1, max: RK.maxThrust, step: 1, unit: ' N' },
+    { key: 'density', label: 'Density', type: 'number', min: 0.1, max: BO.maxDensity, step: 0.1 },
+  ],
+  drive(inst, held) {
+    const on = held(inst.keys.fire);
+    inst.firing = on ? 1 : 0;
+    return on ? { thrust: inst.thrust } : null;
+  },
+
+  draw(ctx, inst, S) {
+    // local +x is the thrust direction: nose at +x, nozzle and flame at -x
+    const l = RK.halfLength * S, w = RK.halfWidth * S;
+    if (inst.firing) {
+      ctx.fillStyle = RK.exhaustColor;
+      const f = (0.5 + Math.random() * 0.4) * S;
+      ctx.beginPath(); ctx.moveTo(-l, -w * 0.6); ctx.lineTo(-l - f, 0); ctx.lineTo(-l, w * 0.6); ctx.closePath(); ctx.fill();
+    }
+    ctx.fillStyle = this.fill;
+    ctx.beginPath();
+    ctx.moveTo(l, 0); ctx.lineTo(l * 0.5, -w); ctx.lineTo(-l * 0.8, -w); ctx.lineTo(-l * 0.8, w); ctx.lineTo(l * 0.5, w); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = CONFIG.render.shipDim;                                   // nozzle
+    ctx.fillRect(-l, -w * 0.7, l * 0.25, w * 1.4);
+  },
+});
+
+// ===========================================================================
+// Level pieces (continued)
+// ===========================================================================
+
+// ---- goal ------------------------------------------------------------------
+// The finish. Any part of the ship entering its tile during play wins the
+// run (G.goalReached; the HUD shows it).
+const GO = CONFIG.components.goal;
+registerComponentType({
+  id: 'goal',
+  label: 'Goal',
+  description: 'The finish line. Get any part of the ship into it.',
+  howItWorks: 'Not solid. The run is won the moment any part of the vehicle is inside this tile while playing.',
+  // no shape: a marker
+  rotatable: false,
+  hitTest: (inst, wx, wy) => Math.abs(wx - inst.x) <= CELL / 2 && Math.abs(wy - inst.y) <= CELL / 2,
+  defaults: { lit: 0 },
+
+  tick(inst, sim) {
+    inst.lit = Math.max(0, inst.lit - sim.dt * 2);
+    if (sim.playing && sim.partInCell(inst.x, inst.y)) { inst.lit = 1; sim.reachGoal?.(); }
+  },
+
+  drawUnder(ctx, inst, S) {
+    const h = (CELL / 2) * S;
+    ctx.fillStyle = hexAlpha(CONFIG.render.goal, 0.08 + 0.2 * inst.lit);
+    ctx.fillRect(-h, -h, h * 2, h * 2);
+  },
+
+  draw(ctx, inst, S) {
+    // a flag: pole on the left of the tile, pennant to the right
+    const h = (CELL / 2) * S, r = GO.radius * S;
+    ctx.fillStyle = CONFIG.render.goal;
+    ctx.fillRect(-r, -h * 0.8, Math.max(2, 0.06 * S), h * 1.6);
+    ctx.beginPath(); ctx.moveTo(-r + 0.06 * S, -h * 0.8); ctx.lineTo(r * 1.6, -h * 0.5); ctx.lineTo(-r + 0.06 * S, -h * 0.2); ctx.closePath(); ctx.fill();
+  },
+});
+
+// ---- dropper ---------------------------------------------------------------
+// Releases a shape of its colour every so often, just below itself. The
+// one piece that makes shapes; everything else pushes them around.
+const DR = CONFIG.components.dropper;
+const dropperClock = new WeakMap();   // inst -> time of the next drop
+registerComponentType({
+  id: 'dropper',
+  label: 'Dropper',
+  description: 'Lets a shape fall every few seconds.',
+  howItWorks: 'Not solid. Every interval it releases one shape of the chosen colour from its underside. '
+    + 'Shapes are ordinary physics: they roll, they pile up, they get in the way of a vehicle or ride on it.',
+  // no shape: a marker
+  rotatable: false,
+  hitTest: (inst, wx, wy) => Math.abs(wx - inst.x) <= CELL / 2 && Math.abs(wy - inst.y) <= CELL / 2,
+  defaults: { color: CONFIG.colors[0].key, interval: DR.interval, active: 'on' },
+  settings: [
+    { key: 'color', label: 'Colour', type: 'select', options: CONFIG.colors.map((c) => ({ value: c.key, label: c.label })) },
+    { key: 'active', label: 'Running', type: 'select', options: [{ value: 'on', label: 'Always' }, { value: 'play', label: 'Only while playing' }, { value: 'off', label: 'Off' }] },
+    { key: 'interval', label: 'Interval', type: 'number', min: 0.2, max: DR.maxInterval, step: 0.1, unit: 's' },
+  ],
+
+  tick(inst, sim) {
+    if (inst.active === 'off' || (inst.active === 'play' && !sim.playing)) { dropperClock.set(inst, sim.time + inst.interval); return; }
+    let next = dropperClock.get(inst);
+    if (next === undefined) { next = sim.time + inst.interval; dropperClock.set(inst, next); }
+    if (sim.time < next) return;
+    dropperClock.set(inst, sim.time + inst.interval);
+    const type = OBJECT_TYPES[`${inst.color}Circle`];
+    if (type) sim.spawn(type, inst.x, inst.y + CELL / 2 + type.geom.radius + 0.05);
+  },
+
+  draw(ctx, inst, S) {
+    // a hopper: a trapezoid mouth pointing down, colour dot for what it drops
+    const h = (CELL / 2) * S;
+    ctx.fillStyle = this.fill;
+    ctx.beginPath(); ctx.moveTo(-h * 0.8, -h * 0.5); ctx.lineTo(h * 0.8, -h * 0.5); ctx.lineTo(h * 0.35, h * 0.7); ctx.lineTo(-h * 0.35, h * 0.7); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = colorHex[inst.color] || '#fff';
+    ctx.beginPath(); ctx.arc(0, 0, 0.14 * S, 0, TAU); ctx.fill();
   },
 });

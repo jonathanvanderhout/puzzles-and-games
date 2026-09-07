@@ -14,6 +14,18 @@ export function burst(x, y, color, n) {
   }
 }
 
+// A short directed puff (rocket exhaust): a couple of sparks each tick
+// along `angle`, with a little spread, that fall and fade fast.
+export function exhaust(x, y, angle, color) {
+  for (let i = 0; i < 2; i++) {
+    const a = angle + (Math.random() - 0.5) * 0.6, sp = 4 + Math.random() * 6;
+    G.particles.push({
+      x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
+      life: 0.25 + Math.random() * 0.2, age: 0, color, r: 0.04 + Math.random() * 0.06,
+    });
+  }
+}
+
 export function tickParticles(dt) {
   for (const p of G.particles) {
     p.age += dt;

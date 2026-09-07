@@ -1,5 +1,6 @@
 // Places, moves and drives component instances. The `sim` context handed
-// to def.tick is { objects, world, RAPIER, dt, time, burst, fire }. Generic over the registry:
+// to def.tick is { objects, world, RAPIER, dt, time, burst, spawn, destroy, playing, partInCell }.
+// `objects` is every dynamic thing: dropped shapes plus, in play, the ship's parts. Generic over the registry:
 // any type with a shape gets a kinematic body that is re-synced from its
 // instance pose every tick (so dragging/rotating it live just works and the
 // running simulation collides with it correctly); any type with a tick()
@@ -21,19 +22,25 @@ import { CONFIG } from '../gameConfig.js';
 import { burst } from './particles.js';
 import { dropFromSelection } from '../selection.js';
 import { snapToGrid, quantizeAngle, centerOf, cellOfComponent, planCopyCells } from '../grid.js';
-import { claimBody, releaseBody } from './world.js';
-import { fireBullet } from './bullets.js';
+import { spawnObject, destroyObject } from './objects.js';
+import { shipObjects, releasePart, partInCell } from './ship.js';
 
+// The collider is rebuilt whenever this changes: a type whose geometry
+// (a plank's length) or material (an ice slab's grip) is per-instance is
+// re-made when the player edits it, and left alone otherwise.
 function geomKey(def, inst) {
-  return def.geomOf ? JSON.stringify(def.geomOf(inst)) : '';
+  if (!def.geomOf && !def.materialOf) return '';
+  return JSON.stringify([def.geomOf ? def.geomOf(inst) : 0, def.materialOf ? def.materialOf(inst) : 0]);
 }
 
 function buildCollider(comp) {
   const R = G.RAPIER, def = comp.def;
   if (comp.collider) G.world.removeCollider(comp.collider, true);
   const L = CONFIG.physics.layers;
+  const mat = def.materialOf ? def.materialOf(comp.inst) : null;
   comp.collider = G.world.createCollider(
-    shapeOf(def.shape).collider(R, geomFor(def, comp.inst)).setFriction(def.friction).setRestitution(def.restitution)
+    shapeOf(def.shape).collider(R, geomFor(def, comp.inst))
+      .setFriction(mat?.friction ?? def.friction).setRestitution(mat?.restitution ?? def.restitution)
       .setCollisionGroups((L.component << 16) | L.object),   // I am a component; I only touch objects
     comp.body,
   );
@@ -42,13 +49,15 @@ function buildCollider(comp) {
 
 // The hinge for a motor-driven type: a fixed anchor at the pivot, the arm as
 // a dynamic body joined to it, and a velocity motor on the joint. Gravity is
-// off for the arm (it is a machine, the motor holds it) and CCD on (the tip
-// moves fast).
+// off for the arm by default (it is a machine, the motor holds it) and CCD
+// on (the tip moves fast). A type whose motor sets `gravity` keeps its
+// weight and, with strength 0, swings freely: that is the pendulum.
 function buildHinge(comp, pose) {
-  const R = G.RAPIER;
+  const R = G.RAPIER, m = comp.def.motor;
   comp.anchor = G.world.createRigidBody(R.RigidBodyDesc.fixed().setTranslation(pose.x, pose.y));
   comp.body = G.world.createRigidBody(
-    R.RigidBodyDesc.dynamic().setTranslation(pose.x, pose.y).setRotation(pose.angle).setGravityScale(0).setCcdEnabled(true),
+    R.RigidBodyDesc.dynamic().setTranslation(pose.x, pose.y).setRotation(pose.angle)
+      .setGravityScale(m.gravity ? 1 : 0).setAngularDamping(m.damping ?? 0).setCcdEnabled(true),
   );
   comp.joint = G.world.createImpulseJoint(R.JointData.revolute({ x: 0, y: 0 }, { x: 0, y: 0 }), comp.anchor, comp.body, true);
   comp.joint.configureMotorModel(R.MotorModel.ForceBased);
@@ -63,21 +72,31 @@ export function placeComponent(kind, x, y, angle = 0) {
   const def = COMPONENT_TYPES[kind];
   const p = snapToGrid(x, y);
   const inst = createInstance(kind, p.x, p.y, quantizeAngle(angle));
-  const maxHp = def.health ?? CONFIG.defense.componentHealth;
   const comp = { id: G.nextCompId++, kind, def, inst, body: null, collider: null, anchor: null, joint: null, dragging: false, geomKey: '',
-    hp: maxHp, maxHp, hit: 0 };   // hit: a brief flash after taking damage, visual only
-
-  if (def.shape) {
-    const R = G.RAPIER, pose = bodyPoseOf(def, inst);
-    if (def.motor) buildHinge(comp, pose);
-    else comp.body = G.world.createRigidBody(
-      R.RigidBodyDesc.kinematicPositionBased().setTranslation(pose.x, pose.y).setRotation(pose.angle),
-    );
-    buildCollider(comp);
-    claimBody(comp.body, { kind: 'component', ref: comp });
-  }
+    inPlay: null };   // set by sim/ship.js while this tile is part of the live vehicle
+  rebuildTileBody(comp);
   G.components.push(comp);
   return comp;
+}
+
+// The tile's own body: kinematic (or hinged) at its instance pose. Ship
+// parts have one too while building, so dropped shapes can rest on them.
+export function rebuildTileBody(comp) {
+  const def = comp.def, inst = comp.inst;
+  if (!def.shape) return;
+  const R = G.RAPIER, pose = bodyPoseOf(def, inst);
+  if (def.motor) buildHinge(comp, pose);
+  else comp.body = G.world.createRigidBody(
+    R.RigidBodyDesc.kinematicPositionBased().setTranslation(pose.x, pose.y).setRotation(pose.angle),
+  );
+  buildCollider(comp);
+}
+
+// Take the tile's body away (sim/ship.js does this when a part goes live).
+export function dropTileBody(comp) {
+  if (comp.body) G.world.removeRigidBody(comp.body);
+  if (comp.anchor) G.world.removeRigidBody(comp.anchor);
+  comp.body = comp.collider = comp.anchor = comp.joint = null;
 }
 
 // Where copies of these tiles would land (see grid.planCopyCells), or null
@@ -105,30 +124,21 @@ export function removeComponent(comp) {
   if (G.pointer.hover?.ref === comp) G.pointer.hover = null;
   comp.removed = true;
   dropFromSelection(comp);
-  if (comp.body) { releaseBody(comp.body); G.world.removeRigidBody(comp.body); }   // takes its collider and joint with it
-  if (comp.anchor) G.world.removeRigidBody(comp.anchor);
-  comp.body = comp.anchor = comp.joint = null;
+  if (comp.inPlay) releasePart(comp);
+  dropTileBody(comp);
   G.components = G.components.filter((c) => c !== comp);
 }
 
-// A rock landed on it. Below zero it breaks for good: gone from the world,
-// not back to the palette.
-export function damageComponent(comp, amount) {
-  if (comp.removed) return;
-  comp.hp -= amount;
-  comp.hit = 1;
-  if (comp.hp > 0) return;
-  burst(comp.inst.x, comp.inst.y, comp.def.fill, CONFIG.effects.incinerateParticles);
-  G.componentsLost++;
-  removeComponent(comp);
-}
-
 export function tickComponents(dt) {
-  const sim = { objects: G.objects, world: G.world, RAPIER: G.RAPIER, dt, time: G.time, burst, fire: fireBullet };
+  const objects = G.playing ? [...G.objects, ...shipObjects()] : G.objects;
+  const sim = { objects, world: G.world, RAPIER: G.RAPIER, dt, time: G.time, burst, spawn: spawnObject, playing: G.playing, partInCell,
+    // dropped shapes can be destroyed; a ship part is the player's, never ours
+    destroy: (obj) => { if (!obj.part) destroyObject(obj, 'clear'); },
+    reachGoal: () => { G.goalReached = true; } };
   for (const comp of G.components) {
-    comp.hit = Math.max(0, comp.hit - dt * 3);
+    if (comp.inPlay) continue;                 // the vehicle owns this tile's body for now
     if (comp.body) {
-      if (comp.def.geomOf && geomKey(comp.def, comp.inst) !== comp.geomKey) buildCollider(comp);
+      if ((comp.def.geomOf || comp.def.materialOf) && geomKey(comp.def, comp.inst) !== comp.geomKey) buildCollider(comp);
       const pose = bodyPoseOf(comp.def, comp.inst);
       if (comp.joint) syncHinge(comp, pose);
       else {
@@ -137,7 +147,10 @@ export function tickComponents(dt) {
       }
     }
     if (comp.def.tick) comp.def.tick(comp.inst, sim);
-    if (comp.joint) {
+    // a type that can stop being solid (a shattered pane) keeps its body and
+    // just switches the collider off
+    if (comp.def.solid && comp.collider) comp.collider.setEnabled(!!comp.def.solid(comp.inst));
+    if (comp.joint && comp.def.motor.strength > 0) {
       const v = comp.def.motor.drive(comp.inst, dt);
       comp.joint.configureMotorVelocity(v, comp.def.motor.strength);
       if (v !== 0 && comp.body.isSleeping()) comp.body.wakeUp();

@@ -1,11 +1,12 @@
 // gameConfig.js — the one file to open when you want to change how the game
-// plays. Every number the simulation, satellite, rings, ships, bins, economy, camera and
-// renderer read lives here. Nothing in here is code; it's all data.
+// plays. Every number the simulation, grid, ship parts, level pieces,
+// camera and renderer read lives here. Nothing in here is code; it's all
+// data.
 //
 // Things that are *definitions* rather than tunables (what shapes exist,
-// what an object type or component type IS) live in src/registry/*.js —
-// but their tunable numbers still get pulled from this file so you rarely
-// have to open the registries just to rebalance.
+// what a component IS) live in src/registry/*.js — but their tunable
+// numbers still get pulled from this file so you rarely have to open the
+// registries just to rebalance.
 
 export const CONFIG = {
   // ---- units / time ------------------------------------------------------
@@ -15,21 +16,21 @@ export const CONFIG = {
     dt: 1 / 60,                    // fixed simulation step (seconds)
     maxStepsPerFrame: 4,           // catch-up cap after a hitch; sim never pauses, it just slows
     // Collision layers (bit masks). Rapier skips a pair unless BOTH sides
-    // accept the other, so: objects hit everything; components and the
-    // fixed world (floor, bin walls) each only accept objects. A swinging
-    // gate or spinner therefore passes through planks, bin walls, the floor
-    // and other arms instead of jamming on them.
+    // accept the other. `object` is anything dynamic (ship parts in play,
+    // dropped shapes): it hits everything. Level pieces (`component`) and
+    // the fixed world (`world`: the floor) each only accept objects, so a
+    // swinging gate passes through planks and the floor instead of jamming.
     layers: { object: 0x0001, component: 0x0002, world: 0x0004 },
   },
 
   // ---- world ------------------------------------------------------------
   world: {
     floorY: 0,                     // y of the floor's top surface
-    floorHalfWidth: 24,            // the pad is exactly the grid's width (grid.halfCols × cell); things roll off the ends
+    floorHalfWidth: 80,            // = grid.halfCols × grid.cell: the ground is exactly the grid's width; things roll off the ends
     floorThickness: 1,
-    floorFriction: 0.7,
+    floorFriction: 0.8,
     floorRestitution: 0.05,
-    despawnBelowFloor: 30,         // objects that fall this far past the floor are reaped
+    despawnBelowFloor: 30,         // dropped shapes that fall this far past the floor are reaped
   },
 
   // ---- build grid -------------------------------------------------------
@@ -37,39 +38,47 @@ export const CONFIG = {
   // one of eight directions. The grid stands on the floor, centred on x = 0.
   // Tiles cannot be placed outside it or on top of each other.
   grid: {
-    cell: 1,                       // metres per cell (an object is 0.64 across, so one fits with room)
-    halfCols: 24,                  // columns each side of x = 0
-    rows: 24,                      // rows up from the floor (the satellite band tops out at 26)
+    cell: 1,                       // metres per cell
+    halfCols: 80,                  // columns each side of x = 0
+    rows: 50,                      // rows up from the floor
   },
 
-  // ---- planet -----------------------------------------------------------
-  // The facility sits on a flat pad (the physical floor above) on top of a
-  // big round planet. The planet is drawn only: its top is tangent to the
-  // floor at x = 0 and it curves away under the pad's edges. Rings are
-  // measured from its centre, so "altitude" means height above the surface.
+  // ---- backdrop ---------------------------------------------------------
+  // The ground is a flat pad on top of a big round planet, drawn only: its
+  // top is tangent to the floor at x = 0 and it curves away under the ends.
   planet: {
-    radius: 600,
+    radius: 2000,
   },
 
   // ---- camera -----------------------------------------------------------
   camera: {
     start: { x: 0, y: -7 },        // world point at the centre of the screen on boot
-    zoom: { min: 0.012, max: 2.5, wheelFactor: 1.1 },   // min is far enough out to see every ring
+    zoom: { min: 0.05, max: 2.5, wheelFactor: 1.1 },
     homeZoom: 1,                   // the Home button / H key restores start + homeZoom
     panButton: 2,                  // mouse button that pans (2 = right)
+    // While playing, the camera rides the vehicle (src/camera.js). If the
+    // build is in several disconnected pieces it follows the biggest one.
+    // Panning, or Home, hands control back to the player for the rest of
+    // the run.
+    follow: {
+      enabled: true,
+      smooth: 5,                   // how hard the camera is pulled to the target, per second (higher = tighter)
+      lead: 0.25,                  // seconds of the vehicle's velocity to look ahead by
+      maxLead: 6,                  // metres, cap on that lookahead
+    },
   },
 
-  // ---- colours: the master list. Drives object types AND bins. Add a
-  //      third entry and you get a third circle type, a third bin, and
-  //      three-of-a-kind sets, with no other change. ---------------------
+  // ---- colours: the master list. Drives the dropped shape types (and the
+  //      colour filters on level pieces). Add an entry and you get a new
+  //      shape colour with no other change. ------------------------------
   colors: [
     { key: 'red',  label: 'Red',  hex: '#e5484d' },
     { key: 'blue', label: 'Blue', hex: '#3e8ef7' },
   ],
 
-  // ---- sortable objects -------------------------------------------------
+  // ---- dropped shapes ---------------------------------------------------
   // Shared physical defaults for the per-colour circle types generated in
-  // registry/objects.js. Identical across colours by design (v0).
+  // registry/objects.js. A Dropper tile releases these.
   objectDefaults: {
     shape: 'circle',
     geom: { radius: 0.32 },
@@ -77,185 +86,148 @@ export const CONFIG = {
     friction: 0.5,
     restitution: 0.25,
     linearDamping: 0.05,
-    spawnWeight: 1,
   },
 
-  // ---- building ---------------------------------------------------------
-  // The hall that houses the bins: what the raiders are after. Its extent
-  // is derived from the bins (their span plus `margin` cells each side,
-  // snapped to grid lines); it is open on top so drops still reach the
-  // bins. A rock that reaches its floor, walls or bins is absorbed and
-  // takes health off it; at zero the game is over.
-  building: {
-    margin: 1,                     // cells of hall beyond the outermost bin walls
-    height: 4,                     // wall height, metres (bins are 2)
-    wallThickness: 0.3,
-    maxHealth: 20,
-  },
-
-  // ---- defence ----------------------------------------------------------
-  // Rocks are the enemy's asteroids: hostile objects. Only turrets (and,
-  // later, shields) can break one. A rock that hits a component damages it
-  // and carries on; one that reaches the building is absorbed there with
-  // damage; one that lands on bare pad just lies there until shot.
-  // Components have health too and break for good when it runs out.
-  defense: {
-    componentHealth: 3,            // hits a component takes before it breaks (per-type override: def.health)
-    componentHitCooldown: 0.5,     // seconds before the same rock can hurt the same component again (a rock bouncing in place)
-    rock: {
-      radius: 0.38,
-      density: 2,
-      hp: 2,                       // turret hits to break one
-      damage: 1,                   // health taken from whatever it lands on
-      fill: '#8b6a4a',             // brown, for now
-      mark: '#5e4630',
-    },
-    bullets: {
-      speed: 30,                   // m/s
-      life: 1.2,                   // seconds before a miss fades out
-      radius: 0.07,
-    },
-  },
-
-  // ---- enemies ----------------------------------------------------------
-  // Raiders: enemy ships that live in the belts, take a rock and drop it
-  // somewhere random above the building. The fleet grows over time.
-  enemies: {
-    graceSeconds: 15,              // no raiders before this
-    start: 1,                      // raiders once the grace period ends
-    addEvery: 45,                  // seconds between each extra raider
-    max: 8,
-    dropAltitude: 22,              // metres above the floor where rocks are let go
-    dropSpread: 1.0,               // drop x is anywhere within this fraction of the building's half-width, about its centre
-    dropSpeed: 4,                  // m/s downward when released
-  },
-
-  // ---- satellite --------------------------------------------------------
-  // The orbital processing station. Ships unload asteroids into it and it
-  // drops them toward the facility below. It idles with a slow drift and
-  // the player can drag it anywhere inside the band.
-  satellite: {
-    start: { x: 0, y: -14 },
-    band: {                        // where the player may put it
-      minAltitude: 8,              // metres above the floor
-      maxAltitude: 26,
-      maxX: 20,                    // |x - bins.centerX| limit
-    },
-    drift: { ampX: 0.35, ampY: 0.2, periodX: 11, periodY: 7 },   // idle wobble, metres / seconds
-    bodyHalfWidth: 0.9,            // hit box + drawn hull
-    bodyHalfHeight: 0.45,
-    panelSpan: 2.2,                // solar panels, tip to tip
-    dropOffset: 0.9,               // objects appear this far below the hull centre
-    dropJitterX: 0.6,              // random horizontal scatter on the drop
-    dockOffset: 1.4,               // ships park this far above the hull centre to unload
-    minPixels: 12,                 // never drawn narrower than this when zoomed out
-  },
-
-  // ---- bins -------------------------------------------------------------
-  // One bin per colour, centred as a row on binsCenterX. Bins are real
-  // geometry (two walls on the floor); objects inside stay physical. Each
-  // bin is nudged so its walls sit on grid lines: three cells wide, two
-  // tall by default (width = 3 × cell − wallThickness).
-  bins: {
-    centerX: 0,
-    spacing: 5,                    // centre-to-centre
-    width: 2.84,                   // inner width, wall to wall
-    wallHeight: 2,
-    wallThickness: 0.16,
-    catchDepth: 0.35,              // object centre must be this far below the rim to count as "in"
-    wallFriction: 0.4,
-  },
-
-  // ---- economy ----------------------------------------------------------
-  economy: {
-    startingSets: 0,
-    // Per component type: how many you own for free at boot, and what one
-    // more costs in spendable sets. The puffer is earned, not given.
-    inventory: {
-      plank:   { start: 3, cost: 1 },
-      wedge:   { start: 1, cost: 1 },
-      puffer:  { start: 0, cost: 2 },
-      gate:    { start: 0, cost: 2 },
-      kicker:  { start: 0, cost: 2 },
-      bumper:  { start: 0, cost: 1 },
-      spinner: { start: 0, cost: 2 },
-      portal:  { start: 0, cost: 3 },
-      turret:  { start: 1, cost: 2 },
-    },
-    // Per ship type: how many you start with, and what one more costs.
-    // Hostile types are not listed here; they are never for sale.
-    ships: {
-      scout: { start: 1, cost: 3 },
-    },
-  },
-
-  // ---- resource rings ---------------------------------------------------
-  // Asteroid belts orbiting the planet. Each entry becomes one ring in
-  // registry/rings.js. A ring is a stock of asteroids in an arc-shaped band;
-  // ships take one at a time and it refills at replenishPerSecond while
-  // below capacity. `yields` is null (= every spawnable object type, by its
-  // spawnWeight) or an explicit [{ type, weight }] list. To add a ring with
-  // a new resource: register the object type, then add an entry here.
-  rings: [
-    {
-      id: 'inner',
-      label: 'Inner belt',
-      altitude: 150,               // metres above the planet surface (at x = 0)
-      width: 14,                   // radial thickness of the band
-      arcHalfAngle: Math.PI / 9,   // half-span, centred straight above the facility
-      capacity: 300,
-      replenishPerSecond: 2,
-      yields: null,
-      asteroidRadius: 1.2,         // drawn size (metres); asteroids are not physical
-    },
-    // Each ring out is twice as far. Same rules and yields for now; the
-    // point of a farther belt is that a ship's round trip takes longer.
-    {
-      id: 'middle',
-      label: 'Middle belt',
-      altitude: 300,
-      width: 14,
-      arcHalfAngle: Math.PI / 9,
-      capacity: 300,
-      replenishPerSecond: 2,
-      yields: null,
-      asteroidRadius: 1.2,
-    },
-    {
-      id: 'outer',
-      label: 'Outer belt',
-      altitude: 600,
-      width: 14,
-      arcHalfAngle: Math.PI / 9,
-      capacity: 300,
-      replenishPerSecond: 2,
-      yields: null,
-      asteroidRadius: 1.2,
-    },
-  ],
-
-  // ---- ships ------------------------------------------------------------
-  // Tunables for each ship type in registry/ships.js. speed is m/s. With
-  // the inner belt ~135–270 m from the satellite (mean ≈ 200 m, so ≈ 400 m
-  // per round trip) a scout at 160 m/s plus two 0.25 s dwells lands one
-  // asteroid roughly every 3 s.
-  ships: {
-    scout: {
-      speed: 160,
-      dwell: 0.25,                 // seconds to load at the belt / unload at the satellite
-      size: 1.1,                   // hull length, metres
-      minPixels: 7,                // never drawn smaller than this when zoomed out
-    },
-    raider: {                      // the enemy's hauler (see CONFIG.enemies for the fleet)
-      speed: 120,
-      dwell: 0.6,
-      size: 1.3,
-      minPixels: 7,
-    },
+  // ---- ship -------------------------------------------------------------
+  // How tiles become a vehicle when you press Play (sim/ship.js). Parts are
+  // dynamic bodies; bodies touching edge to edge are welded, a wheel hinges
+  // onto the nearest neighbouring body.
+  ship: {
+    weldNeighbours: 4,             // 4 = edge neighbours weld; 8 = corners too
+    partFriction: 0.6,
+    partRestitution: 0.1,
+    playKey: 'Space',              // toggles Play / Stop (also the toolbar button)
   },
 
   // ---- component tunables (the registry reads these) ---------------------
   components: {
+    // -- ship parts --
+    body: {
+      halfSize: 0.48,              // a hair under half a cell so welded bodies do not fight at the corners
+      density: 1,                  // default, adjustable per body (heavier low blocks keep a vehicle upright)
+      maxDensity: 8,
+    },
+    wheel: {
+      radius: 0.46,
+      density: 1.5,                // default, adjustable per wheel
+      maxDensity: 8,
+      friction: 1.2,               // grippy; default, adjustable per wheel (0 = ice)
+      maxFriction: 3,
+      bounce: 0.1,                 // restitution; default, adjustable per wheel
+      speed: 15,                   // rad/s at full drive (× radius ≈ 7 m/s); default, adjustable
+      maxSpeed: 40,
+      // Max motor torque, N·m. Two wheels under two bodies weigh ~77 N, so
+      // ~38 N·m across both wheels lifts the nose: 8 each drives, 20 each
+      // wheelies. Default, adjustable per wheel.
+      torque: 8,
+      maxTorque: 60,
+      keys: { right: 'ArrowRight', left: 'ArrowLeft' },   // default bindings; each wheel can be rebound
+    },
+    // -- structural parts --
+    // The frame is the no-flex block: fused parts share ONE rigid body, so a
+    // frame hull has no joints to spring at all (sim/ship.js). Bodies weld
+    // with fixed joints instead and keep a little give.
+    frame: {
+      halfSize: 0.5,               // fills its cell exactly: fused parts never fight, they are one body
+      density: 1.2,
+      maxDensity: 8,
+      friction: 0.5,
+      restitution: 0,              // dead: a frame does not bounce off anything
+    },
+    ballast: {
+      halfSize: 0.44,
+      density: 7,                  // a lump of lead to put low in a build; fused like the frame
+      maxDensity: 24,
+      friction: 0.7,
+      restitution: 0,
+    },
+    skid: {
+      halfWidth: 0.5,
+      halfHeight: 0.18,
+      density: 0.9,
+      friction: 0.04,              // a runner: slides where a wheel would grip
+      maxFriction: 1,
+      restitution: 0.05,
+    },
+
+    rocket: {
+      halfLength: 0.42,            // along the thrust axis
+      halfWidth: 0.24,
+      density: 0.8,
+      thrust: 40,                  // N while firing; default, adjustable. The default car weighs ~77 N.
+      maxThrust: 300,
+      key: 'ArrowUp',              // default binding; each rocket can be rebound
+      exhaustColor: '#ffb347',
+    },
+
+    // -- parts that run their own physics (def.partTick) --
+    // A reaction wheel. It spins nothing visible; it just applies the torque
+    // a spun-up flywheel would, toward the angle it was built facing.
+    gyro: {
+      radius: 0.42,
+      density: 1.6,
+      torque: 70,                  // N·m available to hold the angle; default, adjustable
+      maxTorque: 600,
+      damping: 14,                 // N·m per rad/s of spin it bleeds off
+      maxDamping: 120,
+      band: 0.6,                   // rad of error at which it is already at full torque
+    },
+    hover: {
+      halfWidth: 0.46,
+      halfHeight: 0.22,
+      density: 1,
+      height: 1.6,                 // ride height it holds above whatever is below it
+      maxHeight: 8,
+      stiffness: 700,              // N per metre of compression
+      maxStiffness: 4000,
+      damping: 90,                 // N per m/s of closing speed (stops the pogo)
+      maxForce: 900,               // hard cap on the push, N
+    },
+    balloon: {
+      radius: 0.46,
+      density: 0.12,               // light, and it pulls UP from wherever it is bolted
+      lift: 70,                    // N of buoyancy; default, adjustable
+      maxLift: 400,
+      // N per (m/s)², like the wing. Linear drag would cap a machine's top
+      // speed at thrust/drag flat out, however hard you push; squared drag
+      // is nearly free while you get going and only bites when you are fast.
+      drag: 0.35,
+      maxDrag: 4,
+    },
+    wing: {
+      halfWidth: 0.5,
+      halfHeight: 0.1,
+      density: 0.6,
+      lift: 3.2,                   // N per (m/s)² across the wing: it resists sideways travel
+      maxLift: 20,
+      drag: 0.35,                  // N per (m/s)² along it
+    },
+    magnet: {
+      radius: 0.4,
+      density: 1.2,
+      range: 4,                    // metres
+      maxRange: 12,
+      strength: 30,                // N at point blank, falling off with distance
+      maxStrength: 200,
+      key: 'KeyF',
+    },
+    jumper: {
+      halfSize: 0.46,
+      density: 1.4,
+      impulse: 45,                 // N·s in one pop, along its facing
+      maxImpulse: 250,
+      cooldown: 1.2,
+      key: 'KeyJ',
+    },
+
+    // -- level pieces --
+    goal: {
+      radius: 0.3,                 // drawn flag base
+    },
+    dropper: {
+      interval: 2,                 // seconds between shapes; default, adjustable
+      maxInterval: 10,
+    },
     puffer: {
       range: 3.0,                  // metres the puff reaches
       coneHalfAngle: Math.PI / 6,  // half-width of the cone
@@ -266,13 +238,13 @@ export const CONFIG = {
       // A plank is one tile long: it fills its cell flat, and stretches
       // corner to corner (cell × √2) on a diagonal so tiles chain into ramps.
       halfHeight: 0.08,
-      friction: 0.4,
-      restitution: 0.2,
+      friction: 0.6,
+      restitution: 0.1,
     },
     wedge: {
       size: 1,                     // leg length of the right-triangle deflector; = grid.cell so it fills its tile
-      friction: 0.3,
-      restitution: 0.3,
+      friction: 0.5,
+      restitution: 0.2,
     },
     gate: {
       length: 1.5,                 // default arm length from the pivot (metres; the pivot sits at the tile centre)
@@ -281,11 +253,7 @@ export const CONFIG = {
       halfHeight: 0.08,
       pivotRadius: 0.16,           // drawn pivot
       rest: -Math.PI / 4,          // default rest position, from straight down (rad; + = clockwise); positions snap to 45°
-      open: Math.PI / 4,           // default open position (where the arm goes for its colour); both may be anywhere on the circle
-      // The arm has to cross open−rest to change its answer. At the default
-      // speed that is 0.17 s; an object at drop speed (~15 m/s) crosses the
-      // range in ~0.33 s, so one object always beats the arm and the limit
-      // bites when two arrive close together.
+      open: Math.PI / 4,           // default open position (where the arm goes when triggered)
       swingSpeed: Math.PI * 2.4,   // rad/s
       maxSwingSpeed: Math.PI * 6,
       range: 5,                    // default trigger range, metres from the pivot
@@ -295,10 +263,7 @@ export const CONFIG = {
       cooldown: 0.8,               // paddle mode: seconds after a swing before it can fire again
       // The arm is a real hinged body turned by a motor, not a kinematic
       // wall, so a pinched object stalls it instead of being launched.
-      // strength = torque per rad/s of speed error (unloaded the arm trails
-      // its setpoint by about a frame); catchup caps how much faster than
-      // swingSpeed it may chase, which bounds the force it can pinch with.
-      motorStrength: 100,          // user wants a firm arm; corner pinches can reach ~20 m/s at this strength (normal drop ~15)
+      motorStrength: 100,
       motorCatchup: 2,
       friction: 0.25,
       restitution: 0.1,
@@ -319,9 +284,9 @@ export const CONFIG = {
     },
     bumper: {
       radius: 0.45,
-      kick: 4,                     // impulse (N·s) given outward on contact; ~12 m/s to a circle
+      kick: 4,                     // impulse (N·s) given outward on contact
       cooldown: 0.25,              // seconds before the same object can be kicked again
-      spread: 0.12,                // radians of random error on the kick direction: no perfect vertical loops
+      spread: 0.12,                // radians of random error on the kick direction
       friction: 0.2,
       restitution: 0.6,
     },
@@ -336,18 +301,108 @@ export const CONFIG = {
       friction: 0.7,
       restitution: 0.2,
     },
-    turret: {
-      radius: 0.4,                 // the base; solid, so a rock can land on it and break it
-      range: 8,                    // metres; default, adjustable
-      maxRange: 16,
-      fireRate: 2,                 // shots per second; default, adjustable
-      maxFireRate: 6,
-      turnSpeed: 8,                // rad/s the barrel can swing
-      aimTolerance: 0.2,           // rad; fires once the barrel is this close to the lead
-      damage: 1,                   // per bullet (a rock has defense.rock.hp)
-      friction: 0.3,
-      restitution: 0.2,
+    // -- moving, sticky and hazardous ground --
+    conveyor: {
+      halfHeight: 0.16,
+      speed: 4,                    // m/s the belt runs at; default, adjustable (negative runs it backwards)
+      maxSpeed: 24,
+      reach: 0.45,                 // how far above the belt an object is still carried
+      grab: 30,                    // N per m/s of slip: how hard it drags something to belt speed
+      friction: 0.9,
+      restitution: 0.05,
     },
+    booster: {
+      halfHeight: 0.2,
+      kick: 9,                     // impulse (N·s) along its facing
+      maxKick: 40,
+      reach: 0.55,
+      cooldown: 0.2,
+      friction: 0.4,
+      restitution: 0.1,
+    },
+    ice: {
+      halfHeight: 0.12,
+      friction: 0.02,              // default, adjustable: 0 is a skating rink
+      maxFriction: 0.6,
+      restitution: 0.02,
+    },
+    trampoline: {
+      halfHeight: 0.14,
+      bounce: 1.25,                // restitution over 1 gives back MORE than it took; default, adjustable
+      maxBounce: 2,
+      friction: 0.5,
+    },
+    tar: {
+      range: 0.75,                 // half-size of the sticky square, metres
+      maxRange: 3,
+      damping: 7,                  // per second of velocity bled off inside it
+      maxDamping: 40,
+    },
+    crusher: {
+      halfSize: 0.45,
+      stroke: 2,                   // metres it slams along its facing
+      maxStroke: 8,
+      speed: 9,                    // m/s of the slam
+      maxSpeed: 30,
+      retract: 2.5,                // m/s coming back
+      dwell: 0.5,                  // seconds held out, and again at rest
+      friction: 0.5,
+      restitution: 0.1,
+    },
+    platform: {
+      halfWidth: 0.5,
+      halfHeight: 0.16,
+      period: 5,                   // seconds for a full there-and-back
+      maxPeriod: 30,
+      end: { dx: 0, dy: -4 },      // default far end, relative to the tile
+      friction: 0.8,
+      restitution: 0.02,
+    },
+    attractor: {
+      range: 4,
+      maxRange: 12,
+      strength: 30,                // N at point blank; negative pushes instead of pulls
+      hitRadius: 0.4,
+    },
+    cannon: {
+      interval: 2.5,
+      maxInterval: 15,
+      speed: 14,                   // m/s the shape leaves at
+      maxSpeed: 40,
+      length: 0.55,                // drawn barrel
+    },
+    glass: {
+      halfHeight: 0.1,
+      breakSpeed: 7,               // m/s of impact that shatters it
+      maxBreakSpeed: 30,
+      friction: 0.2,
+      restitution: 0.1,
+    },
+    shredder: {
+      radius: 0.42,
+      teeth: 7,
+    },
+    saw: {
+      radius: 0.5,
+      spin: 9,                     // rad/s
+      maxSpin: 30,
+      kick: 4,                     // impulse given to whatever the rim catches
+      motorStrength: 200,
+      friction: 0.9,
+      restitution: 0.3,
+    },
+    pendulum: {
+      length: 2.4,                 // pivot to the middle of the weight
+      minLength: 1,
+      maxLength: 6,
+      halfHeight: 0.09,            // the rod
+      ballRadius: 0.34,
+      damping: 0.04,               // a real pendulum barely loses anything
+      maxDamping: 2,
+      friction: 0.4,
+      restitution: 0.35,
+    },
+
     portal: {
       radius: 0.5,                 // entrance and exit rings
       exit: { dx: 4, dy: -2 },     // default exit offset from the entrance, in whole tiles (metres when cell = 1)
@@ -358,11 +413,11 @@ export const CONFIG = {
 
   // ---- input ------------------------------------------------------------
   input: {
-    grabPadding: 0.15,             // extra metres of forgiveness when picking up objects
-    grabSweepPadding: 0.3,         // extra forgiveness along the path a fast object took this frame
-    dragStiffness: 28,             // dragged object velocity = (cursor - pos) * this, per second
+    grabPadding: 0.15,             // extra metres of forgiveness when picking up dropped shapes
+    grabSweepPadding: 0.3,         // extra forgiveness along the path a fast shape took this frame
+    dragStiffness: 28,             // dragged shape velocity = (cursor - pos) * this, per second
     dragMaxSpeed: 45,
-    dragAngularDamping: 30,        // a held object stops rolling almost immediately
+    dragAngularDamping: 30,        // a held shape stops rolling almost immediately
     throwScale: 1,                 // multiplier on release velocity
     wheelRotateNotch: 60,          // wheel delta (px) per 45° turn when rotating a tile; one mouse notch is ~100
     handleRadius: 0.22,            // grab radius (metres) of a selected component's handles (the portal exit)
@@ -373,43 +428,42 @@ export const CONFIG = {
 
   // ---- effects ----------------------------------------------------------
   effects: {
-    incinerateParticles: 10,
     clearParticles: 8,
     particleLife: 0.5,
   },
 
   // ---- render -----------------------------------------------------------
-  // Three roles, three tones. World structure (planet, pad, bins, satellite)
-  // is dark ink; everything the player owns (components, ships) is one bone
-  // tone; saturated colour is reserved for sortable objects and the
-  // asteroids that become them, so colour always means "sort me".
+  // World structure (planet, ground) is dark ink; level pieces are one bone
+  // tone; ship parts are one blue tone; saturated colour is reserved for
+  // dropped shapes and the goal.
   render: {
     background: '#14161b',           // space
-    // Star field: one dot per cell, per layer. A layer fades in as its cell
-    // grows past fadeInPx on screen and out as it passes fadeOutPx.
     stars: { layers: [3, 30, 300], density: 0.35, dot: 1, color: 'rgba(255,255,255,0.35)', fadeInPx: 14, fadeOutPx: 1400 },
     planet: '#21242c',
-    ring: 'rgba(255,255,255,0.045)',  // the belt's band
-    ink: '#2e313a',                  // pad, bin walls, building walls, satellite
+    ink: '#2e313a',                  // the ground
     inkEdge: 'rgba(255,255,255,0.08)',
-    building: 'rgba(255,255,255,0.035)',   // the hall's interior, so it reads as a room
     grid: 'rgba(255,255,255,0.045)',     // build-grid lines, once a cell is at least gridFadeInPx wide
     gridDrag: 'rgba(255,255,255,0.1)',   // ...brighter while a tile is being dragged
     gridFadeInPx: 10,
     cellBlocked: 'rgba(255,140,66,0.3)', // the cell a dragged tile cannot move into
-    tool: '#e8e2d1',                 // components
-    toolDim: '#b3ad9c',              // component detail (nozzle, etc.)
+    tool: '#e8e2d1',                 // level pieces
+    toolDim: '#b3ad9c',              // level piece detail (nozzle, pivot, etc.)
     toolField: 'rgba(232,226,209,0.06)',
-    ember: '#ff8c42',                // incineration, impacts
-    enemy: '#b8543a',                // raider hulls
-    bullet: '#fff3d6',
-    health: '#e8e2d1',               // component / building health bars
-    healthBack: 'rgba(255,255,255,0.12)',
+    ship: '#8fb8e8',                 // ship parts
+    shipDim: '#5f84b3',              // ship part detail (wheel hub, spokes)
+    // Fused parts (frame, ballast) are a different metal on purpose: no
+    // joints, no give, and you can see at a glance which blocks are which.
+    shipFused: '#a8b3c4',
+    shipFusedDim: '#71798a',
+    shipHot: '#ffb347',              // a part doing something right now (gyro fighting, jumper charged)
+    hazard: '#e08a5a',               // level pieces that hurt or move on their own
+    hazardDim: '#a45f3c',
+    goal: '#7fd18a',
     text: 'rgba(255,255,255,0.7)',
     hover: 'rgba(255,255,255,0.28)',
     selected: 'rgba(255,255,255,0.9)',
-    handle: '#e8e2d1',               // end handles on a selected component
-    marquee: 'rgba(255,255,255,0.55)',   // box-select rectangle outline
+    handle: '#e8e2d1',               // handles on a selected component
+    marquee: 'rgba(255,255,255,0.55)',
     marqueeFill: 'rgba(255,255,255,0.05)',
   },
 };
@@ -417,6 +471,8 @@ export const CONFIG = {
 // Controls strip shown bottom-centre: [keys, action]. Copy lives here so
 // wording changes don't touch code.
 export const HINT_LINES = [
+  ['space', 'play / stop'],
+  ['ctrl-S', 'save design'],
   ['drag', 'move tile'],
   ['drag space', 'box select'],
   ['shift-click', 'add to selection'],
@@ -425,7 +481,7 @@ export const HINT_LINES = [
   ['right-drag', 'pan'],
   ['wheel', 'zoom · turn over a tile'],
   ['Q / E', 'turn 45°'],
-  ['del', 'return tile'],
+  ['del', 'remove tile'],
   ['right-click', 'tile menu'],
   ['H', 'home view'],
 ];

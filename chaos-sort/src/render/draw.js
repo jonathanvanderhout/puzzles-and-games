@@ -1,19 +1,21 @@
 // Renders the whole scene from G every frame. Flat fills only. Reads the
 // registries for shapes; never branches on a specific type id.
-// Order, back to front: stars, planet, rings, grid, fields, pad, building,
-// satellite, bins, components, objects, bullets, ships (and raiders),
-// particles, hover.
+// Order, back to front: stars, planet, grid, fields, ground, components,
+// objects, particles, hover.
 import { CONFIG } from '../gameConfig.js';
 import { G } from '../state.js';
 import { ctx, W, H, S, cam, worldToScreen } from '../core.js';
 import { shapeOf } from '../registry/shapes.js';
 import { geomFor } from '../registry/components.js';
-import { heldIn } from '../sim/bins.js';
-import { planetCenter } from '../registry/rings.js';
 import { CELL, gridBounds, centerOf } from '../grid.js';
 
 const TAU = Math.PI * 2;
 const R = CONFIG.render;
+
+// The drawn planet under the ground: its top is tangent to the floor at x = 0.
+function planetCenter() {
+  return { x: 0, y: CONFIG.world.floorY + CONFIG.planet.radius };
+}
 
 function withPose(x, y, angle, fn) {
   const [sx, sy] = worldToScreen(x, y);
@@ -87,23 +89,6 @@ function drawFloor() {
   ctx.fillRect(lx, ly, rx - lx, 1);
 }
 
-// The hall around the bins: a faint interior so it reads as a room, two
-// solid walls in the pad's ink. The interior flashes when a rock lands and
-// the wall tops warm toward ember as its health goes.
-function drawBuilding() {
-  const b = G.building, s = S(), floorY = CONFIG.world.floorY;
-  const [x0, top] = worldToScreen(b.x0, floorY - b.height), [x1, bot] = worldToScreen(b.x1, floorY);
-  ctx.fillStyle = b.flash > 0 ? hexAlpha(R.ember, 0.06 + 0.25 * b.flash) : R.building;
-  ctx.fillRect(x0, top, x1 - x0, bot - top);
-  const t = b.wallThickness * s, worn = 1 - b.hp / b.max;
-  ctx.fillStyle = R.ink;
-  ctx.fillRect(x0 - t / 2, top, t, bot - top);
-  ctx.fillRect(x1 - t / 2, top, t, bot - top);
-  ctx.fillStyle = worn > 0 ? hexAlpha(R.ember, 0.15 + worn * 0.7) : R.inkEdge;
-  ctx.fillRect(x0 - t / 2, top, t, Math.max(1, worn * 4));
-  ctx.fillRect(x1 - t / 2, top, t, Math.max(1, worn * 4));
-}
-
 // The build grid: faint lines over the tile area once a cell is wide enough
 // on screen to mean anything, a little brighter while a tile is in hand.
 function drawGrid() {
@@ -129,109 +114,6 @@ function drawGrid() {
   }
   ctx.stroke();
   ctx.globalAlpha = 1;
-}
-
-// The band is a faint arc; each asteroid is a flat disc in the colour of the
-// object it will become. Discs never shrink below a couple of pixels so the
-// belt still reads as a belt from all the way out.
-function drawRings() {
-  const s = S();
-  for (const ring of G.rings) {
-    const d = ring.def;
-    const [cx, cy] = worldToScreen(d.center.x, d.center.y);
-    ctx.strokeStyle = R.ring; ctx.lineWidth = d.width * s;
-    ctx.beginPath(); ctx.arc(cx, cy, d.radius * s, d.arc[0], d.arc[1]); ctx.stroke();
-    const r = Math.max(1.5, d.asteroidRadius * s);
-    for (const a of ring.asteroids) {
-      const [sx, sy] = worldToScreen(a.x, a.y);
-      if (sx < -r || sy < -r || sx > W + r || sy > H + r) continue;
-      ctx.fillStyle = a.type.fill;
-      ctx.beginPath(); ctx.arc(sx, sy, r * a.scale, 0, TAU); ctx.fill();
-    }
-  }
-}
-
-// Exported so the palette can draw the fleet icon with the same code.
-// Local frame, +x forward; px is the hull length in pixels.
-export function drawShipBody(c, def, ship, px) {
-  if (def.draw) { def.draw(c, ship, px); return; }
-  c.fillStyle = def.fill;
-  c.beginPath();
-  c.moveTo(px * 0.55, 0);
-  c.lineTo(-px * 0.45, -px * 0.32);
-  c.lineTo(-px * 0.25, 0);
-  c.lineTo(-px * 0.45, px * 0.32);
-  c.closePath(); c.fill();
-  if (ship?.cargo) {                          // the asteroid rides just behind the hull
-    c.fillStyle = ship.cargo.fill;
-    c.beginPath(); c.arc(-px * 0.5, 0, px * 0.2, 0, TAU); c.fill();
-  }
-}
-
-function drawShips() {
-  const s = S();
-  for (const ship of [...G.ships, ...G.enemies]) {
-    const px = Math.max(ship.type.minPixels, ship.type.size * s);
-    withPose(ship.x, ship.y, ship.angle, () => drawShipBody(ctx, ship.type, ship, px));
-  }
-}
-
-function drawBullets() {
-  const s = S(), r = Math.max(1.5, CONFIG.defense.bullets.radius * s);
-  ctx.fillStyle = R.bullet;
-  ctx.beginPath();
-  for (const b of G.bullets) {
-    const [sx, sy] = worldToScreen(b.x, b.y);
-    ctx.moveTo(sx + r, sy); ctx.arc(sx, sy, r, 0, TAU);
-  }
-  ctx.fill();
-}
-
-// A hull with two panels and a hopper mouth below. All ink; the only
-// colour near it is whatever an unloading ship just dropped.
-function drawSatellite() {
-  const sat = G.satellite, C = CONFIG.satellite;
-  const s = Math.max(S(), C.minPixels / C.panelSpan);   // stays a visible speck from far out
-  withPose(sat.x, sat.y, 0, () => {
-    const hw = C.bodyHalfWidth * s, hh = C.bodyHalfHeight * s, span = (C.panelSpan / 2) * s;
-    ctx.fillStyle = R.ink;
-    ctx.fillRect(-span, -hh * 0.35, span * 2, hh * 0.7);                 // panel bar
-    ctx.beginPath(); ctx.roundRect(-hw, -hh, hw * 2, hh * 2, Math.min(hw, hh) * 0.4); ctx.fill();
-    const m0 = hw * 0.7, m1 = hw * 0.35, top = hh, lip = C.dropOffset * s * 0.8;
-    ctx.beginPath(); ctx.moveTo(-m0, top); ctx.lineTo(m0, top); ctx.lineTo(m1, lip); ctx.lineTo(-m1, lip); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = R.inkEdge;
-    ctx.fillRect(-span, -hh * 0.35, span * 2, 1);
-  });
-}
-
-// Bins are drawn in the floor's ink so each reads as one U-shaped notch in
-// the ground. The only colour is a stripe on the bin floor; the count sits
-// above the rim in that same colour.
-function drawBins() {
-  const s = S(), floorY = CONFIG.world.floorY;
-  for (const bin of G.bins) {
-    const hw = bin.innerHalfWidth, t = bin.wallThickness, h = bin.wallHeight;
-    const [ix, iy] = worldToScreen(bin.x - hw, floorY - h);
-    if (bin.flash > 0) {                       // a wrong colour just burned here
-      ctx.fillStyle = hexAlpha(R.ember, 0.35 * bin.flash);
-      ctx.fillRect(ix, iy, hw * 2 * s, h * s);
-    }
-    ctx.fillStyle = R.ink;
-    for (const side of [-1, 1]) {
-      const wx = bin.x + side * hw + (side < 0 ? -t : 0);
-      const [wsx, wsy] = worldToScreen(wx, floorY - h);
-      ctx.fillRect(wsx, wsy, t * s, h * s);
-    }
-    const [bx, by] = worldToScreen(bin.x - hw, floorY);
-    ctx.fillStyle = bin.pulse > 0 ? mix(bin.hex, '#ffffff', bin.pulse * 0.8) : bin.hex;
-    ctx.fillRect(bx, by, hw * 2 * s, 0.1 * s);
-    if (0.32 * s < 7) continue;                 // zoomed far out: the count would just be a smudge
-    const [lx, ly] = worldToScreen(bin.x, floorY - h - 0.18);
-    ctx.fillStyle = bin.hex;
-    ctx.font = `600 ${Math.max(11, 0.32 * s)}px system-ui, sans-serif`;
-    ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
-    ctx.fillText(String(heldIn(bin).length), lx, ly);
-  }
 }
 
 // darken a hex colour toward black by factor k (1 = unchanged)
@@ -269,19 +151,7 @@ function drawComponents() {
   const s = S();
   for (const c of G.components) {
     withPose(c.inst.x, c.inst.y, c.inst.angle, () => drawComponentBody(ctx, c.def, c.inst, s));
-    if (c.hp < c.maxHp) drawHealthBar(c.inst.x, c.inst.y + CELL / 2 - 0.1, CELL * 0.7, c.hp / c.maxHp, c.hit);
   }
-}
-
-// A thin bar below a damaged tile: what is left, in the tool tone, over a
-// faint track. Flashes on a fresh hit.
-function drawHealthBar(wx, wy, width, frac, hit = 0) {
-  const s = S(), [sx, sy] = worldToScreen(wx, wy);
-  const w = width * s, h = Math.max(2, 0.06 * s);
-  if (w < 6) return;
-  ctx.fillStyle = R.healthBack; ctx.fillRect(sx - w / 2, sy - h / 2, w, h);
-  ctx.fillStyle = hit > 0 ? mix(R.health, R.ember, hit) : R.health;
-  ctx.fillRect(sx - w / 2, sy - h / 2, w * frac, h);
 }
 
 // Exported so the palette can draw an icon with the same code.
@@ -330,11 +200,13 @@ function cellPath(x, y, pad) {
 
 function ringAround(thing, kind, pad) {
   const s = S();
-  if (kind === 'satellite') {
-    const [sx, sy] = worldToScreen(thing.x, thing.y);
-    ctx.beginPath(); ctx.arc(sx, sy, (CONFIG.satellite.panelSpan / 2 + pad) * s, 0, TAU); ctx.stroke();
-  } else if (kind === 'component') {
+  if (kind === 'component') {
     if (thing.removed) return;
+    if (thing.inPlay) {                         // in play the part is wherever the body took it: outline the shape
+      const shape = shapeOf(thing.def.shape);
+      withPose(thing.inst.x, thing.inst.y, thing.inst.angle, () => { shape.path(ctx, shape.pad(geomFor(thing.def, thing.inst), pad), s); ctx.stroke(); });
+      return;
+    }
     cellPath(thing.inst.x, thing.inst.y, pad); ctx.stroke();   // a tile is outlined by its cell
   } else {
     if (thing.dead) return;
@@ -405,17 +277,11 @@ export function render() {
   ctx.fillRect(0, 0, W, H);
   drawStars();
   drawPlanet();
-  drawRings();
   drawGrid();
   drawFields();
   drawFloor();
-  drawBuilding();
-  drawSatellite();
-  drawBins();
   drawComponents();
   drawObjects();
-  drawBullets();
-  drawShips();
   drawParticles();
   drawHover();
 }

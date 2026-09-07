@@ -1,19 +1,19 @@
-// Right-click menu for a component. Opened by input/pointer.js on a
-// right-click that did not turn into a pan; closed by any other press,
-// wheel, Escape, or choosing an item. Items act on the sim at once.
+// Right-click menu for a tile. Opened by input/pointer.js on a right-click
+// that did not turn into a pan; closed by any other press, wheel, Escape,
+// or choosing an item. Items act on the sim at once.
 import { G } from '../state.js';
-import { canTake, priceLabel, quoteAll, priceLabelAll } from '../economy.js';
-import { returnToInventory, duplicateSelection, returnGroup } from '../input/pointer.js';
+import { duplicateSelection, removeGroup } from '../input/pointer.js';
+import { removeComponent } from '../sim/components.js';
 import { inGroup } from '../selection.js';
 
 const root = document.getElementById('menu');
 let comp = null;
 
-function item(label, meta, enabled, onPick) {
+function item(label, onPick) {
   const el = document.createElement('div');
-  el.className = 'item' + (enabled ? '' : ' disabled');
-  el.innerHTML = `<span>${label}</span>${meta ? `<span class="meta">${meta}</span>` : ''}`;
-  if (enabled) el.addEventListener('click', () => { onPick(); closeContextMenu(); });
+  el.className = 'item';
+  el.innerHTML = `<span>${label}</span>`;
+  el.addEventListener('click', () => { onPick(); closeContextMenu(); });
   return el;
 }
 
@@ -24,14 +24,14 @@ export function openContextMenu(target, sx, sy) {
   root.append(title);
   if (inGroup(comp)) {
     // acting on one member of a group acts on the group
-    const group = G.selection, kinds = group.map((c) => c.kind);
-    title.textContent = `${group.length} pieces`;
-    root.append(item(`Duplicate ${group.length}`, priceLabelAll(kinds), quoteAll(kinds).ok, () => duplicateSelection(group)));
-    root.append(item('Return all to palette', '', true, () => returnGroup(group)));
+    const group = G.selection;
+    title.textContent = `${group.length} tiles`;
+    root.append(item(`Duplicate ${group.length}`, () => duplicateSelection(group)));
+    root.append(item('Remove all', () => removeGroup(group)));
   } else {
     title.textContent = comp.def.label;
-    root.append(item('Duplicate', priceLabel(comp.kind), canTake(comp.kind), () => duplicateSelection([comp])));
-    root.append(item('Return to palette', '', true, () => returnToInventory(comp)));
+    root.append(item('Duplicate', () => duplicateSelection([comp])));
+    root.append(item('Remove', () => removeComponent(comp)));
   }
   root.hidden = false;
   // keep it on screen

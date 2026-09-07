@@ -23,16 +23,17 @@ function pointInPolygon(pts, x, y) {
 
 export const SHAPES = {
   circle: {
-    // geom: { radius }
-    collider: (R, g) => R.ColliderDesc.ball(g.radius),
-    hitTest: (g, lx, ly, pad = 0) => Math.hypot(lx, ly) <= g.radius + pad,
-    path(ctx, g, S) { ctx.beginPath(); ctx.arc(0, 0, g.radius * S, 0, TAU); },
-    boundingRadius: (g) => g.radius,
-    pad: (g, p) => ({ radius: g.radius + p }),
+    // geom: { radius, cx?, cy? } — cx/cy offset the disc from the body origin
+    // (a wrecking ball on the end of a pendulum's arm)
+    collider: (R, g) => R.ColliderDesc.ball(g.radius).setTranslation(g.cx || 0, g.cy || 0),
+    hitTest: (g, lx, ly, pad = 0) => Math.hypot(lx - (g.cx || 0), ly - (g.cy || 0)) <= g.radius + pad,
+    path(ctx, g, S) { ctx.beginPath(); ctx.arc((g.cx || 0) * S, (g.cy || 0) * S, g.radius * S, 0, TAU); },
+    boundingRadius: (g) => Math.hypot(g.cx || 0, g.cy || 0) + g.radius,
+    pad: (g, p) => ({ ...g, radius: g.radius + p }),
     // a circle is symmetric, so give it an off-centre dot that shows spin
     spinMark(ctx, g, S) {
       const r = g.radius * S;
-      ctx.beginPath(); ctx.arc(r * 0.45, 0, r * 0.22, 0, TAU);
+      ctx.beginPath(); ctx.arc((g.cx || 0) * S + r * 0.45, (g.cy || 0) * S, r * 0.22, 0, TAU);
     },
   },
 

@@ -2,6 +2,7 @@
 // and re-sizes with it. The camera is a centre point + zoom over an
 // unbounded world; there are no clamps anywhere.
 import { CONFIG } from './gameConfig.js';
+import { G } from './state.js';
 
 export const cv = document.getElementById('c');
 export const ctx = cv.getContext('2d');
@@ -11,9 +12,12 @@ const dpr = Math.min(window.devicePixelRatio || 1, 2);
 
 export const cam = { x: CONFIG.camera.start.x, y: CONFIG.camera.start.y, zoom: CONFIG.camera.homeZoom };
 
-// Snap back to the facility (the Home button / H key).
+// Snap back to the facility (the Home button / H key). Mid-run this also
+// stops the camera following the vehicle, otherwise it would slide straight
+// back to it.
 export function goHome() {
   cam.x = CONFIG.camera.start.x; cam.y = CONFIG.camera.start.y; cam.zoom = CONFIG.camera.homeZoom;
+  G.camFollow = false;
 }
 
 // current pixels-per-metre

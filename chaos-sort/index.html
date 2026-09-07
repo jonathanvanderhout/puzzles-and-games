@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Chaos Sort</title>
+  <title>Ship Shop</title>
   <style>
     :root {
       --bg: #1c1e24;
@@ -14,6 +14,8 @@
       --dim: rgba(255,255,255,.55);
       --faint: rgba(255,255,255,.3);
       --tool: #e8e2d1;
+      --ship: #8fb8e8;
+      --goal: #7fd18a;
       --radius: 10px;
     }
     *, *::before, *::after { box-sizing: border-box; }
@@ -39,7 +41,7 @@
     #c.grab { cursor: grab; }
     #c.panning { cursor: move; }
 
-    /* ---- top-left: economy ------------------------------------------- */
+    /* ---- top-left: readout ------------------------------------------- */
     #hud {
       position: fixed; top: 0; left: 0;
       padding: 20px 24px;
@@ -48,28 +50,8 @@
     #hud .big { font-size: 30px; font-weight: 600; letter-spacing: -.02em; line-height: 1; }
     #hud .big small { font-size: 13px; font-weight: 400; color: var(--dim); margin-left: 8px; letter-spacing: 0; }
     #hud .dim { color: var(--faint); margin-top: 6px; }
-    #hud .found { display: flex; align-items: center; gap: 10px; margin-top: 10px; color: var(--dim); }
-    #hud .found .bar { display: inline-block; width: 140px; height: 4px; border-radius: 2px; background: rgba(255,255,255,.12); overflow: hidden; }
-    #hud .found .bar i { display: block; height: 100%; background: var(--tool); transition: width .2s; }
-
-    /* ---- centre: the building is gone --------------------------------- */
-    #gameover {
-      position: fixed; left: 50%; top: 42%; transform: translate(-50%, -50%);
-      z-index: 5;
-      padding: 26px 34px;
-      background: var(--panel);
-      border-radius: var(--radius);
-      box-shadow: 0 10px 40px rgba(0,0,0,.45);
-      text-align: center;
-    }
-    #gameover .title { font-size: 22px; font-weight: 600; letter-spacing: -.01em; }
-    #gameover .desc { color: var(--dim); margin: 6px 0 16px; }
-    #gameover button {
-      background: var(--tool); color: var(--bg);
-      border: 0; border-radius: var(--radius);
-      padding: 9px 18px; font: inherit; font-weight: 600; cursor: pointer;
-    }
-    #gameover button:hover { opacity: .9; }
+    #hud .big.goal { color: var(--goal); }
+    #hud .big.play { color: var(--ship); }
 
     /* ---- bottom-left: toolbar (home, clear loose, pause ships) --------- */
     #tools {
@@ -87,7 +69,13 @@
     #tools button:disabled:hover { background: var(--panel); color: var(--dim); }
     #tools button.on { background: var(--tool); color: var(--bg); }
     #tools button.on:hover { background: var(--tool); color: var(--bg); opacity: .9; }
+    #tools button.play { background: var(--ship); color: var(--bg); font-weight: 600; }
+    #tools button.play:hover { background: var(--ship); color: var(--bg); opacity: .9; }
+    #tools button.play b, #tools button.on b { color: rgba(0,0,0,.45); }
     #tools b { font-weight: 500; color: var(--faint); margin-left: 8px; }
+    #tools .gap { width: 10px; }
+    #tools #note { align-self: center; color: var(--dim); font-size: 12px; margin-left: 4px; opacity: 0; transition: opacity .2s; }
+    #tools #note.show { opacity: 1; }
 
     /* ---- bottom-centre: controls ------------------------------------- */
     #hint {
@@ -105,7 +93,7 @@
     /* ---- right: component palette ------------------------------------ */
     #palette {
       position: fixed; top: 0; right: 0; bottom: 0;
-      display: grid; grid-template-columns: 84px 84px; align-content: center;
+      display: grid; grid-template-columns: 84px 84px; align-content: safe center;
       gap: 6px;
       padding: 12px;
       pointer-events: none;
@@ -130,10 +118,9 @@
     #palette .piece.shake { animation: shake .25s; }
     #palette .piece canvas { display: block; margin-bottom: 4px; }
     #palette .piece.ship { cursor: pointer; }
-    #palette .rule { grid-column: 1 / -1; width: 40px; height: 1px; margin: 4px auto; background: var(--panel-hi2); }
+    #palette .rule { grid-column: 1 / -1; font-size: 10.5px; font-weight: 500; text-transform: uppercase; letter-spacing: .12em; color: var(--faint); text-align: center; margin: 6px 0 2px; }
     #palette .piece .name { font-weight: 600; }
-    #palette .piece .meta { font-size: 11px; color: var(--dim); }
-    #palette .piece .meta.free { color: var(--tool); }
+    #palette .piece.part .name { color: var(--ship); }
     @keyframes shake {
       0%,100% { transform: translateX(0); }
       25% { transform: translateX(-4px); }
@@ -181,6 +168,14 @@
     #inspector .row { display: block; margin: 0 0 10px; }
     #inspector .row .top { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4px; }
     #inspector .row .top span:first-child { color: var(--dim); }
+    #inspector .row.bind { display: flex; justify-content: space-between; align-items: center; }
+    #inspector .row.bind span { color: var(--dim); }
+    #inspector .row.bind .key {
+      margin: 0; width: auto; min-width: 64px;
+      background: var(--panel-hi); color: var(--text); border: 0;
+      padding: 5px 12px; font-weight: 600;
+    }
+    #inspector .row.bind .key.listening { background: var(--tool); color: var(--bg); font-weight: 400; }
     #inspector .val { color: var(--text); }
     #inspector input[type=range] {
       -webkit-appearance: none; appearance: none;
@@ -221,16 +216,16 @@
   <canvas id="c"></canvas>
   <div id="hud"></div>
   <div id="tools">
+    <button id="play" type="button" class="play">Play<b>space</b></button>
     <button id="home" type="button">Home<b>H</b></button>
-    <button id="clear-loose" type="button">Clear loose</button>
-    <button id="pause-ships" type="button">Pause ships</button>
+    <button id="clear-shapes" type="button">Clear shapes</button>
+    <span class="gap"></span>
+    <button id="save" type="button">Save<b>ctrl-S</b></button>
+    <button id="load" type="button">Load</button>
+    <button id="new" type="button">New</button>
+    <span id="note"></span>
   </div>
   <div id="hint"></div>
-  <div id="gameover" hidden>
-    <div class="title">Building destroyed</div>
-    <div class="desc">The raiders have levelled the facility.</div>
-    <button id="restart" type="button">Start again</button>
-  </div>
   <div id="palette"></div>
   <div id="inspector" hidden></div>
   <div id="menu" hidden></div>

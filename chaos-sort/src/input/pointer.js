@@ -1,8 +1,13 @@
-// All mouse + keyboard input. Left-drag grabs an object, a tile, the
-// satellite, or a handle of the selected tile (the portal exit); right-drag
+// All mouse + editing-keyboard input. Left-drag grabs a dropped shape, a
+// tile, or a handle of the selected tile (the portal exit); right-drag
 // pans and a right-CLICK (no movement) on a tile opens its menu; wheel
 // zooms (or turns the tile under the cursor); Q/E turn the hovered/dragged
-// tile; Delete returns it to inventory; H snaps the camera home.
+// tile; Delete removes it; D duplicates; H snaps the camera home; Space
+// toggles Play. Driving keys live in input/keys.js.
+//
+// While playing, ship-part tiles belong to the vehicle: they cannot be
+// grabbed, and the editing letters are ignored so a wheel bound to D does
+// not also duplicate things.
 //
 // Tiles live on the grid (src/grid.js): a dragged tile jumps from cell to
 // cell under the cursor, and a move into a cell that is off the grid or
@@ -27,12 +32,14 @@
 import { CONFIG } from '../gameConfig.js';
 import { G } from '../state.js';
 import { cv, cam, S, screenToWorld, zoomAt, goHome } from '../core.js';
+import { releaseFollow } from '../camera.js';
 import { placeComponent, removeComponent, duplicateComponents, planDuplicate } from '../sim/components.js';
 import { select, toggleSelected, addToSelection, clearSelection, inGroup, groupOf, componentsInRect } from '../selection.js';
 import { beginObjectDrag, endObjectDrag } from '../sim/objects.js';
-import { satelliteHitTest, setSatelliteHome } from '../sim/satellite.js';
-import { giveBack, tryTakeAll } from '../economy.js';
+import { togglePlay } from '../sim/ship.js';
+import { isCapturing } from './keys.js';
 import { openContextMenu, closeContextMenu } from '../ui/menu.js';
+import { doSave } from '../ui/hud.js';
 import { handleRadiusPx } from '../render/draw.js';
 import { shapeOf } from '../registry/shapes.js';
 import { DIR_STEP, quantizeAngle, cellOf, cellOfComponent, centerOf, isFree, nearestFreeCell, occupant, snapToGrid } from '../grid.js';
@@ -56,9 +63,10 @@ function handleAt(wx, wy) {
 function topComponentAt(wx, wy) {
   const k = cellOf(wx, wy);
   const inCell = occupant(k.col, k.row);
-  if (inCell) return inCell;
+  if (inCell && !inCell.inPlay) return inCell;
   for (let i = G.components.length - 1; i >= 0; i--) {
     const c = G.components[i];
+    if (c.inPlay) continue;                    // the vehicle is not for grabbing mid-run
     if (c.def.hitTest(c.inst, wx, wy)) return c;
   }
   return null;
@@ -99,7 +107,6 @@ export function thingAt(wx, wy) {
   if (obj) return { kind: 'object', ref: obj };
   const comp = topComponentAt(wx, wy);
   if (comp) return { kind: 'component', ref: comp };
-  if (satelliteHitTest(wx, wy)) return { kind: 'satellite', ref: G.satellite };
   return null;
 }
 
@@ -128,7 +135,7 @@ function startDrag(hit, anchor = cellOf(G.pointer.wx, G.pointer.wy)) {
 
 // Move a dragged group so the grabbed cell sits under the cursor, if every
 // member's cell is free and on the grid; otherwise refuse the whole move.
-// With shift held, the cells just vacated get paid copies (all or nothing).
+// With shift held, the cells just vacated get copies.
 function moveDragGroup(d, copy) {
   const cur = cellOf(G.pointer.wx, G.pointer.wy);
   const members = d.group.map((g) => g.c);
@@ -138,7 +145,7 @@ function moveDragGroup(d, copy) {
   const from = members.map(cellOfComponent);
   if (from.every((k, i) => k.col === targets[i].col && k.row === targets[i].row)) return;
   d.group.forEach((g, i) => { const p = centerOf(targets[i].col, targets[i].row); g.c.inst.x = p.x; g.c.inst.y = p.y; });
-  if (copy && tryTakeAll(members.map((c) => c.kind))) duplicateComponents(members, from);
+  if (copy) duplicateComponents(members, from);
 }
 
 // Where the right button went down, so mouseup can tell a click from a pan.
@@ -190,6 +197,9 @@ function onMove(e) {
   if (G.pointer.panning) {
     cam.x -= (e.clientX - psx) / S();
     cam.y -= (e.clientY - psy) / S();
+    // past the click slop this is a real pan, not a right-click: the view
+    // stops chasing the vehicle for the rest of the run
+    if (rightDown && Math.hypot(e.clientX - rightDown.sx, e.clientY - rightDown.sy) > CONFIG.input.contextClickSlop) releaseFollow();
   }
   updatePointer(e);
   const b = G.pointer.box;
@@ -206,7 +216,6 @@ function onMove(e) {
   const d = G.pointer.drag;
   if (d?.kind === 'component') moveDragGroup(d, e.shiftKey);
   else if (d?.kind === 'handle') { const p = snapToGrid(G.pointer.wx, G.pointer.wy); d.ref.def.handles[d.handle].set(d.ref.inst, p.x, p.y); }
-  else if (d?.kind === 'satellite') setSatelliteHome(G.pointer.wx, G.pointer.wy);
   G.pointer.hover = d ? null : thingAt(G.pointer.wx, G.pointer.wy);
 }
 
@@ -261,22 +270,20 @@ function rotateBy(comp, steps) {
   }
 }
 
-// Copies of the selection (or the one component), paid for as a batch:
-// nothing happens unless every copy is affordable and the grid has room for
-// them all. The copies become the selection, beside the originals, ready to
-// be dragged into place.
+// Copies of the selection (or the one component): nothing happens unless
+// the grid has room for them all. The copies become the selection, beside
+// the originals, ready to be dragged into place.
 export function duplicateSelection(comps = G.selection) {
   if (comps.length === 0) return null;
   const cells = planDuplicate(comps);
   if (!cells) return null;
-  if (!tryTakeAll(comps.map((c) => c.kind))) return null;
   const copies = duplicateComponents(comps, cells);
   select(copies);
   return copies;
 }
 
-export function returnGroup(comps) {
-  for (const c of [...comps]) returnToInventory(c);
+export function removeGroup(comps) {
+  for (const c of [...comps]) removeComponent(c);
 }
 
 // Wheel deltas arrive in whatever size the device likes (one big notch from
@@ -301,21 +308,20 @@ function onWheel(e) {
 }
 
 function onKey(e) {
-  if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+  if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLButtonElement) return;
+  if (isCapturing()) return;                  // the inspector is listening for a binding
+  if ((e.ctrlKey || e.metaKey) && e.code === 'KeyS') { e.preventDefault(); doSave(); return; }
+  if (e.code === CONFIG.ship.playKey) { e.preventDefault(); togglePlay(); return; }
   if (e.key === 'Escape') { closeContextMenu(); return; }
   if (e.key === 'h' || e.key === 'H') { goHome(); return; }
+  if (G.playing) return;                      // letters are the ship's while driving
   if (e.key === 'd' || e.key === 'D') { duplicateSelection(); return; }
-  if ((e.key === 'Delete' || e.key === 'Backspace') && G.selection.length > 1) { returnGroup(G.selection); return; }
+  if ((e.key === 'Delete' || e.key === 'Backspace') && G.selection.length > 1) { removeGroup(G.selection); return; }
   const comp = rotateTarget(true);
   if (!comp) return;
   if (e.key === 'q' || e.key === 'Q') rotateBy(comp, -1);
   else if (e.key === 'e' || e.key === 'E') rotateBy(comp, 1);
-  else if (e.key === 'Delete' || e.key === 'Backspace') returnGroup(groupOf(comp));
-}
-
-export function returnToInventory(comp) {
-  removeComponent(comp);
-  giveBack(comp.kind);
+  else if (e.key === 'Delete' || e.key === 'Backspace') removeGroup(groupOf(comp));
 }
 
 export function initPointer() {

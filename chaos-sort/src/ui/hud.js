@@ -1,16 +1,30 @@
-// Top-left economy + building readout, bottom-left toolbar (Home, Clear
-// loose shapes, Pause ships), bottom-centre controls hint, and the
-// game-over card. DOM, updated only when the numbers change.
-import { HINT_LINES, CONFIG } from '../gameConfig.js';
+// Top-left readout (mode, run clock, goal), bottom-left toolbar (Play /
+// Stop, Home, Clear shapes, Save / Load / New), bottom-centre controls
+// hint. DOM, updated only when the text changes.
+import { HINT_LINES } from '../gameConfig.js';
 import { G } from '../state.js';
 import { goHome } from '../core.js';
-import { clearLooseObjects } from '../sim/objects.js';
+import { clearObjects } from '../sim/objects.js';
+import { togglePlay, isPart } from '../sim/ship.js';
+import { saveDesign, loadDesign, newDesign, hasSavedDesign } from '../design.js';
 
 const hud = document.getElementById('hud');
-const over = document.getElementById('gameover');
+const playBtn = document.getElementById('play');
+const clearBtn = document.getElementById('clear-shapes');
+const loadBtn = document.getElementById('load');
+const note = document.getElementById('note');
 let last = '';
-const pauseBtn = document.getElementById('pause-ships');
-const clearBtn = document.getElementById('clear-loose');
+let noteTimer = 0;
+
+// A short message beside the toolbar ("Saved", "Loaded 12 tiles").
+export function say(text) {
+  note.textContent = text; note.classList.add('show');
+  clearTimeout(noteTimer);
+  noteTimer = setTimeout(() => note.classList.remove('show'), 1800);
+}
+
+export function doSave() { say(saveDesign() ? 'Saved' : 'Could not save'); loadBtn.disabled = !hasSavedDesign(); }
+export function doLoad() { const n = loadDesign(); say(n ? `Loaded ${n} tile${n === 1 ? '' : 's'}` : 'Nothing saved'); }
 
 function tool(el, onClick) {
   el.addEventListener('click', onClick);
@@ -19,47 +33,32 @@ function tool(el, onClick) {
 
 export function initHud() {
   document.getElementById('hint').innerHTML = HINT_LINES.map(([k, v]) => `<span><b>${k}</b> ${v}</span>`).join('');
+  tool(playBtn, togglePlay);
   tool(document.getElementById('home'), goHome);
-  tool(clearBtn, clearLooseObjects);
-  tool(pauseBtn, () => { G.shipsPaused = !G.shipsPaused; });
-  tool(document.getElementById('restart'), () => location.reload());
+  tool(clearBtn, clearObjects);
+  tool(document.getElementById('save'), doSave);
+  tool(loadBtn, doLoad);
+  tool(document.getElementById('new'), () => { newDesign(); say('Cleared'); });
+  loadBtn.disabled = !hasSavedDesign();
   refreshHud();
 }
 
-function looseCount() {
-  let n = 0;
-  for (const o of G.objects) if (!o.dead && !o.heldBy && !o.dragging) n++;
-  return n;
-}
-
-function beltSummary() {
-  return G.rings.map((r) => `${r.def.label.toLowerCase()} ${r.asteroids.length}/${r.def.capacity}`).join(' · ');
-}
-
-function raiderLine() {
-  const n = G.enemies.length;
-  if (n === 0) {
-    const t = CONFIG.enemies.graceSeconds - G.time;
-    return t > 0 ? `raiders in ${Math.ceil(t)}s` : 'no raiders';
-  }
-  return `${n} raider${n === 1 ? '' : 's'}`;
-}
-
 export function refreshHud() {
-  const ships = G.ships.length, loose = looseCount(), paused = G.shipsPaused, f = G.building;
-  const key = `${G.sets}|${G.setsCleared}|${G.incinerated}|${G.objects.length}|${loose}|${ships}|${paused}|${beltSummary()}|${f.hp}|${raiderLine()}|${G.rocksShot}|${G.componentsLost}|${G.gameOver}`;
+  const parts = G.components.filter(isPart).length;
+  const shapes = G.objects.length;
+  const clock = G.playing ? G.playTime.toFixed(1) : '';
+  const key = `${G.playing}|${G.goalReached}|${parts}|${shapes}|${clock}`;
   if (key === last) return;
   last = key;
+  const title = G.goalReached ? 'Goal reached' : G.playing ? 'Driving' : 'Building';
+  const cls = G.goalReached ? 'goal' : G.playing ? 'play' : '';
   hud.innerHTML = `
-    <div class="big">${G.sets}<small>set${G.sets === 1 ? '' : 's'} to spend</small></div>
-    <div class="dim">${G.setsCleared} cleared · ${G.incinerated} burned · ${G.objects.length} in play</div>
-    <div class="dim">${ships} ship${ships === 1 ? '' : 's'}${paused ? ' · paused' : ''} · ${beltSummary()}</div>
-    <div class="found"><span>Building</span><span class="bar"><i style="width:${(100 * f.hp) / f.max}%"></i></span><span>${f.hp}/${f.max}</span></div>
-    <div class="dim">${raiderLine()} · ${G.rocksShot} rock${G.rocksShot === 1 ? '' : 's'} shot · ${G.componentsLost} tile${G.componentsLost === 1 ? '' : 's'} lost</div>
+    <div class="big ${cls}">${title}${clock ? `<small>${clock} s</small>` : ''}</div>
+    <div class="dim">${parts} ship part${parts === 1 ? '' : 's'} · ${shapes} shape${shapes === 1 ? '' : 's'} in play</div>
   `;
-  over.hidden = !G.gameOver;
-  pauseBtn.textContent = paused ? 'Resume ships' : 'Pause ships';
-  pauseBtn.classList.toggle('on', paused);
-  clearBtn.textContent = loose ? `Clear ${loose} loose` : 'Clear loose';
-  clearBtn.disabled = loose === 0;
+  playBtn.innerHTML = G.playing ? 'Stop<b>space</b>' : 'Play<b>space</b>';
+  playBtn.classList.toggle('play', !G.playing);
+  playBtn.classList.toggle('on', G.playing);
+  clearBtn.textContent = shapes ? `Clear ${shapes} shape${shapes === 1 ? '' : 's'}` : 'Clear shapes';
+  clearBtn.disabled = shapes === 0;
 }

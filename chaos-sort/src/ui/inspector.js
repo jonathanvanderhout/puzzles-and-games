@@ -1,22 +1,22 @@
 // Left-side inspector for the selected component: what it is, how it
-// works, and its live settings. Built generically from def.settings so a
-// new component gets a panel by declaring its controls, not by touching
-// this file. Edits write straight into the instance while the sim runs.
+// works, its key bindings (ship parts) and its live settings. Built
+// generically from def.controls and def.settings so a new component gets a
+// panel by declaring them, not by touching this file. Edits write straight
+// into the instance while the sim runs.
 //
 // With two or more components selected the same panel shows the group
-// instead: what is in it, and Duplicate / Return for the lot. Duplicate is
-// disabled while the copies cannot all be paid for.
+// instead: what is in it, and Duplicate / Remove for the lot.
 import { G } from '../state.js';
-import { returnToInventory, duplicateSelection, returnGroup } from '../input/pointer.js';
-import { quoteAll, priceLabelAll } from '../economy.js';
+import { duplicateSelection, removeGroup } from '../input/pointer.js';
+import { removeComponent } from '../sim/components.js';
 import { drawComponentIcon } from './palette.js';
 import { DIRECTION_LABELS, dirOf, angleOf } from '../grid.js';
+import { captureKey, cancelCapture, keyLabel } from '../input/keys.js';
 
 const root = document.getElementById('inspector');
 let shown = null;          // the comp the panel is currently built for
 let shownGroupKey = '';    // ids of the group the panel is built for ('' = not a group)
 let liveInputs = [];       // [{ el, sync }] refreshed each frame unless focused
-let groupDup = null;       // { btn, meta } of the group panel, refreshed as prices change
 
 // Rotatable tiles face one of eight directions; the angle is picked from a
 // list, not dialled in.
@@ -41,6 +41,13 @@ function build(comp) {
     root.append(w);
   }
 
+  if (def.controls) {
+    const sec = document.createElement('div'); sec.className = 'settings';
+    sec.innerHTML = '<div class="label">Keys</div>';
+    for (const c of def.controls) sec.append(bindRow(c, inst));
+    root.append(sec);
+  }
+
   const settings = [...(def.rotatable ? [facingSetting()] : []), ...(def.settings || [])];
   if (settings.length) {
     const sec = document.createElement('div'); sec.className = 'settings';
@@ -50,9 +57,28 @@ function build(comp) {
   }
 
   const btn = document.createElement('button');
-  btn.textContent = 'Return to palette';
-  btn.addEventListener('click', () => returnToInventory(comp));
+  btn.textContent = 'Remove';
+  btn.addEventListener('click', () => removeComponent(comp));
   root.append(btn);
+}
+
+// One key binding: the control's name and a button showing its key. Click
+// the button and the next key pressed becomes the binding (Escape cancels).
+function bindRow(control, inst) {
+  const r = document.createElement('div'); r.className = 'row bind';
+  const name = document.createElement('span'); name.textContent = control.label;
+  const key = document.createElement('button'); key.type = 'button'; key.className = 'key';
+  const show = () => { key.textContent = keyLabel(inst.keys[control.id]); key.classList.remove('listening'); };
+  show();
+  key.addEventListener('click', () => {
+    if (key.classList.contains('listening')) { cancelCapture(); show(); return; }
+    key.textContent = 'press a key…'; key.classList.add('listening');
+    captureKey((code) => { inst.keys[control.id] = code; show(); });
+  });
+  key.addEventListener('blur', () => { if (key.classList.contains('listening')) { cancelCapture(); show(); } });
+  r.append(name, key);
+  liveInputs.push({ el: key, sync() { if (!key.classList.contains('listening')) show(); } });
+  return r;
 }
 
 function row(st, inst) {
@@ -105,28 +131,16 @@ function buildGroup(group) {
   const d = document.createElement('div'); d.className = 'desc';
   d.textContent = [...counts].map(([label, n]) => (n > 1 ? `${n}× ${label}` : label)).join(', ');
   const how = document.createElement('div'); how.className = 'how';
-  how.textContent = 'Drag any tile to move them together; the layout holds. Q / E turn each tile in place. Del returns them all.';
+  how.textContent = 'Drag any tile to move them together; the layout holds. Q / E turn each tile in place. Del removes them all.';
   root.append(head, d, how);
 
   const dup = document.createElement('button');
-  dup.className = 'dup';
-  const meta = document.createElement('span'); meta.className = 'meta';
-  dup.append(document.createTextNode(`Duplicate all `), meta);
+  dup.textContent = 'Duplicate all';
   dup.addEventListener('click', () => duplicateSelection(group));
   const ret = document.createElement('button');
-  ret.textContent = 'Return all to palette';
-  ret.addEventListener('click', () => returnGroup(group));
+  ret.textContent = 'Remove all';
+  ret.addEventListener('click', () => removeGroup(group));
   root.append(dup, ret);
-  groupDup = { btn: dup, meta };
-  refreshGroupPrice(group);
-}
-
-function refreshGroupPrice(group) {
-  const kinds = group.map((c) => c.kind);
-  const q = quoteAll(kinds);
-  groupDup.btn.disabled = !q.ok;
-  groupDup.btn.title = q.ok ? '' : `Needs ${q.sets} set${q.sets === 1 ? '' : 's'}`;
-  groupDup.meta.textContent = priceLabelAll(kinds);
 }
 
 export function refreshInspector() {
@@ -138,7 +152,7 @@ export function refreshInspector() {
     if (group) { root.hidden = false; buildGroup(group); return; }
     root.hidden = true;
   }
-  if (group) { refreshGroupPrice(group); return; }
+  if (group) return;
 
   const comp = G.selected && !G.selected.removed ? G.selected : null;
   if (comp !== shown) {
