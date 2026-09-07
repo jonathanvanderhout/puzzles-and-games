@@ -48,6 +48,28 @@
     #hud .big { font-size: 30px; font-weight: 600; letter-spacing: -.02em; line-height: 1; }
     #hud .big small { font-size: 13px; font-weight: 400; color: var(--dim); margin-left: 8px; letter-spacing: 0; }
     #hud .dim { color: var(--faint); margin-top: 6px; }
+    #hud .found { display: flex; align-items: center; gap: 10px; margin-top: 10px; color: var(--dim); }
+    #hud .found .bar { display: inline-block; width: 140px; height: 4px; border-radius: 2px; background: rgba(255,255,255,.12); overflow: hidden; }
+    #hud .found .bar i { display: block; height: 100%; background: var(--tool); transition: width .2s; }
+
+    /* ---- centre: the building is gone --------------------------------- */
+    #gameover {
+      position: fixed; left: 50%; top: 42%; transform: translate(-50%, -50%);
+      z-index: 5;
+      padding: 26px 34px;
+      background: var(--panel);
+      border-radius: var(--radius);
+      box-shadow: 0 10px 40px rgba(0,0,0,.45);
+      text-align: center;
+    }
+    #gameover .title { font-size: 22px; font-weight: 600; letter-spacing: -.01em; }
+    #gameover .desc { color: var(--dim); margin: 6px 0 16px; }
+    #gameover button {
+      background: var(--tool); color: var(--bg);
+      border: 0; border-radius: var(--radius);
+      padding: 9px 18px; font: inherit; font-weight: 600; cursor: pointer;
+    }
+    #gameover button:hover { opacity: .9; }
 
     /* ---- bottom-left: toolbar (home, clear loose, pause ships) --------- */
     #tools {
@@ -204,6 +226,11 @@
     <button id="pause-ships" type="button">Pause ships</button>
   </div>
   <div id="hint"></div>
+  <div id="gameover" hidden>
+    <div class="title">Building destroyed</div>
+    <div class="desc">The raiders have levelled the facility.</div>
+    <button id="restart" type="button">Start again</button>
+  </div>
   <div id="palette"></div>
   <div id="inspector" hidden></div>
   <div id="menu" hidden></div>

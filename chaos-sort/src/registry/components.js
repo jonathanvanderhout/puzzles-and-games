@@ -49,8 +49,12 @@
 //                            { key, label, type: 'select', options: [{ value, label }] }
 //                          `scale` maps inst value -> UI value (e.g. rad->deg).
 //                          Rotatable types get a Facing control for free.
+//   health               - optional hits it takes before it breaks (default
+//                          CONFIG.defense.componentHealth); only shaped types
+//                          can be hit at all
 //   tick(inst, sim)      - optional, called before every physics step.
-//                          `sim` = { objects, world, RAPIER, dt, time, burst }.
+//                          `sim` = { objects, world, RAPIER, dt, time, burst, fire }.
+//                          fire(x, y, angle, damage) launches a bullet (sim/bullets.js).
 //                          This is the whole "affect the simulation" hook.
 //                          Per-object transient state (cooldowns) belongs in
 //                          a module WeakMap, not on inst: inst is cloned on
@@ -609,5 +613,81 @@ registerComponentType({
       ctx.fillStyle = colorHex[inst.affects] || '#fff';
       ctx.beginPath(); ctx.arc(0, 0, 0.12 * S, 0, TAU); ctx.fill();
     }
+  },
+});
+
+// ---- turret ----------------------------------------------------------------
+// Anti-rock. Picks the nearest hostile object inside its range, swings the
+// barrel onto where that rock will be when the bullet gets there, and
+// fires at its rate while it has a bead. Bullets only hurt rocks. It has a
+// solid base, so a rock that reaches it breaks it like anything else.
+const TU = CONFIG.components.turret;
+const BL = CONFIG.defense.bullets;
+const turretState = new WeakMap();   // inst -> { cool }
+registerComponentType({
+  id: 'turret',
+  label: 'Turret',
+  description: 'Shoots incoming rocks.',
+  howItWorks: 'Tracks the nearest rock inside its range, aims ahead of it and fires. It takes '
+    + `${CONFIG.defense.rock.hp} hits to break a rock, and only rocks are hit. The barrel can only swing so fast, `
+    + 'so a wide range with a low fire rate leaves gaps; it cannot shoot the ships, only what they drop.',
+  shape: 'circle',
+  geom: { radius: TU.radius },
+  rotatable: false,             // it aims itself
+  friction: TU.friction,
+  restitution: TU.restitution,
+  defaults: { range: TU.range, fireRate: TU.fireRate, aim: -Math.PI / 2, flash: 0 },
+  settings: [
+    { key: 'range', label: 'Range', type: 'number', min: 2, max: TU.maxRange, step: 0.5, unit: 'm' },
+    { key: 'fireRate', label: 'Fire rate', type: 'number', min: 0.5, max: TU.maxFireRate, step: 0.5, unit: '/s' },
+  ],
+
+  tick(inst, sim) {
+    let st = turretState.get(inst);
+    if (!st) { st = { cool: 0 }; turretState.set(inst, st); }
+    st.cool = Math.max(0, st.cool - sim.dt);
+    inst.flash = Math.max(0, inst.flash - sim.dt * 6);
+
+    let target = null, bestD = inst.range;
+    for (const obj of sim.objects) {
+      if (obj.dead || obj.dragging || !obj.type.hostile) continue;
+      const t = obj.body.translation();
+      const d = Math.hypot(t.x - inst.x, t.y - inst.y);
+      if (d < bestD) { target = obj; bestD = d; }
+    }
+    if (!target) return;
+
+    // lead: aim where the rock will be when the bullet arrives (one pass is plenty)
+    const t = target.body.translation(), v = target.body.linvel();
+    const flight = bestD / BL.speed;
+    const ax = t.x + v.x * flight - inst.x, ay = t.y + v.y * flight - inst.y;
+    const want = Math.atan2(ay, ax);
+    const err = wrapAngle(want - inst.aim), step = TU.turnSpeed * sim.dt;
+    inst.aim = wrapAngle(inst.aim + (Math.abs(err) <= step ? err : Math.sign(err) * step));
+    if (Math.abs(err) > TU.aimTolerance || st.cool > 0) return;
+    const muzzle = TU.radius + 0.2;
+    sim.fire(inst.x + Math.cos(inst.aim) * muzzle, inst.y + Math.sin(inst.aim) * muzzle, inst.aim, TU.damage);
+    st.cool = 1 / inst.fireRate;
+    inst.flash = 1;
+  },
+
+  // the range, as a thin dashed ring: enough to plan overlap, not a wall of tint
+  drawUnder(ctx, inst, S) {
+    ctx.strokeStyle = CONFIG.render.toolField; ctx.lineWidth = Math.max(1, 0.05 * S);
+    ctx.setLineDash([0.4 * S, 0.4 * S]);
+    ctx.beginPath(); ctx.arc(0, 0, inst.range * S, 0, TAU); ctx.stroke();
+    ctx.setLineDash([]);
+  },
+
+  draw(ctx, inst, S) {
+    const r = TU.radius * S;
+    ctx.fillStyle = this.fill;
+    ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.fill();       // base
+    ctx.save(); ctx.rotate(inst.aim);
+    ctx.fillStyle = inst.flash > 0 ? mixHex(CONFIG.render.toolDim, '#ffffff', inst.flash * 0.7) : CONFIG.render.toolDim;
+    ctx.fillRect(0, -0.09 * S, (TU.radius + 0.28) * S, 0.18 * S); // barrel
+    ctx.restore();
+    ctx.fillStyle = CONFIG.render.toolDim;
+    ctx.beginPath(); ctx.arc(0, 0, r * 0.45, 0, TAU); ctx.fill(); // the mount
   },
 });

@@ -8,6 +8,10 @@ import { tickObjectDrag, tickReap, tickRememberPositions } from './sim/objects.j
 import { tickSatellite } from './sim/satellite.js';
 import { tickRings } from './sim/rings.js';
 import { tickShips } from './sim/ships.js';
+import { tickEnemies } from './sim/enemies.js';
+import { tickBullets } from './sim/bullets.js';
+import { tickImpacts } from './sim/impacts.js';
+import { tickBuilding } from './sim/building.js';
 import { tickComponents, settleComponents } from './sim/components.js';
 import { tickBins } from './sim/bins.js';
 import { tickParticles } from './sim/particles.js';
@@ -23,11 +27,15 @@ export function tick() {
   tickSatellite();         // drift around its home point
   tickRings(DT);           // belts refill
   tickShips(DT);           // ferry asteroids; unloading drops new objects
+  tickEnemies(DT);         // raiders fetch rocks and let them go over the grid
   tickObjectDrag(DT);      // steer the held object toward the cursor
-  tickComponents(DT);      // sync kinematic poses + run component effects
+  tickComponents(DT);      // sync kinematic poses + run component effects (turrets fire here)
+  tickBullets(DT);         // bullets fly and break rocks
   tickRememberPositions();
-  G.world.step();
+  G.world.step(G.eventQueue);
   settleComponents();      // hinged components: read back where the physics put them
+  tickImpacts();           // rocks that hit something explode and deal damage
+  tickBuilding(DT);
   tickBins(DT);
   tickReap();
   tickParticles(DT);

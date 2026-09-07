@@ -15,6 +15,12 @@
 // duplicate) happens to the whole group. A group keeps its layout while it
 // moves; turning a group turns each tile in place.
 //
+// Shift while dragging copies: every time the dragged tile(s) leave a cell
+// with shift held, a paid copy is left behind in it. So shift-drag a tile
+// one cell and you have duplicated it in place; keep going and you paint a
+// row. A shift press on a tile is only a click (toggle selection) until the
+// cursor leaves the cell, then it becomes a copy-drag.
+//
 // Nothing here pauses or steps the simulation. A drag only updates a
 // target pose; the sim tick moves the bodies while everything else keeps
 // running underneath.
@@ -102,18 +108,17 @@ function updatePointer(e) {
   [G.pointer.wx, G.pointer.wy] = screenToWorld(e.clientX, e.clientY);
 }
 
-// A tile is grabbed by the cell it was clicked in: each group member keeps
-// its cell offset from the cursor's cell for the whole drag, so the layout
-// travels intact. `fromCursor` = false pins the tile to the cursor's cell
+// A tile is grabbed by the cell it was clicked in (`anchor`): each group
+// member keeps its cell offset from that cell for the whole drag, so the
+// layout travels intact. Anchor null pins the tile to the cursor's cell
 // itself (a fresh tile from the palette).
-function startDrag(hit, fromCursor = true) {
+function startDrag(hit, anchor = cellOf(G.pointer.wx, G.pointer.wy)) {
   G.pointer.drag = hit;
   if (hit.kind === 'handle') return;          // the component stays put; only its handle moves
   if (hit.kind === 'component') {
-    const cur = cellOf(G.pointer.wx, G.pointer.wy);
     hit.group = groupOf(hit.ref).map((c) => {
       const k = cellOfComponent(c);
-      return { c, dc: fromCursor ? k.col - cur.col : 0, dr: fromCursor ? k.row - cur.row : 0 };
+      return { c, dc: anchor ? k.col - anchor.col : 0, dr: anchor ? k.row - anchor.row : 0 };
     });
     hit.blocked = null;                       // cells the group could not move into, for the renderer
   }
@@ -123,17 +128,17 @@ function startDrag(hit, fromCursor = true) {
 
 // Move a dragged group so the grabbed cell sits under the cursor, if every
 // member's cell is free and on the grid; otherwise refuse the whole move.
-function moveDragGroup(d) {
+// With shift held, the cells just vacated get paid copies (all or nothing).
+function moveDragGroup(d, copy) {
   const cur = cellOf(G.pointer.wx, G.pointer.wy);
   const members = d.group.map((g) => g.c);
   const targets = d.group.map((g) => ({ col: cur.col + g.dc, row: cur.row + g.dr }));
-  const ok = targets.every((t) => isFree(t.col, t.row, members));
-  if (ok) {
-    d.blocked = null;
-    d.group.forEach((g, i) => { const p = centerOf(targets[i].col, targets[i].row); g.c.inst.x = p.x; g.c.inst.y = p.y; });
-  } else {
-    d.blocked = targets;
-  }
+  if (!targets.every((t) => isFree(t.col, t.row, members))) { d.blocked = targets; return; }
+  d.blocked = null;
+  const from = members.map(cellOfComponent);
+  if (from.every((k, i) => k.col === targets[i].col && k.row === targets[i].row)) return;
+  d.group.forEach((g, i) => { const p = centerOf(targets[i].col, targets[i].row); g.c.inst.x = p.x; g.c.inst.y = p.y; });
+  if (copy && tryTakeAll(members.map((c) => c.kind))) duplicateComponents(members, from);
 }
 
 // Where the right button went down, so mouseup can tell a click from a pan.
@@ -149,7 +154,7 @@ export function beginPaletteDrag(kind) {
   const p = centerOf(cell.col, cell.row);
   const comp = placeComponent(kind, p.x, p.y);
   select([comp]);
-  startDrag({ kind: 'component', ref: comp }, false);
+  startDrag({ kind: 'component', ref: comp }, null);
   return comp;
 }
 
@@ -172,7 +177,9 @@ function onDown(e) {
     return;
   }
   if (hit.kind === 'component') {
-    if (e.shiftKey) { toggleSelected(hit.ref); return; }     // shift-click only edits the selection
+    // shift: a click toggles the selection, but if the cursor leaves the
+    // cell first it is a copy-drag instead; decide in onMove / onUp
+    if (e.shiftKey) { G.pointer.pendingShift = { ref: hit.ref, cell: cellOf(G.pointer.wx, G.pointer.wy) }; return; }
     if (!inGroup(hit.ref)) select([hit.ref]);               // clicking a group member keeps the group
   } else if (hit.kind !== 'handle') clearSelection();
   startDrag(hit);
@@ -187,8 +194,17 @@ function onMove(e) {
   updatePointer(e);
   const b = G.pointer.box;
   if (b) { b.x1 = G.pointer.wx; b.y1 = G.pointer.wy; G.pointer.hover = null; return; }
+  const ps = G.pointer.pendingShift;
+  if (ps) {
+    const k = cellOf(G.pointer.wx, G.pointer.wy);
+    if (k.col === ps.cell.col && k.row === ps.cell.row) return;
+    G.pointer.pendingShift = null;
+    if (ps.ref.removed) return;
+    if (!inGroup(ps.ref)) select([ps.ref]);
+    startDrag({ kind: 'component', ref: ps.ref }, ps.cell);
+  }
   const d = G.pointer.drag;
-  if (d?.kind === 'component') moveDragGroup(d);
+  if (d?.kind === 'component') moveDragGroup(d, e.shiftKey);
   else if (d?.kind === 'handle') { const p = snapToGrid(G.pointer.wx, G.pointer.wy); d.ref.def.handles[d.handle].set(d.ref.inst, p.x, p.y); }
   else if (d?.kind === 'satellite') setSatelliteHome(G.pointer.wx, G.pointer.wy);
   G.pointer.hover = d ? null : thingAt(G.pointer.wx, G.pointer.wy);
@@ -205,6 +221,11 @@ function onUp(e) {
       openContextMenu(rightDown.comp, e.clientX, e.clientY);
     }
     rightDown = null;
+  }
+  if (e.button === 0 && G.pointer.pendingShift) {
+    const ps = G.pointer.pendingShift;
+    G.pointer.pendingShift = null;
+    if (!ps.ref.removed) toggleSelected(ps.ref);            // never left the cell: a shift-click
   }
   if (e.button === 0 && G.pointer.box) {
     const b = G.pointer.box;
@@ -304,5 +325,5 @@ export function initPointer() {
   window.addEventListener('mouseup', onUp);
   cv.addEventListener('wheel', (e) => { closeContextMenu(); onWheel(e); }, { passive: false });
   window.addEventListener('keydown', onKey);
-  window.addEventListener('blur', () => { G.pointer.panning = false; G.pointer.box = null; });
+  window.addEventListener('blur', () => { G.pointer.panning = false; G.pointer.box = null; G.pointer.pendingShift = null; });
 }

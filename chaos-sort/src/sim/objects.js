@@ -1,28 +1,36 @@
-// Creating, destroying, dragging and reaping sortable objects. Everything
-// type-specific comes from the object's registry record. Nothing here
-// decides WHEN an object appears: ships unload into the satellite, and
-// sim/satellite.js calls spawnObject.
+// Creating, destroying, dragging and reaping objects: the sortable circles
+// and the enemy's rocks alike. Everything type-specific comes from the
+// object's registry record. Nothing here decides WHEN an object appears:
+// ships unload into the satellite (sim/satellite.js) and raiders let rocks
+// go (sim/enemies.js); both call spawnObject.
 import { CONFIG } from '../gameConfig.js';
 import { G } from '../state.js';
 import { shapeOf } from '../registry/shapes.js';
 import { burst } from './particles.js';
+import { claimBody, releaseBody } from './world.js';
 
-export function spawnObject(type, px, py) {
+export function spawnObject(type, px, py, vx = 0, vy = 0) {
   const R = G.RAPIER;
   const body = G.world.createRigidBody(
-    R.RigidBodyDesc.dynamic().setTranslation(px, py).setLinearDamping(type.linearDamping).setCcdEnabled(true),
+    R.RigidBodyDesc.dynamic().setTranslation(px, py).setLinvel(vx, vy).setLinearDamping(type.linearDamping).setCcdEnabled(true),
   );
-  const collider = G.world.createCollider(
-    shapeOf(type.shape).collider(R, type.geom)
-      .setDensity(type.density)
-      .setFriction(type.friction)
-      .setRestitution(type.restitution),
-    body,
-  );
+  const desc = shapeOf(type.shape).collider(R, type.geom)
+    .setDensity(type.density)
+    .setFriction(type.friction)
+    .setRestitution(type.restitution);
+  if (type.hostile) desc.setActiveEvents(R.ActiveEvents.COLLISION_EVENTS);   // a rock reports what it hits
+  const collider = G.world.createCollider(desc, body);
   const obj = { id: G.nextObjId++, type, body, collider, dragging: false, dead: false, heldBy: null,
+    hp: type.hp ?? 1,
     prev: { x: px, y: py } };   // position before the last step, for swept grab tests
+  claimBody(body, { kind: 'object', ref: obj });
   G.objects.push(obj);
   return obj;
+}
+
+// Where an object is right now; safe to call on a dead one (its body is gone).
+export function positionOf(obj) {
+  return obj.dead ? { ...obj.prev } : obj.body.translation();
 }
 
 export function destroyObject(obj, effect) {
@@ -32,11 +40,15 @@ export function destroyObject(obj, effect) {
   // removed Rapier body panics the wasm and poisons every later call
   if (G.pointer.drag?.ref === obj) G.pointer.drag = null;
   if (G.pointer.hover?.ref === obj) G.pointer.hover = null;
+  // effects: 'incinerate' (wrong bin), 'impact' (a rock landing), 'shot' (a turret kill), 'clear' (a set)
   if (effect) {
     const t = obj.body.translation();
-    burst(t.x, t.y, effect === 'incinerate' ? CONFIG.render.ember : obj.type.fill,
-      effect === 'incinerate' ? CONFIG.effects.incinerateParticles : CONFIG.effects.clearParticles);
+    obj.prev.x = t.x; obj.prev.y = t.y;
+    const hot = effect === 'incinerate' || effect === 'impact';
+    burst(t.x, t.y, hot ? CONFIG.render.ember : obj.type.fill,
+      hot ? CONFIG.effects.incinerateParticles : CONFIG.effects.clearParticles);
   }
+  releaseBody(obj.body);
   G.world.removeRigidBody(obj.body);
 }
 

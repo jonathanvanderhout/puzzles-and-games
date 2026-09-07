@@ -1,7 +1,8 @@
 // Renders the whole scene from G every frame. Flat fills only. Reads the
 // registries for shapes; never branches on a specific type id.
-// Order, back to front: stars, planet, rings, grid, fields, pad, satellite,
-// bins, components, objects, ships, particles, hover.
+// Order, back to front: stars, planet, rings, grid, fields, pad, building,
+// satellite, bins, components, objects, bullets, ships (and raiders),
+// particles, hover.
 import { CONFIG } from '../gameConfig.js';
 import { G } from '../state.js';
 import { ctx, W, H, S, cam, worldToScreen } from '../core.js';
@@ -86,6 +87,23 @@ function drawFloor() {
   ctx.fillRect(lx, ly, rx - lx, 1);
 }
 
+// The hall around the bins: a faint interior so it reads as a room, two
+// solid walls in the pad's ink. The interior flashes when a rock lands and
+// the wall tops warm toward ember as its health goes.
+function drawBuilding() {
+  const b = G.building, s = S(), floorY = CONFIG.world.floorY;
+  const [x0, top] = worldToScreen(b.x0, floorY - b.height), [x1, bot] = worldToScreen(b.x1, floorY);
+  ctx.fillStyle = b.flash > 0 ? hexAlpha(R.ember, 0.06 + 0.25 * b.flash) : R.building;
+  ctx.fillRect(x0, top, x1 - x0, bot - top);
+  const t = b.wallThickness * s, worn = 1 - b.hp / b.max;
+  ctx.fillStyle = R.ink;
+  ctx.fillRect(x0 - t / 2, top, t, bot - top);
+  ctx.fillRect(x1 - t / 2, top, t, bot - top);
+  ctx.fillStyle = worn > 0 ? hexAlpha(R.ember, 0.15 + worn * 0.7) : R.inkEdge;
+  ctx.fillRect(x0 - t / 2, top, t, Math.max(1, worn * 4));
+  ctx.fillRect(x1 - t / 2, top, t, Math.max(1, worn * 4));
+}
+
 // The build grid: faint lines over the tile area once a cell is wide enough
 // on screen to mean anything, a little brighter while a tile is in hand.
 function drawGrid() {
@@ -152,10 +170,21 @@ export function drawShipBody(c, def, ship, px) {
 
 function drawShips() {
   const s = S();
-  for (const ship of G.ships) {
+  for (const ship of [...G.ships, ...G.enemies]) {
     const px = Math.max(ship.type.minPixels, ship.type.size * s);
     withPose(ship.x, ship.y, ship.angle, () => drawShipBody(ctx, ship.type, ship, px));
   }
+}
+
+function drawBullets() {
+  const s = S(), r = Math.max(1.5, CONFIG.defense.bullets.radius * s);
+  ctx.fillStyle = R.bullet;
+  ctx.beginPath();
+  for (const b of G.bullets) {
+    const [sx, sy] = worldToScreen(b.x, b.y);
+    ctx.moveTo(sx + r, sy); ctx.arc(sx, sy, r, 0, TAU);
+  }
+  ctx.fill();
 }
 
 // A hull with two panels and a hopper mouth below. All ink; the only
@@ -240,7 +269,19 @@ function drawComponents() {
   const s = S();
   for (const c of G.components) {
     withPose(c.inst.x, c.inst.y, c.inst.angle, () => drawComponentBody(ctx, c.def, c.inst, s));
+    if (c.hp < c.maxHp) drawHealthBar(c.inst.x, c.inst.y + CELL / 2 - 0.1, CELL * 0.7, c.hp / c.maxHp, c.hit);
   }
+}
+
+// A thin bar below a damaged tile: what is left, in the tool tone, over a
+// faint track. Flashes on a fresh hit.
+function drawHealthBar(wx, wy, width, frac, hit = 0) {
+  const s = S(), [sx, sy] = worldToScreen(wx, wy);
+  const w = width * s, h = Math.max(2, 0.06 * s);
+  if (w < 6) return;
+  ctx.fillStyle = R.healthBack; ctx.fillRect(sx - w / 2, sy - h / 2, w, h);
+  ctx.fillStyle = hit > 0 ? mix(R.health, R.ember, hit) : R.health;
+  ctx.fillRect(sx - w / 2, sy - h / 2, w * frac, h);
 }
 
 // Exported so the palette can draw an icon with the same code.
@@ -368,10 +409,12 @@ export function render() {
   drawGrid();
   drawFields();
   drawFloor();
+  drawBuilding();
   drawSatellite();
   drawBins();
   drawComponents();
   drawObjects();
+  drawBullets();
   drawShips();
   drawParticles();
   drawHover();

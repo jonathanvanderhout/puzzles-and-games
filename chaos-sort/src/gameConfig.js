@@ -25,7 +25,7 @@ export const CONFIG = {
   // ---- world ------------------------------------------------------------
   world: {
     floorY: 0,                     // y of the floor's top surface
-    floorHalfWidth: 60,            // floor is wide but finite: no side walls (v0), things can roll off
+    floorHalfWidth: 24,            // the pad is exactly the grid's width (grid.halfCols × cell); things roll off the ends
     floorThickness: 1,
     floorFriction: 0.7,
     floorRestitution: 0.05,
@@ -80,6 +80,56 @@ export const CONFIG = {
     spawnWeight: 1,
   },
 
+  // ---- building ---------------------------------------------------------
+  // The hall that houses the bins: what the raiders are after. Its extent
+  // is derived from the bins (their span plus `margin` cells each side,
+  // snapped to grid lines); it is open on top so drops still reach the
+  // bins. A rock that reaches its floor, walls or bins is absorbed and
+  // takes health off it; at zero the game is over.
+  building: {
+    margin: 1,                     // cells of hall beyond the outermost bin walls
+    height: 4,                     // wall height, metres (bins are 2)
+    wallThickness: 0.3,
+    maxHealth: 20,
+  },
+
+  // ---- defence ----------------------------------------------------------
+  // Rocks are the enemy's asteroids: hostile objects. Only turrets (and,
+  // later, shields) can break one. A rock that hits a component damages it
+  // and carries on; one that reaches the building is absorbed there with
+  // damage; one that lands on bare pad just lies there until shot.
+  // Components have health too and break for good when it runs out.
+  defense: {
+    componentHealth: 3,            // hits a component takes before it breaks (per-type override: def.health)
+    componentHitCooldown: 0.5,     // seconds before the same rock can hurt the same component again (a rock bouncing in place)
+    rock: {
+      radius: 0.38,
+      density: 2,
+      hp: 2,                       // turret hits to break one
+      damage: 1,                   // health taken from whatever it lands on
+      fill: '#8b6a4a',             // brown, for now
+      mark: '#5e4630',
+    },
+    bullets: {
+      speed: 30,                   // m/s
+      life: 1.2,                   // seconds before a miss fades out
+      radius: 0.07,
+    },
+  },
+
+  // ---- enemies ----------------------------------------------------------
+  // Raiders: enemy ships that live in the belts, take a rock and drop it
+  // somewhere random above the building. The fleet grows over time.
+  enemies: {
+    graceSeconds: 15,              // no raiders before this
+    start: 1,                      // raiders once the grace period ends
+    addEvery: 45,                  // seconds between each extra raider
+    max: 8,
+    dropAltitude: 22,              // metres above the floor where rocks are let go
+    dropSpread: 1.0,               // drop x is anywhere within this fraction of the building's half-width, about its centre
+    dropSpeed: 4,                  // m/s downward when released
+  },
+
   // ---- satellite --------------------------------------------------------
   // The orbital processing station. Ships unload asteroids into it and it
   // drops them toward the facility below. It idles with a slow drift and
@@ -103,12 +153,14 @@ export const CONFIG = {
 
   // ---- bins -------------------------------------------------------------
   // One bin per colour, centred as a row on binsCenterX. Bins are real
-  // geometry (two walls on the floor); objects inside stay physical.
+  // geometry (two walls on the floor); objects inside stay physical. Each
+  // bin is nudged so its walls sit on grid lines: three cells wide, two
+  // tall by default (width = 3 × cell − wallThickness).
   bins: {
     centerX: 0,
     spacing: 5,                    // centre-to-centre
-    width: 2.4,                    // inner width, wall to wall
-    wallHeight: 1.6,
+    width: 2.84,                   // inner width, wall to wall
+    wallHeight: 2,
     wallThickness: 0.16,
     catchDepth: 0.35,              // object centre must be this far below the rim to count as "in"
     wallFriction: 0.4,
@@ -128,8 +180,10 @@ export const CONFIG = {
       bumper:  { start: 0, cost: 1 },
       spinner: { start: 0, cost: 2 },
       portal:  { start: 0, cost: 3 },
+      turret:  { start: 1, cost: 2 },
     },
     // Per ship type: how many you start with, and what one more costs.
+    // Hostile types are not listed here; they are never for sale.
     ships: {
       scout: { start: 1, cost: 3 },
     },
@@ -191,6 +245,12 @@ export const CONFIG = {
       dwell: 0.25,                 // seconds to load at the belt / unload at the satellite
       size: 1.1,                   // hull length, metres
       minPixels: 7,                // never drawn smaller than this when zoomed out
+    },
+    raider: {                      // the enemy's hauler (see CONFIG.enemies for the fleet)
+      speed: 120,
+      dwell: 0.6,
+      size: 1.3,
+      minPixels: 7,
     },
   },
 
@@ -276,6 +336,18 @@ export const CONFIG = {
       friction: 0.7,
       restitution: 0.2,
     },
+    turret: {
+      radius: 0.4,                 // the base; solid, so a rock can land on it and break it
+      range: 8,                    // metres; default, adjustable
+      maxRange: 16,
+      fireRate: 2,                 // shots per second; default, adjustable
+      maxFireRate: 6,
+      turnSpeed: 8,                // rad/s the barrel can swing
+      aimTolerance: 0.2,           // rad; fires once the barrel is this close to the lead
+      damage: 1,                   // per bullet (a rock has defense.rock.hp)
+      friction: 0.3,
+      restitution: 0.2,
+    },
     portal: {
       radius: 0.5,                 // entrance and exit rings
       exit: { dx: 4, dy: -2 },     // default exit offset from the entrance, in whole tiles (metres when cell = 1)
@@ -318,8 +390,9 @@ export const CONFIG = {
     stars: { layers: [3, 30, 300], density: 0.35, dot: 1, color: 'rgba(255,255,255,0.35)', fadeInPx: 14, fadeOutPx: 1400 },
     planet: '#21242c',
     ring: 'rgba(255,255,255,0.045)',  // the belt's band
-    ink: '#2e313a',                  // pad, bin walls, satellite
+    ink: '#2e313a',                  // pad, bin walls, building walls, satellite
     inkEdge: 'rgba(255,255,255,0.08)',
+    building: 'rgba(255,255,255,0.035)',   // the hall's interior, so it reads as a room
     grid: 'rgba(255,255,255,0.045)',     // build-grid lines, once a cell is at least gridFadeInPx wide
     gridDrag: 'rgba(255,255,255,0.1)',   // ...brighter while a tile is being dragged
     gridFadeInPx: 10,
@@ -327,7 +400,11 @@ export const CONFIG = {
     tool: '#e8e2d1',                 // components
     toolDim: '#b3ad9c',              // component detail (nozzle, etc.)
     toolField: 'rgba(232,226,209,0.06)',
-    ember: '#ff8c42',                // incineration
+    ember: '#ff8c42',                // incineration, impacts
+    enemy: '#b8543a',                // raider hulls
+    bullet: '#fff3d6',
+    health: '#e8e2d1',               // component / building health bars
+    healthBack: 'rgba(255,255,255,0.12)',
     text: 'rgba(255,255,255,0.7)',
     hover: 'rgba(255,255,255,0.28)',
     selected: 'rgba(255,255,255,0.9)',
@@ -343,6 +420,7 @@ export const HINT_LINES = [
   ['drag', 'move tile'],
   ['drag space', 'box select'],
   ['shift-click', 'add to selection'],
+  ['shift-drag', 'drag a copy · paint copies'],
   ['D', 'duplicate'],
   ['right-drag', 'pan'],
   ['wheel', 'zoom · turn over a tile'],

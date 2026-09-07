@@ -5,13 +5,16 @@
 // Rules:
 //   object whose sortKey matches enters the region  -> held (stays as an object)
 //   object with a different sortKey enters           -> incinerated
+//   a rock falls in                                   -> the building takes its damage
 //   held object leaves the region (e.g. dragged out) -> no longer held
 //   every bin holds >= 1                             -> one from each clears,
 //                                                       +1 spendable set
 import { CONFIG } from '../gameConfig.js';
 import { G } from '../state.js';
-import { worldGroups } from './world.js';
+import { worldGroups, claimBody } from './world.js';
 import { destroyObject } from './objects.js';
+import { damageBuilding } from './building.js';
+import { CELL } from '../grid.js';
 
 export function initBins() {
   const R = G.RAPIER;
@@ -21,9 +24,11 @@ export function initBins() {
   const floorY = CONFIG.world.floorY;
 
   G.bins = colors.map((c, i) => {
-    const x = startX + i * B.spacing;
+    const halfW = B.width / 2 + B.wallThickness / 2;      // centre to wall centre
+    // nudge so the left wall's centre lands on a grid line (the right one follows if width fits the grid)
+    const raw = startX + i * B.spacing;
+    const x = Math.round((raw - halfW) / CELL) * CELL + halfW;
     const body = G.world.createRigidBody(R.RigidBodyDesc.fixed().setTranslation(x, floorY));
-    const halfW = B.width / 2 + B.wallThickness / 2;
     for (const side of [-1, 1]) {
       G.world.createCollider(
         R.ColliderDesc.cuboid(B.wallThickness / 2, B.wallHeight / 2)
@@ -33,7 +38,7 @@ export function initBins() {
         body,
       );
     }
-    return {
+    const bin = {
       id: i,
       sortKey: c.key,
       label: c.label,
@@ -46,6 +51,8 @@ export function initBins() {
       flash: 0,          // incineration flash, visual only
       pulse: 0,          // set-clear pulse, visual only
     };
+    claimBody(body, { kind: 'bin', ref: bin });
+    return bin;
   });
 }
 
@@ -70,6 +77,10 @@ export function tickBins(dt) {
     if (!bin) { obj.heldBy = null; continue; }
     if (bin.sortKey === obj.type.sortKey) {
       if (obj.heldBy !== bin) { obj.heldBy = bin; obj.enteredAt = G.time; }
+    } else if (obj.type.hostile) {
+      bin.flash = 1;
+      damageBuilding(obj.type.damage);
+      destroyObject(obj, 'impact');
     } else {
       bin.flash = 1;
       G.incinerated++;

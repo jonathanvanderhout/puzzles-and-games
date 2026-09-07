@@ -1,5 +1,5 @@
 // Places, moves and drives component instances. The `sim` context handed
-// to def.tick is { objects, world, RAPIER, dt, time, burst }. Generic over the registry:
+// to def.tick is { objects, world, RAPIER, dt, time, burst, fire }. Generic over the registry:
 // any type with a shape gets a kinematic body that is re-synced from its
 // instance pose every tick (so dragging/rotating it live just works and the
 // running simulation collides with it correctly); any type with a tick()
@@ -21,6 +21,8 @@ import { CONFIG } from '../gameConfig.js';
 import { burst } from './particles.js';
 import { dropFromSelection } from '../selection.js';
 import { snapToGrid, quantizeAngle, centerOf, cellOfComponent, planCopyCells } from '../grid.js';
+import { claimBody, releaseBody } from './world.js';
+import { fireBullet } from './bullets.js';
 
 function geomKey(def, inst) {
   return def.geomOf ? JSON.stringify(def.geomOf(inst)) : '';
@@ -61,7 +63,9 @@ export function placeComponent(kind, x, y, angle = 0) {
   const def = COMPONENT_TYPES[kind];
   const p = snapToGrid(x, y);
   const inst = createInstance(kind, p.x, p.y, quantizeAngle(angle));
-  const comp = { id: G.nextCompId++, kind, def, inst, body: null, collider: null, anchor: null, joint: null, dragging: false, geomKey: '' };
+  const maxHp = def.health ?? CONFIG.defense.componentHealth;
+  const comp = { id: G.nextCompId++, kind, def, inst, body: null, collider: null, anchor: null, joint: null, dragging: false, geomKey: '',
+    hp: maxHp, maxHp, hit: 0 };   // hit: a brief flash after taking damage, visual only
 
   if (def.shape) {
     const R = G.RAPIER, pose = bodyPoseOf(def, inst);
@@ -70,6 +74,7 @@ export function placeComponent(kind, x, y, angle = 0) {
       R.RigidBodyDesc.kinematicPositionBased().setTranslation(pose.x, pose.y).setRotation(pose.angle),
     );
     buildCollider(comp);
+    claimBody(comp.body, { kind: 'component', ref: comp });
   }
   G.components.push(comp);
   return comp;
@@ -100,15 +105,28 @@ export function removeComponent(comp) {
   if (G.pointer.hover?.ref === comp) G.pointer.hover = null;
   comp.removed = true;
   dropFromSelection(comp);
-  if (comp.body) G.world.removeRigidBody(comp.body);      // takes its collider and joint with it
+  if (comp.body) { releaseBody(comp.body); G.world.removeRigidBody(comp.body); }   // takes its collider and joint with it
   if (comp.anchor) G.world.removeRigidBody(comp.anchor);
   comp.body = comp.anchor = comp.joint = null;
   G.components = G.components.filter((c) => c !== comp);
 }
 
+// A rock landed on it. Below zero it breaks for good: gone from the world,
+// not back to the palette.
+export function damageComponent(comp, amount) {
+  if (comp.removed) return;
+  comp.hp -= amount;
+  comp.hit = 1;
+  if (comp.hp > 0) return;
+  burst(comp.inst.x, comp.inst.y, comp.def.fill, CONFIG.effects.incinerateParticles);
+  G.componentsLost++;
+  removeComponent(comp);
+}
+
 export function tickComponents(dt) {
-  const sim = { objects: G.objects, world: G.world, RAPIER: G.RAPIER, dt, time: G.time, burst };
+  const sim = { objects: G.objects, world: G.world, RAPIER: G.RAPIER, dt, time: G.time, burst, fire: fireBullet };
   for (const comp of G.components) {
+    comp.hit = Math.max(0, comp.hit - dt * 3);
     if (comp.body) {
       if (comp.def.geomOf && geomKey(comp.def, comp.inst) !== comp.geomKey) buildCollider(comp);
       const pose = bodyPoseOf(comp.def, comp.inst);

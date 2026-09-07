@@ -8,6 +8,8 @@
 //   dwell                  - seconds spent loading at the belt and again unloading
 //   size                   - hull length in metres (also the hit radius)
 //   minPixels              - drawn no smaller than this so it stays visible zoomed out
+//   hostile                - true for the enemy's ships (sim/enemies.js runs them,
+//                            the palette never lists them)
 //   chooseRing(ship, rings)- optional: which ring to harvest next (default: nearest with stock)
 //   draw(ctx, ship, px)    - optional custom renderer in the ship's local frame
 //                            (+x is forward, px = hull length in pixels)
@@ -45,4 +47,12 @@ registerShipType({
   id: 'scout',
   label: 'Scout',
   description: 'A small hauler. Carries one asteroid at a time.',
+});
+
+registerShipType({
+  id: 'raider',
+  label: 'Raider',
+  description: 'An enemy hauler. Fetches a rock from a belt and drops it on the facility.',
+  hostile: true,
+  fill: CONFIG.render.enemy,
 });
