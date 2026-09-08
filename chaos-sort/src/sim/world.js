@@ -24,11 +24,21 @@ export function initWorld(RAPIER) {
   const floor = G.world.createRigidBody(
     RAPIER.RigidBodyDesc.fixed().setTranslation(0, w.floorY + w.floorThickness / 2),
   );
-  G.world.createCollider(
+  floorCollider = G.world.createCollider(
     RAPIER.ColliderDesc.cuboid(w.floorHalfWidth, w.floorThickness / 2)
       .setFriction(w.floorFriction)
       .setRestitution(w.floorRestitution)
       .setCollisionGroups(worldGroups()),
     floor,
   );
+  setFloor(true);
+}
+
+let floorCollider = null;
+
+// The world floor is the workshop's; a level brings its own ground and
+// switches it off, so a vehicle that drives off the map really falls.
+export function setFloor(on) {
+  G.floorOn = !!on;
+  if (floorCollider) floorCollider.setEnabled(G.floorOn);
 }

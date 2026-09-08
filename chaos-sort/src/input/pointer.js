@@ -36,10 +36,11 @@ import { releaseFollow } from '../camera.js';
 import { placeComponent, removeComponent, duplicateComponents, planDuplicate } from '../sim/components.js';
 import { select, toggleSelected, addToSelection, clearSelection, inGroup, groupOf, componentsInRect } from '../selection.js';
 import { beginObjectDrag, endObjectDrag } from '../sim/objects.js';
-import { togglePlay } from '../sim/ship.js';
+import { requestPlay } from '../level.js';
 import { isCapturing } from './keys.js';
 import { openContextMenu, closeContextMenu } from '../ui/menu.js';
-import { doSave } from '../ui/hud.js';
+import { doSave, say } from '../ui/hud.js';
+import { canAddParts, noteEdit } from '../level.js';
 import { handleRadiusPx } from '../render/draw.js';
 import { shapeOf } from '../registry/shapes.js';
 import { quantizeFor, turnsOf, cellOf, cellOfComponent, centerOf, isFree, nearestFreeCell, occupant, snapToGrid } from '../grid.js';
@@ -60,13 +61,14 @@ function handleAt(wx, wy) {
 
 // The tile in the cell under the cursor wins; otherwise anything whose
 // shape reaches out of its cell (a spinner's bar, a gate's arm).
+// A level's own tiles are locked: scenery, not for grabbing.
 function topComponentAt(wx, wy) {
   const k = cellOf(wx, wy);
   const inCell = occupant(k.col, k.row);
-  if (inCell && !inCell.inPlay) return inCell;
+  if (inCell && !inCell.inPlay && !inCell.locked) return inCell;
   for (let i = G.components.length - 1; i >= 0; i--) {
     const c = G.components[i];
-    if (c.inPlay) continue;                    // the vehicle is not for grabbing mid-run
+    if (c.inPlay || c.locked) continue;        // the vehicle is not for grabbing mid-run
     if (c.def.hitTest(c.inst, wx, wy)) return c;
   }
   return null;
@@ -145,7 +147,8 @@ function moveDragGroup(d, copy) {
   const from = members.map(cellOfComponent);
   if (from.every((k, i) => k.col === targets[i].col && k.row === targets[i].row)) return;
   d.group.forEach((g, i) => { const p = centerOf(targets[i].col, targets[i].row); g.c.inst.x = p.x; g.c.inst.y = p.y; });
-  if (copy) duplicateComponents(members, from);
+  noteEdit();
+  if (copy && canAddParts(members)) duplicateComponents(members, from);
 }
 
 // Where the right button went down, so mouseup can tell a click from a pan.
@@ -155,9 +158,10 @@ let rightDown = null;
 // cursor and is immediately being dragged, so click-and-drop is one
 // gesture. null (and nothing placed) when the grid is full.
 export function beginPaletteDrag(kind) {
+  if (!canAddParts([{ kind }])) { say('None of those left on the bench'); return null; }
   const k = cellOf(G.pointer.wx, G.pointer.wy);
   const cell = nearestFreeCell(k.col, k.row);
-  if (!cell) return null;
+  if (!cell) { say('No room on the bench'); return null; }
   const p = centerOf(cell.col, cell.row);
   const comp = placeComponent(kind, p.x, p.y);
   select([comp]);
@@ -275,8 +279,9 @@ function rotateBy(comp, steps) {
 // the originals, ready to be dragged into place.
 export function duplicateSelection(comps = G.selection) {
   if (comps.length === 0) return null;
+  if (!canAddParts(comps)) { say('Not enough parts left on the bench'); return null; }
   const cells = planDuplicate(comps);
-  if (!cells) return null;
+  if (!cells) { say('No room on the bench'); return null; }
   const copies = duplicateComponents(comps, cells);
   select(copies);
   return copies;
@@ -311,7 +316,8 @@ function onKey(e) {
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLButtonElement) return;
   if (isCapturing()) return;                  // the inspector is listening for a binding
   if ((e.ctrlKey || e.metaKey) && e.code === 'KeyS') { e.preventDefault(); doSave(); return; }
-  if (e.code === CONFIG.ship.playKey) { e.preventDefault(); togglePlay(); return; }
+  if (G.mode === 'menu') return;              // the work-order board has the keyboard
+  if (e.code === CONFIG.ship.playKey) { e.preventDefault(); requestPlay(); return; }
   if (e.key === 'Escape') { closeContextMenu(); return; }
   if (e.key === 'h' || e.key === 'H') { goHome(); return; }
   if (G.playing) return;                      // letters are the ship's while driving

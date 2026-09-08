@@ -48,8 +48,9 @@ export function dropFromSelection(comp) {
   if (isSelected(comp)) select(G.selection.filter((c) => c !== comp));
 }
 
-// Components whose origin lies inside the world-space rectangle.
+// Components whose origin lies inside the world-space rectangle. A level's
+// own tiles are locked: they are scenery, never selected.
 export function componentsInRect(x0, y0, x1, y1) {
   const lx = Math.min(x0, x1), hx = Math.max(x0, x1), ly = Math.min(y0, y1), hy = Math.max(y0, y1);
-  return G.components.filter((c) => c.inst.x >= lx && c.inst.x <= hx && c.inst.y >= ly && c.inst.y <= hy);
+  return G.components.filter((c) => !c.locked && c.inst.x >= lx && c.inst.x <= hx && c.inst.y >= ly && c.inst.y <= hy);
 }

@@ -13,6 +13,8 @@ import { tickCamera } from './camera.js';
 import { render } from './render/draw.js';
 import { refreshHud } from './ui/hud.js';
 import { refreshInspector } from './ui/inspector.js';
+import { tickLevel } from './level.js';
+import { refreshResults } from './ui/results.js';
 import { cv } from './core.js';
 
 const DT = CONFIG.physics.dt;
@@ -28,6 +30,7 @@ export function tick() {
   tickReap();
   tickParticles(DT);
   tickCamera(DT);          // the view rides the vehicle while playing
+  tickLevel(DT);           // a job's verdict: flag reached, or machine lost
   G.time += DT; G.ticks++;
 }
 
@@ -42,6 +45,7 @@ function frame(now) {
   render();
   refreshHud();
   refreshInspector();
+  refreshResults();
   cv.className = G.pointer.panning ? 'panning' : G.pointer.drag ? 'grabbing' : G.pointer.hover ? 'grab' : '';
   requestAnimationFrame(frame);
 }

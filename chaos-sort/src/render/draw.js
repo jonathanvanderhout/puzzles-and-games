@@ -89,12 +89,42 @@ function drawFloor() {
   ctx.fillRect(lx, ly, rx - lx, 1);
 }
 
+// The bench: the cells a job lets the player build in, hatched and edged in
+// paper so it reads as a drawing on the dark, with its name on the top edge.
+function drawZone() {
+  const z = G.level?.zone;
+  if (!z) return;
+  const s = S();
+  const [x0, y0] = worldToScreen(z.col0 * CELL, (z.row0) * CELL + CONFIG.world.floorY);
+  const [x1, y1] = worldToScreen((z.col1 + 1) * CELL, (z.row1 + 1) * CELL + CONFIG.world.floorY);
+  if (x1 < 0 || y1 < 0 || x0 > W || y0 > H) return;
+  ctx.save();
+  ctx.fillStyle = R.zoneFill; ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+  ctx.beginPath(); ctx.rect(x0, y0, x1 - x0, y1 - y0); ctx.clip();
+  ctx.strokeStyle = R.zoneHatch; ctx.lineWidth = 1;
+  const step = Math.max(8, 0.5 * s);
+  ctx.beginPath();
+  for (let x = x0 - (y1 - y0); x < x1; x += step) { ctx.moveTo(x, y1); ctx.lineTo(x + (y1 - y0), y0); }
+  ctx.stroke();
+  ctx.restore();
+  ctx.strokeStyle = R.zone; ctx.lineWidth = 1.5; ctx.setLineDash([6, 5]);
+  ctx.strokeRect(x0 + 0.5, y0 + 0.5, x1 - x0 - 1, y1 - y0 - 1);
+  ctx.setLineDash([]);
+  if (x1 - x0 > 60) {
+    ctx.fillStyle = R.zone; ctx.font = '600 10px "IBM Plex Mono", ui-monospace, monospace';
+    ctx.textBaseline = 'bottom'; ctx.textAlign = 'left';
+    ctx.fillText('BENCH', x0 + 6, y0 - 3);
+  }
+}
+
 // The build grid: faint lines over the tile area once a cell is wide enough
 // on screen to mean anything, a little brighter while a tile is in hand.
 function drawGrid() {
   const s = S(), px = CELL * s;
   if (px < R.gridFadeInPx) return;
-  const b = gridBounds();
+  const z = G.level?.zone;
+  // in a job the grid is the bench, nothing more: the level is a drawing, not a grid
+  const b = z ? { x0: z.col0 * CELL, x1: (z.col1 + 1) * CELL, y0: z.row0 * CELL + CONFIG.world.floorY, y1: (z.row1 + 1) * CELL + CONFIG.world.floorY } : gridBounds();
   const [x0, y0] = worldToScreen(b.x0, b.y0), [x1, y1] = worldToScreen(b.x1, b.y1);
   if (x1 < 0 || y1 < 0 || x0 > W || y0 > H) return;
   const dragging = G.pointer.drag?.kind === 'component';
@@ -277,9 +307,10 @@ export function render() {
   ctx.fillRect(0, 0, W, H);
   drawStars();
   drawPlanet();
+  drawZone();
   drawGrid();
   drawFields();
-  drawFloor();
+  if (G.floorOn) drawFloor();
   drawComponents();
   drawObjects();
   drawParticles();

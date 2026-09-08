@@ -21,7 +21,10 @@ import { shapeOf } from '../registry/shapes.js';
 import { CONFIG } from '../gameConfig.js';
 import { burst } from './particles.js';
 import { dropFromSelection } from '../selection.js';
-import { snapToGrid, quantizeFor, centerOf, cellOfComponent, planCopyCells } from '../grid.js';
+import { snapToGrid, quantizeFor, centerOf, cellOf, cellOfComponent, planCopyCells } from '../grid.js';
+
+// the centre of whatever cell holds the point, bench zone or not
+function centerOfPoint(x, y) { const k = cellOf(x, y); return centerOf(k.col, k.row); }
 import { spawnObject, destroyObject } from './objects.js';
 import { shipObjects, releasePart, partInCell } from './ship.js';
 import { planMerges } from './merge.js';
@@ -85,11 +88,14 @@ const wrapAngle = (a) => { while (a > Math.PI) a -= Math.PI * 2; while (a <= -Ma
 // A new tile at the cell containing (x, y): the pose is snapped to the cell
 // centre and one of the eight directions. Occupancy is the caller's job
 // (input/pointer.js and duplicateComponents below pick free cells).
-export function placeComponent(kind, x, y, angle = 0) {
+// `locked` marks a tile as the level's own (src/level.js): drawn and
+// simulated like any other, but the player cannot select, move or remove it.
+export function placeComponent(kind, x, y, angle = 0, locked = false) {
   const def = COMPONENT_TYPES[kind];
-  const p = snapToGrid(x, y);
+  const p = locked ? centerOfPoint(x, y) : snapToGrid(x, y);
   const inst = createInstance(kind, p.x, p.y, quantizeFor(def, angle));
   const comp = { id: G.nextCompId++, kind, def, inst, body: null, collider: null, anchor: null, joint: null, dragging: false, geomKey: '',
+    locked,
     inPlay: null,     // set by sim/ship.js while this tile is part of the live vehicle
     mergeId: null };  // set by syncMerges when this tile is part of a joined run
   rebuildTileBody(comp);

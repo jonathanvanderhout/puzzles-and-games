@@ -13,6 +13,16 @@ export const G = {
   selected: null,        // the one selected component (inspector), null when 0 or 2+ (see selection.js)
   selection: [],         // every selected component; box select / shift-click build it
 
+  // Where the player is (src/level.js owns the transitions):
+  //   'menu'      the work-order board is up; nothing on the grid
+  //   'level'     a job: locked level tiles, a bench zone the player builds in, a goal, a budget of parts
+  //   'workshop'  the free bench: every tile is the player's, the world floor is on, designs save to one slot
+  mode: 'menu',
+  level: null,           // the loaded job: { def, zone: { col0, col1, row0, row1 }, bounds, budget } (level.js)
+  run: null,             // this run's verdict: { result: 'win'|'fail'|null, time, at } (level.js)
+  home: { x: 0, y: -7, zoom: 1 },   // where Home / H puts the camera (a level fits itself here on load)
+  floorOn: true,         // the world's own floor is there (the workshop); a level brings its own ground
+
   playing: false,        // Play: ship parts are a live vehicle (sim/ship.js); Stop: they are tiles again
   playTime: 0,           // seconds since Play was pressed
   goalReached: false,    // a ship part touched a goal tile this run

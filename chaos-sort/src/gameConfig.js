@@ -421,6 +421,18 @@ export const CONFIG = {
     },
   },
 
+  // ---- levels (jobs) ----------------------------------------------------
+  // See src/levels/levels.js for the jobs themselves and src/level.js for
+  // how one is run.
+  levels: {
+    unlockAll: false,              // true: every job on the board is open from the start
+    homeMaxZoom: 1.2,              // a small level is framed no closer than this
+    viewInsets: { left: 330, right: 230, top: 0, bottom: 90 },   // screen px under the UI, left out of the framing
+    fallLimit: 15,                 // metres past the map's floor line (or over its top) at which a run is lost
+    timeLimit: 180,                // seconds a run may take before it is called
+    resultsDelay: 0.7,             // seconds after the verdict before the slip comes up (let the win land)
+  },
+
   // ---- input ------------------------------------------------------------
   input: {
     grabPadding: 0.15,             // extra metres of forgiveness when picking up dropped shapes
@@ -475,6 +487,10 @@ export const CONFIG = {
     handle: '#e8e2d1',               // handles on a selected component
     marquee: 'rgba(255,255,255,0.55)',
     marqueeFill: 'rgba(255,255,255,0.05)',
+    // the bench: the cells a job lets the player build in
+    zone: 'rgba(239,231,211,0.55)',
+    zoneFill: 'rgba(239,231,211,0.035)',
+    zoneHatch: 'rgba(239,231,211,0.07)',
   },
 };
 
@@ -482,16 +498,13 @@ export const CONFIG = {
 // wording changes don't touch code.
 export const HINT_LINES = [
   ['space', 'play / stop'],
-  ['ctrl-S', 'save design'],
-  ['drag', 'move tile'],
+  ['drag', 'move'],
+  ['shift-drag', 'copy'],
   ['drag space', 'box select'],
-  ['shift-click', 'add to selection'],
-  ['shift-drag', 'drag a copy · paint copies'],
   ['D', 'duplicate'],
+  ['Q / E · wheel', 'turn'],
+  ['del', 'remove'],
   ['right-drag', 'pan'],
-  ['wheel', 'zoom · turn over a tile'],
-  ['Q / E', 'turn 45°'],
-  ['del', 'remove tile'],
-  ['right-click', 'tile menu'],
-  ['H', 'home view'],
+  ['wheel', 'zoom'],
+  ['H', 'home'],
 ];

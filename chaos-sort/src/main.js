@@ -11,9 +11,12 @@ import { initWorld } from './sim/world.js';
 import { initKeys } from './input/keys.js';
 import { initPointer } from './input/pointer.js';
 import { initPalette } from './ui/palette.js';
-import { initHud } from './ui/hud.js';
+import { initHud, say } from './ui/hud.js';
 import { startLoop } from './loop.js';
-import { loadDesign } from './design.js';
+import { initBoard, showBoard } from './ui/board.js';
+import { initResults } from './ui/results.js';
+import { initShips } from './ui/ships.js';
+import { openMenu } from './level.js';
 
 await RAPIER.init();
 initWorld(RAPIER);
@@ -21,8 +24,13 @@ initKeys();
 initPointer();
 initPalette();
 initHud();
-loadDesign();            // pick up where you left off, if there is a saved design
+initBoard();
+initResults();
+initShips(say);
+openMenu();              // the board of work orders is the front door
+showBoard();
 startLoop();
+window.addEventListener('beforeunload', () => openMenu());   // stash the bench on the way out
 
 // handy for poking at things from the console
 window.G = G;

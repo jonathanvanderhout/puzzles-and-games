@@ -57,7 +57,17 @@ export function centerOf(col, row) {
 export function inGrid(col, row) {
   return col >= -GR.halfCols && col < GR.halfCols && row >= -GR.rows && row < 0;
 }
+// Where the player may put a tile. In a level that is the bench zone only;
+// in the workshop it is the whole grid. Level tiles are placed by the
+// loader, which does not ask.
+export function placeable(col, row) {
+  if (!inGrid(col, row)) return false;
+  const z = G.level?.zone;
+  return !z || (col >= z.col0 && col <= z.col1 && row >= z.row0 && row <= z.row1);
+}
 export function clampCell(col, row) {
+  const z = G.level?.zone;
+  if (z) return { col: Math.max(z.col0, Math.min(z.col1, col)), row: Math.max(z.row0, Math.min(z.row1, row)) };
   return {
     col: Math.max(-GR.halfCols, Math.min(GR.halfCols - 1, col)),
     row: Math.max(-GR.rows, Math.min(-1, row)),
@@ -84,7 +94,7 @@ export function occupant(col, row, ignore = []) {
   return null;
 }
 export function isFree(col, row, ignore = []) {
-  return inGrid(col, row) && !occupant(col, row, ignore);
+  return placeable(col, row) && !occupant(col, row, ignore);
 }
 
 // The free cell nearest (col, row), searching outward ring by ring. null

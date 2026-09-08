@@ -1,14 +1,66 @@
 # Ship Shop
 
-Desktop-only 2D physics vehicle-building puzzle (Vite + Rapier2D). Lay ship
-parts and level pieces as tiles on a grid, press Play, and drive what you
-built with the keyboard. The puzzle is to make a vehicle that can get from
-where it stands to the goal flag across whatever the level throws at it.
+Desktop-only 2D physics vehicle-building puzzle (Vite + Rapier2D). The shop
+hands out work orders: each one is a drawn level with a flag, a bench you
+may build on, and a budget of parts. Build a machine from the parts, press
+Play, drive it to the flag with the keyboard; your time is scored against
+par. Think Poly Bridge, except you build the thing that drives, not the
+thing it drives over.
 
 ```
 npm install
 npm run dev
+node _leveltest.mjs      # every job parses and its reference solution reaches the flag
+node _simtest.mjs        # the sim layer (fusing, gyro, hover, belts, crushers...)
 ```
+
+## The jobs
+
+`src/levels/levels.js` is the list of work orders, in the order the board
+hands them out (the next one opens when the one before it is done;
+`CONFIG.levels.unlockAll` opens the lot). A job is:
+
+- `map` — an ASCII drawing, one character per cell, parsed by
+  `src/levels/parse.js`. The bottom line sits on the floor line and the map
+  is centred on x = 0. `#` block, `/` `\` 45° ramps, `l h` / `L H` the two
+  halves of a shallow slope, `=` `-` slabs, `G` goal, `>` `<` belts, `v`
+  crusher, `s` saw, `P` pendulum, and so on; `b` marks the bench. A level
+  can add or override characters with `legend: { v: { kind: 'crusher',
+  stroke: 3 } }` — every key besides `kind`/`angle` lands on the tile's
+  settings.
+- `parts` — the bench: `{ body: 6, wheel: 4 }` is which parts the shop
+  issues and how many. The shelf on the right shows what is left.
+- `par` — seconds. `brief` is the card on the board, `hint` the note on the
+  work-order tag while building.
+- `solution` — a machine known to finish the job, in the blueprint frame
+  (cells from the bench's bottom-left), and the keys to hold.
+  `node _leveltest.mjs` builds and drives it, so a level cannot quietly
+  become impossible. Run it after touching a map or a part's physics.
+
+The level's own tiles are placed `locked` (`src/level.js`): simulated and
+drawn like anything else, never selectable. The player can only put tiles
+inside the bench (`grid.placeable`), and only parts the job issues, up to
+the budget (`level.canAddParts`). A run ends when any part of the vehicle
+enters a goal tile (win) or the vehicle leaves the map (lost); the sim keeps
+running under the results slip.
+
+## Ships apart from levels
+
+A ship is the player's parts with their settings and keys, in cells counted
+from the bench's bottom-left corner (`src/blueprint.js`). That frame is what
+lets a machine move between jobs: each job remembers what was on its bench
+(`shipshop.ship.<id>`), and the **Ships** button keeps named blueprints
+(`shipshop.blueprints`) that can be dropped onto any bench — parts the job
+does not issue, or has run out of, are left out and counted. Progress
+(done, best time) is `shipshop.progress`.
+
+## The free bench
+
+**Free bench** on the board is the workshop: every part and every level
+piece, no bench, no budget, the world floor on, and Save / Load / New on one
+design slot (`src/design.js`). It is where levels get prototyped.
+
+## The tiles
 
 ## How it plays
 
@@ -81,15 +133,18 @@ The simulation never pauses. Dragging, placing, turning, panning, zooming
 all happen against the running world; Play only changes what the ship
 parts are.
 
-Save (Ctrl-S) keeps the whole design, every tile with its settings and
-keys, in localStorage (`src/design.js`, one slot); it is restored on the
-next visit. Load brings it back after you have changed things; New clears
-the grid. The saved JSON is the shape a level file will take.
+In the workshop, Save (Ctrl-S) keeps the whole design, every tile with its
+settings and keys, in localStorage (`src/design.js`, one slot). Load brings
+it back after you have changed things; New clears the grid.
 
 ## Where things live
 
 | Want to…                                    | Open                          |
 |---------------------------------------------|-------------------------------|
+| add or change a job (map, bench, par, hint) | `src/levels/levels.js`, legend in `src/levels/parse.js` |
+| change how a job is loaded, judged, unlocked | `src/level.js` (`CONFIG.levels` for the numbers) |
+| change how ships are saved between jobs     | `src/blueprint.js` |
+| restyle the board, the tags, the slip       | `index.html` (all the CSS), `src/ui/board.js`, `src/ui/results.js`, `src/ui/ships.js` |
 | change any number (gravity, wheel speed, grid size, colours…) | `src/gameConfig.js` |
 | resize the build grid (cell size, extent)   | `CONFIG.grid` (and `CONFIG.world.floorHalfWidth` to match) |
 | tune how tiles become a vehicle (welding, friction, the Play key) | `CONFIG.ship` |
@@ -110,9 +165,14 @@ say. Run it after touching `sim/` or a component's physics.
 
 Layers: `registry/` (pure definitions, no Rapier handles) → `sim/` (world,
 objects, components, ship, particles; reads registries generically) →
+`level.js` / `blueprint.js` / `design.js` (what is on the grid and why) →
 `render/draw.js` and `ui/` (read `state.js`, never mutate sim) →
 `input/pointer.js` (editing: writes targets into state; the sim tick does
 the moving) and `input/keys.js` (driving: which keys are held).
+
+The UI is paper tags on a dark bench: cream card stock, hard ink borders and
+offset shadows, condensed stencil caps for headings and a mono for anything
+stamped or counted. All of it is the CSS in `index.html`.
 
 ## Component contract (short version)
 

@@ -8,6 +8,9 @@ let capture = null;
 
 export function held(code) { return down.has(code); }
 
+// Press or release a key from code (the headless tests drive a ship this way).
+export function setHeld(code, on) { if (on) down.add(code); else down.delete(code); }
+
 export function captureKey(cb) { capture = cb; }
 export function cancelCapture() { capture = null; }
 export function isCapturing() { return capture !== null; }
@@ -25,6 +28,7 @@ export function keyLabel(code) {
 
 export function initKeys() {
   window.addEventListener('keydown', (e) => {
+    if (e.target instanceof HTMLInputElement) return;   // typing a name, not driving
     if (capture) {
       e.preventDefault();
       if (e.code === 'Escape') { capture = null; return; }
