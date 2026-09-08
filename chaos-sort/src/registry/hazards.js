@@ -40,9 +40,12 @@ function local(inst, p) {
   return { along: dx * fx + dy * fy, across: -dx * fy + dy * fx, fx, fy };
 }
 
-// A bar that fills its cell flat and runs corner to corner on a diagonal,
-// the same rule the plank uses, so slabs chain into ramps.
-const slabGeom = (halfHeight) => (inst) => ({ halfWidth: (isDiagonal(inst.angle) ? CELL * Math.SQRT2 : CELL) / 2, halfHeight });
+// A bar centred in its cell that fills it flat and runs corner to corner on
+// a diagonal, so a run of them chains into a slope. These are mechanisms
+// rather than structure, which is why they sit at the middle of the cell
+// and turn in eight directions, where the block/slab/ramp tileset sits on
+// the cell edges and turns in four.
+const barGeom = (halfHeight) => (inst) => ({ halfWidth: (isDiagonal(inst.angle) ? CELL * Math.SQRT2 : CELL) / 2, halfHeight });
 
 // ---- conveyor --------------------------------------------------------------
 const CV = CONFIG.components.conveyor;
@@ -55,7 +58,7 @@ registerComponentType({
     + 'other way. Turn it on a diagonal for an escalator.',
   shape: 'box',
   geom: { halfWidth: CELL / 2, halfHeight: CV.halfHeight },
-  geomOf: slabGeom(CV.halfHeight),
+  geomOf: barGeom(CV.halfHeight),
   friction: CV.friction,
   restitution: CV.restitution,
   defaults: { speed: CV.speed, phase: 0 },
@@ -65,7 +68,7 @@ registerComponentType({
 
   tick(inst, sim) {
     inst.phase = (inst.phase + inst.speed * sim.dt) % 1;
-    const half = shapeOf('box').boundingRadius(slabGeom(CV.halfHeight)(inst));
+    const half = shapeOf('box').boundingRadius(barGeom(CV.halfHeight)(inst));
     for (const obj of sim.objects) {
       if (obj.dragging) continue;
       const p = objPos(obj), r = radiusOf(obj);
@@ -80,7 +83,7 @@ registerComponentType({
   },
 
   draw(ctx, inst, S) {
-    const g = slabGeom(CV.halfHeight)(inst), w = g.halfWidth * S, h = g.halfHeight * S;
+    const g = barGeom(CV.halfHeight)(inst), w = g.halfWidth * S, h = g.halfHeight * S;
     ctx.fillStyle = this.fill;
     ctx.beginPath(); ctx.roundRect(-w, -h, w * 2, h * 2, h * 0.6); ctx.fill();
     ctx.fillStyle = R.toolDim;                                   // rollers, marching with the belt
@@ -157,7 +160,8 @@ registerComponentType({
     + 'machine that stops steering keeps going. Turn the grip up if you only want it slippery rather than lethal.',
   shape: 'box',
   geom: { halfWidth: CELL / 2, halfHeight: IC.halfHeight },
-  geomOf: slabGeom(IC.halfHeight),
+  geomOf: barGeom(IC.halfHeight),
+  merge: true,
   materialOf: (inst) => ({ friction: inst.friction, restitution: IC.restitution }),
   friction: IC.friction,
   restitution: IC.restitution,
@@ -168,7 +172,7 @@ registerComponentType({
   ],
 
   draw(ctx, inst, S) {
-    const g = slabGeom(IC.halfHeight)(inst), w = g.halfWidth * S, h = g.halfHeight * S;
+    const g = barGeom(IC.halfHeight)(inst), w = g.halfWidth * S, h = g.halfHeight * S;
     ctx.fillStyle = this.fill;
     ctx.beginPath(); ctx.roundRect(-w, -h, w * 2, h * 2, h * 0.5); ctx.fill();
     ctx.fillStyle = 'rgba(255,255,255,0.55)';                     // a couple of glints
@@ -188,7 +192,8 @@ registerComponentType({
     + 'to make it a plain springy floor.',
   shape: 'box',
   geom: { halfWidth: CELL / 2, halfHeight: TR.halfHeight },
-  geomOf: slabGeom(TR.halfHeight),
+  geomOf: barGeom(TR.halfHeight),
+  merge: true,
   materialOf: (inst) => ({ friction: TR.friction, restitution: inst.bounce }),
   friction: TR.friction,
   restitution: TR.bounce,
@@ -198,7 +203,7 @@ registerComponentType({
   ],
 
   draw(ctx, inst, S) {
-    const g = slabGeom(TR.halfHeight)(inst), w = g.halfWidth * S, h = g.halfHeight * S;
+    const g = barGeom(TR.halfHeight)(inst), w = g.halfWidth * S, h = g.halfHeight * S;
     ctx.fillStyle = this.fill;
     ctx.beginPath(); ctx.roundRect(-w, -h * 0.7, w * 2, h * 1.4, h * 0.5); ctx.fill();
     ctx.strokeStyle = R.toolDim; ctx.lineWidth = Math.max(1, 0.05 * S);   // springs under the mat
@@ -465,7 +470,7 @@ registerComponentType({
     + 'Press Stop and it is whole again.',
   shape: 'box',
   geom: { halfWidth: CELL / 2, halfHeight: GL.halfHeight },
-  geomOf: slabGeom(GL.halfHeight),
+  geomOf: barGeom(GL.halfHeight),
   solid: (inst) => !inst.broken,
   friction: GL.friction,
   restitution: GL.restitution,
@@ -478,7 +483,7 @@ registerComponentType({
   tick(inst, sim) {
     if (!sim.playing) { inst.broken = 0; return; }               // Stop puts the pane back
     if (inst.broken) return;
-    const g = slabGeom(GL.halfHeight)(inst);
+    const g = barGeom(GL.halfHeight)(inst);
     for (const obj of sim.objects) {
       if (obj.dragging) continue;
       const p = objPos(obj), r = radiusOf(obj), l = local(inst, p);
@@ -494,7 +499,7 @@ registerComponentType({
   },
 
   draw(ctx, inst, S) {
-    const g = slabGeom(GL.halfHeight)(inst), w = g.halfWidth * S, h = g.halfHeight * S;
+    const g = barGeom(GL.halfHeight)(inst), w = g.halfWidth * S, h = g.halfHeight * S;
     if (inst.broken) {                                            // shards left in the frame
       ctx.fillStyle = hexAlpha(this.fill, 0.25);
       ctx.beginPath(); ctx.moveTo(-w, -h); ctx.lineTo(-w * 0.55, -h); ctx.lineTo(-w * 0.75, h); ctx.lineTo(-w, h); ctx.closePath(); ctx.fill();

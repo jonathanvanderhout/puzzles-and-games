@@ -10,7 +10,7 @@ import { G } from '../state.js';
 import { duplicateSelection, removeGroup } from '../input/pointer.js';
 import { removeComponent } from '../sim/components.js';
 import { drawComponentIcon } from './palette.js';
-import { DIRECTION_LABELS, dirOf, angleOf } from '../grid.js';
+import { labelsFor, dirFor, angleFor } from '../grid.js';
 import { captureKey, cancelCapture, keyLabel } from '../input/keys.js';
 
 const root = document.getElementById('inspector');
@@ -18,8 +18,8 @@ let shown = null;          // the comp the panel is currently built for
 let shownGroupKey = '';    // ids of the group the panel is built for ('' = not a group)
 let liveInputs = [];       // [{ el, sync }] refreshed each frame unless focused
 
-// Rotatable tiles face one of eight directions; the angle is picked from a
-// list, not dialled in.
+// Rotatable tiles face one of their type's directions (eight, or four for
+// the square-filling ones); the angle is picked from a list, not dialled in.
 function facingSetting() {
   return { key: 'angle', label: 'Facing', type: 'direction' };
 }
@@ -52,7 +52,7 @@ function build(comp) {
   if (settings.length) {
     const sec = document.createElement('div'); sec.className = 'settings';
     sec.innerHTML = '<div class="label">Settings</div>';
-    for (const st of settings) sec.append(row(st, inst));
+    for (const st of settings) sec.append(row(st, inst, def));
     root.append(sec);
   }
 
@@ -81,20 +81,63 @@ function bindRow(control, inst) {
   return r;
 }
 
-function row(st, inst) {
+// A picker made of the tile itself: one small drawing per option, the
+// current one lit. Where a setting changes what the piece IS — a ramp's
+// slope, which way it faces — pictures say it and a dropdown of words does
+// not. Every icon is drawn from a copy of the live instance with just that
+// one value changed, so the other settings show through.
+function optionGrid(def, inst, key, options, isAngle = false) {
+  const wrap = document.createElement('div'); wrap.className = 'opts';
+  const cells = options.map((o) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'opt'; b.title = o.label;
+    const cv = document.createElement('canvas'); cv.width = cv.height = 42;
+    b.append(cv);
+    b.addEventListener('click', () => { inst[key] = o.value; });
+    wrap.append(b);
+    return { b, cv, o };
+  });
+  // redraw only when something that changes the drawing changes
+  const stamp = () => [inst.angle, ...(def.settings ?? []).map((s) => inst[s.key])].join('|');
+  let last = null;
+  const paint = () => {
+    const now = stamp();
+    if (now === last) return;
+    last = now;
+    for (const c of cells) {
+      // every icon is drawn at the facing the tile actually has, so the
+      // picture is what you would get, not a catalogue drawing
+      drawComponentIcon(c.cv, def, { ...inst, [key]: c.o.value }, isAngle ? c.o.value : inst.angle);
+      const on = isAngle ? dirFor(def, inst[key]) === dirFor(def, c.o.value) : inst[key] === c.o.value;
+      c.b.classList.toggle('on', on);
+    }
+  };
+  paint();
+  liveInputs.push({ el: wrap, sync: paint });     // Q / E / the wheel turn it too
+  return wrap;
+}
+
+function row(st, inst, def) {
   const r = document.createElement('label'); r.className = 'row';
   const top = document.createElement('div'); top.className = 'top';
   const name = document.createElement('span'); name.textContent = st.label;
   top.append(name);
   r.append(top);
   if (st.type === 'direction') {
+    // four facings fit as pictures; eight would be a wall of them
+    if (def.shape && labelsFor(def).length <= 4) {
+      r.append(optionGrid(def, inst, st.key, labelsFor(def).map((label, dir) => ({ value: angleFor(def, dir), label })), true));
+      return r;
+    }
     const sel = document.createElement('select');
-    DIRECTION_LABELS.forEach((label, dir) => { const op = document.createElement('option'); op.value = String(dir); op.textContent = label; sel.append(op); });
-    const read = () => String(dirOf(inst[st.key]));
+    labelsFor(def).forEach((label, dir) => { const op = document.createElement('option'); op.value = String(dir); op.textContent = label; sel.append(op); });
+    const read = () => String(dirFor(def, inst[st.key]));
     sel.value = read();
-    sel.addEventListener('change', () => { inst[st.key] = angleOf(Number(sel.value)); });
+    sel.addEventListener('change', () => { inst[st.key] = angleFor(def, Number(sel.value)); });
     r.append(sel);
     liveInputs.push({ el: sel, sync() { const v = read(); if (sel.value !== v) sel.value = v; } });   // Q / E / wheel turn it too
+  } else if (st.type === 'select' && st.preview && def.shape) {
+    r.append(optionGrid(def, inst, st.key, st.options));
   } else if (st.type === 'select') {
     const sel = document.createElement('select');
     for (const o of st.options) { const op = document.createElement('option'); op.value = o.value; op.textContent = o.label; sel.append(op); }

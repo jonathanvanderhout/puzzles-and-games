@@ -114,8 +114,11 @@ export const CONFIG = {
       friction: 1.2,               // grippy; default, adjustable per wheel (0 = ice)
       maxFriction: 3,
       bounce: 0.1,                 // restitution; default, adjustable per wheel
-      speed: 15,                   // rad/s at full drive (× radius ≈ 7 m/s); default, adjustable
-      maxSpeed: 40,
+      // rad/s the motor winds the wheel up to (× radius ≈ 7 m/s); default,
+      // adjustable. NOT a top speed: past it the motor just stops pushing
+      // (sim/ship.js motorTorque), so anything else can spin the wheel faster.
+      speed: 15,
+      maxSpeed: 80,
       // Max motor torque, N·m. Two wheels under two bodies weigh ~77 N, so
       // ~38 N·m across both wheels lifts the nose: 8 each drives, 20 each
       // wheelies. Default, adjustable per wheel.
@@ -234,17 +237,24 @@ export const CONFIG = {
       strength: 32,                // force (N) at point blank, falls off quadratically
       hitRadius: 0.4,
     },
-    plank: {
-      // A plank is one tile long: it fills its cell flat, and stretches
-      // corner to corner (cell × √2) on a diagonal so tiles chain into ramps.
-      halfHeight: 0.08,
+    // -- the level tileset: block, slab, ramp. All three fill (part of) one
+    //    cell exactly and turn in quarter steps, so anything built out of
+    //    them lines up with the grid and with each other, whichever way
+    //    round it is.
+    block: {
       friction: 0.6,
       restitution: 0.1,
     },
-    wedge: {
-      size: 1,                     // leg length of the right-triangle deflector; = grid.cell so it fills its tile
-      friction: 0.5,
-      restitution: 0.2,
+    slab: {
+      thickness: 0.5,              // how far it stands off the cell edge it sits on; 0.5 = a half-height step
+      minThickness: 0.1,
+      maxThickness: 0.9,
+      friction: 0.6,
+      restitution: 0.1,
+    },
+    ramp: {
+      friction: 0.55,
+      restitution: 0.08,
     },
     gate: {
       length: 1.5,                 // default arm length from the pivot (metres; the pivot sits at the tile centre)

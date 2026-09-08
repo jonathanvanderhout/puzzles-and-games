@@ -22,6 +22,8 @@ const step = (n = 1) => { for (let i = 0; i < n; i++) {
   G.world.step(); settleComponents(); settleShip(); tickReap(); tickParticles(DT); G.time += DT; G.ticks++;
 } };
 
+// cell (col, row-up-from-the-floor) as a world point
+const cell = (cx, cy) => [cx + 0.5, -(cy + 0.5)];
 const fail = [];
 const check = (name, ok, extra = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'}  ${name} ${extra}`); if (!ok) fail.push(name); };
 
@@ -39,8 +41,120 @@ startPlay(); step(90); stopPlay();
 check('all types survive a play cycle', !fail.length);
 for (const c of [...G.components]) removeComponent(c);
 
+// ---- a wheel's motor pushes, and never holds the wheel back --------------
+import { motorTorque } from './src/sim/ship.js';
+const want = { velocity: 15, torque: 8 };
+check('a stopped wheel gets full torque', motorTorque(want, 0) === 8);
+check('a wheel spun past its drive speed is left alone', motorTorque(want, 40) === 0, `(${motorTorque(want, 40)} N·m)`);
+check('a wheel spun backwards is still driven forward', motorTorque(want, -30) === 8);
+check('the last bit of the way is eased', motorTorque(want, 14.5) > 0 && motorTorque(want, 14.5) < 8, `(${motorTorque(want, 14.5).toFixed(1)} N·m)`);
+check('reverse works the same way', motorTorque({ velocity: -15, torque: 8 }, -40) === 0 && motorTorque({ velocity: -15, torque: 8 }, 0) === -8);
+check('a wheel set to brake still brakes', motorTorque({ velocity: 0, torque: 8 }, 10) === -8);
+
+import { spawnObject, clearObjects } from './src/sim/objects.js';
+import { OBJECT_TYPES } from './src/registry/objects.js';
+const circleType = OBJECT_TYPES[Object.keys(OBJECT_TYPES)[0]];
+
+// ---- the tileset stays inside its cell, whichever way it is turned -------
+import { geomFor } from './src/registry/components.js';
+import { turnsOf, angleFor, CELL } from './src/grid.js';
+function extentOf(def, inst) {
+  const g = geomFor(def, inst);
+  const pts = def.shape === 'polygon' ? g.points
+    : [[-g.halfWidth, -g.halfHeight], [g.halfWidth, -g.halfHeight], [g.halfWidth, g.halfHeight], [-g.halfWidth, g.halfHeight]]
+      .map(([x, y]) => [x + (g.cx || 0), y + (g.cy || 0)]);
+  const c = Math.cos(inst.angle), sn = Math.sin(inst.angle);
+  return Math.max(...pts.flatMap(([x, y]) => [Math.abs(x * c - y * sn), Math.abs(x * sn + y * c)]));
+}
+for (const kind of ['block', 'slab', 'ramp']) {
+  const comp = placeComponent(kind, 0.5, -0.5);
+  let worst = 0;
+  for (const slope of ['full', 'low', 'high']) {
+    for (const mirror of ['no', 'yes']) {
+      Object.assign(comp.inst, { slope, mirror });
+      for (let d = 0; d < (comp.def.rotatable ? turnsOf(comp.def) : 1); d++) {
+        comp.inst.angle = angleFor(comp.def, d);      // a type the player cannot turn only ever sits at 0
+        worst = Math.max(worst, extentOf(comp.def, comp.inst));
+      }
+    }
+  }
+  check(`a ${kind} never leaves its cell`, worst <= CELL / 2 + 1e-9, `(reaches ${worst.toFixed(3)} of ${(CELL / 2).toFixed(2)})`);
+  removeComponent(comp);
+}
+
+// ---- straight runs of tiles are joined into one collider ----------------
+import { planMerges } from './src/sim/merge.js';
+const plan = () => planMerges().map((g) => `${g.comps.length}x${g.comps[0].kind}`).sort().join(' ');
+const wipe = () => { for (const c of [...G.components]) removeComponent(c); };
+
+for (let i = 0; i < 6; i++) placeComponent('block', ...cell(i, 0));
+check('a row of blocks is one run', plan() === '6xblock', `(${plan()})`);
+removeComponent(G.components[3]);
+check('a gap in the row splits it in two', plan() === '2xblock 3xblock', `(${plan()})`);
+wipe();
+
+for (let i = 0; i < 4; i++) placeComponent('block', ...cell(0, i));
+check('a column of blocks is one run too', plan() === '4xblock', `(${plan()})`);
+wipe();
+
+const thin = placeComponent('slab', ...cell(0, 0));
+for (let i = 1; i < 4; i++) placeComponent('slab', ...cell(i, 0));
+check('slabs join', plan() === '4xslab', `(${plan()})`);
+thin.inst.thickness = 0.2;
+check('...but not to a slab of another height', plan() === '1xslab 3xslab', `(${plan()})`);
+wipe();
+
+// a hill: ramps rising to the right with blocks filling in underneath
+const hill = (n, support) => {
+  for (let i = 0; i < n; i++) {
+    placeComponent('ramp', ...cell(i, i + 2));
+    if (support) for (let j = 0; j < i + 2; j++) placeComponent('block', ...cell(i, j));
+  }
+};
+hill(5, true);
+check('a supported slope is one shape', planMerges().some((g) => g.comps[0].kind === 'ramp' && g.comps.length === 5),
+  `(${plan()})`);
+wipe();
+hill(5, false);
+check('a slope with nothing under it stays in pieces', planMerges().filter((g) => g.comps[0].kind === 'ramp').every((g) => g.comps.length === 1),
+  '(physics must not invent ground the drawing does not show)');
+wipe();
+
+// the two halves of a shallow slope chain into each other
+for (let i = 0; i < 6; i++) {
+  const c = placeComponent('ramp', ...cell(i, Math.floor(i / 2) + 2));
+  c.inst.slope = i % 2 ? 'high' : 'low';
+  for (let j = 0; j < Math.floor(i / 2) + 2; j++) placeComponent('block', ...cell(i, j));
+}
+check('a shallow slope chains low to high to low', planMerges().some((g) => g.comps[0].kind === 'ramp' && g.comps.length === 6), `(${plan()})`);
+wipe();
+
+// and the point of all of it: the same tiled floor, with the runs joined and
+// with every tile on its own, rolling the same ball across it
+function rollLoss(build, y) {
+  wipe(); clearObjects(); G.objects = [];
+  build();
+  const b = spawnObject(circleType, 1.5, y - circleType.geom.radius - 0.02, 9, 0);
+  step(4);
+  let prev = Math.hypot(b.body.linvel().x, b.body.linvel().y), sum = 0, n = 0;
+  for (let i = 0; i < 150; i++) {
+    step();
+    const v = Math.hypot(b.body.linvel().x, b.body.linvel().y);
+    if (v < prev) { sum += prev - v; n++; }
+    prev = v;
+  }
+  wipe(); clearObjects(); G.objects = [];
+  return sum / Math.max(1, n);
+}
+const floorOfBlocks = () => { for (let i = 0; i < 40; i++) placeComponent('block', ...cell(i, 0)); };
+const joined = rollLoss(floorOfBlocks, -1);
+COMPONENT_TYPES.block.merge = false;                 // the same floor, tile by tile
+const seams = rollLoss(floorOfBlocks, -1);
+COMPONENT_TYPES.block.merge = true;
+check('joining a tiled floor is what stops the seams costing speed', joined < seams * 0.9,
+  `(loss per step ${joined.toFixed(4)} joined vs ${seams.toFixed(4)} with seams)`);
+
 // ---- a fused hull is one rigid body -------------------------------------
-const cell = (cx, cy) => [cx + 0.5, -(cy + 0.5)];
 const frames = [];
 for (let i = 0; i < 4; i++) frames.push(placeComponent('frame', ...cell(i, 2)));
 const body = placeComponent('body', ...cell(1, 3));
@@ -118,9 +232,7 @@ stopPlay();
 for (const c of [...G.components]) removeComponent(c);
 
 // ---- the level pieces actually do their thing ----------------------------
-import { spawnObject, clearObjects } from './src/sim/objects.js';
-import { OBJECT_TYPES } from './src/registry/objects.js';
-const circle = OBJECT_TYPES[Object.keys(OBJECT_TYPES)[0]];
+const circle = circleType;
 const drop = (x, y) => spawnObject(circle, x, y);
 const only = (kind, cx, cy, tune = {}) => { const c = placeComponent(kind, ...cell(cx, cy)); Object.assign(c.inst, tune); return c; };
 

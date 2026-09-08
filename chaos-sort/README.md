@@ -15,7 +15,8 @@ npm run dev
 Everything is a tile on the build grid (`src/grid.js`): one per cell,
 centred, and anything with a facing points one of eight ways. Drag tiles
 from the palette; a drag into a taken or off-grid cell is refused. Q / E
-and the wheel turn by 45°. Shift while dragging leaves a copy in every cell
+and the wheel turn by 45° — or by 90° for the tileset pieces (`turns: 4`),
+which fill their cell squarely and would hang out of it on a diagonal. Shift while dragging leaves a copy in every cell
 the tile leaves (shift-drag one cell to duplicate in place, keep going to
 paint a row).
 
@@ -41,7 +42,10 @@ There are two kinds of tile in one palette:
   Each part's keys are bound in the inspector (click the key, press a new
   one), and its density, grip and so on are sliders there too. Stop puts
   every part back in the cell it was built in.
-- **Level pieces** (bone / orange): plank, wedge, bumper, spinner, gate,
+- **Level pieces** (bone / orange): the tileset a level is built out of —
+  **block** (a solid cell), **slab** (a platform standing on one edge of its
+  cell, thickness to taste) and **ramp** (45°, or the lower/upper half of a
+  1-in-2 slope, mirrorable) — plus bumper, spinner, gate,
   kicker, puffer, portal, goal, dropper, and — in `registry/hazards.js` —
   conveyor, booster, ice, trampoline, tar, crusher, platform, attractor,
   cannon, glass, shredder, saw, pendulum. They run all the time, in build
@@ -49,11 +53,29 @@ There are two kinds of tile in one palette:
   dropped shapes alike. The goal is the finish; the dropper and the cannon
   are what make shapes.
 
+Stop always puts the view back where it was when you pressed Play, so a run
+that ends half a map away still returns you to what you were building.
+
 On Play the camera rides the vehicle — the biggest welded-together piece
 of the build, so a stray tile left in the corner of the grid does not steal
 the view. Pan, or press Home, and the view is yours again for the rest of
 the run; the next Play picks the vehicle back up. `CONFIG.camera.follow`
 tunes it (or turns it off).
+
+Straight runs of tiles are one collider, not many: a row of blocks, a
+walkway of slabs, a whole slope of ramps (`src/sim/merge.js`). Two boxes
+side by side are not the same thing as one box twice as long — a wheel
+crossing the seam catches on the inner face of the next one and the machine
+loses speed over ground the player drew as flat. The tiles themselves are
+untouched: each is still drawn, selected, dragged and edited on its own,
+and the runs are re-planned whenever the layout changes. A slope only joins
+where the cell tucked under each step is already filled with something
+solid, so the physics never claims ground the drawing does not show.
+
+A wheel has no top speed. Its drive speed is how fast its motor winds it
+up; past that the motor stops pushing rather than braking, so a rocket, a
+hill or a landing spins it as fast as it likes (`motorTorque` in
+`sim/ship.js`).
 
 The simulation never pauses. Dragging, placing, turning, panning, zooming
 all happen against the running world; Play only changes what the ship
@@ -71,6 +93,7 @@ the grid. The saved JSON is the shape a level file will take.
 | change any number (gravity, wheel speed, grid size, colours…) | `src/gameConfig.js` |
 | resize the build grid (cell size, extent)   | `CONFIG.grid` (and `CONFIG.world.floorHalfWidth` to match) |
 | tune how tiles become a vehicle (welding, friction, the Play key) | `CONFIG.ship` |
+| change which tiles join into one collider   | `merge` / `chain` on the type, `src/sim/merge.js` |
 | tune (or disable) the camera following the vehicle | `CONFIG.camera.follow`, `src/camera.js` |
 | add a ship part                             | `src/registry/parts.js` → `registerComponentType({ part: {...}, controls, drive, partTick, ... })` |
 | add a level piece                           | `src/registry/hazards.js` → `registerComponentType({...})` |
@@ -113,6 +136,12 @@ registerComponentType({
   ...
 });
 ```
+
+A `select` setting marked `preview: true` is drawn in the inspector as one
+picture of the tile per option rather than a dropdown — that is how a ramp
+shows you its three slopes and both mirrors, each at the facing the tile
+currently has. The free Facing control does the same for a four-direction
+type.
 
 `inst.x/y` is always a cell centre and `inst.angle` (for `rotatable` types)
 one of the eight directions, so geometry should fit, or be centred on, one

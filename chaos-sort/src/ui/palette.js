@@ -10,13 +10,15 @@ import { shapeOf } from '../registry/shapes.js';
 const ICON = 48;
 
 // Draw a component type centred and fitted into a square canvas. Shared
-// with the inspector header. `inst` is optional: pass a live instance so
-// state like the dropper's colour dot shows up.
-export function drawComponentIcon(canvas, def, inst) {
+// with the inspector header and its option pickers. `inst` is optional:
+// pass a live instance so state like the dropper's colour dot shows up.
+// `angle` overrides the type's icon angle, which is how the inspector draws
+// one tile at each of its facings.
+export function drawComponentIcon(canvas, def, inst, angle) {
   const size = canvas.width;
   const c = canvas.getContext('2d');
   c.clearRect(0, 0, size, size);
-  const iconAngle = def.iconAngle ?? (def.shape && def.rotatable ? -0.25 : 0);
+  const iconAngle = angle ?? def.iconAngle ?? (def.shape && def.rotatable ? -0.25 : 0);
   const i = inst ? { ...inst, angle: iconAngle } : { ...createInstance(def.id, 0, 0), angle: iconAngle };
   const r = def.shape ? shapeOf(def.shape).boundingRadius(geomFor(def, i)) : 0.5;
   c.save(); c.translate(size / 2, size / 2); c.rotate(i.angle);

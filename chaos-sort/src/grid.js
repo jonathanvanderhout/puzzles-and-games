@@ -25,6 +25,26 @@ export function angleOf(dir) {
 export function quantizeAngle(angle) { return angleOf(dirOf(angle)); }
 export function isDiagonal(angle) { return dirOf(angle) % 2 === 1; }
 
+// A type can ask for QUARTER turns instead (`turns: 4`). A shape that fills
+// its cell squarely — a block, a ramp, a slab against one edge — spills out
+// of the cell the moment it is stood on a diagonal, so those types turn
+// through four directions and the rest through eight.
+export const turnsOf = (def) => def?.turns ?? DIRS;
+export function dirFor(def, angle) {
+  const n = turnsOf(def), step = (Math.PI * 2) / n;
+  return ((Math.round(angle / step) % n) + n) % n;
+}
+export function angleFor(def, dir) {
+  const n = turnsOf(def);
+  return ((((dir % n) + n) % n) * (Math.PI * 2)) / n;
+}
+export function quantizeFor(def, angle) { return angleFor(def, dirFor(def, angle)); }
+// the labels for a type's own directions, in its own order
+export function labelsFor(def) {
+  const every = DIRS / turnsOf(def);
+  return DIRECTION_LABELS.filter((_, i) => i % every === 0);
+}
+
 // ---- cells --------------------------------------------------------------
 const floorY = () => CONFIG.world.floorY;
 

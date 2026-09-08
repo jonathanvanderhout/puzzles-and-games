@@ -247,10 +247,29 @@ export function togglePlay() {
 //   motor    - pushes its wheel toward the asked-for spin (relative to the
 //              mount), at full torque until within MOTOR_BAND rad/s of it,
 //              then proportionally. A wheel whose drive() returns nothing
-//              freewheels.
+//              freewheels. See motorTorque: nothing here caps how fast a
+//              wheel may turn.
 //   thrust   - a force on the part itself along its current facing.
 //   partTick - the part runs its own physics (see partContext).
 const MOTOR_BAND = 2;
+
+// The torque a wheel's motor applies this step, given what its drive() asked
+// for and how fast the wheel is already turning relative to its mount.
+//
+// A motor PUSHES; it never holds back. Once the wheel is already turning
+// faster the way it was asked to — a rocket driving the machine, a long
+// hill, a hard landing — the motor lets go instead of dragging it back to
+// its drive speed. So a wheel has no top speed of its own: `speed` is how
+// fast this motor can wind it up, not a limit on the wheel. The exception
+// is a drive that asks for a standstill (a wheel set to brake): there,
+// holding back IS the ask.
+export function motorTorque(want, rel) {
+  const err = want.velocity - rel;
+  const torque = want.torque * Math.max(-1, Math.min(1, err / MOTOR_BAND));
+  if (want.velocity !== 0 && Math.sign(torque) !== Math.sign(want.velocity)) return 0;
+  return torque;
+}
+
 export function tickShip(dt) {
   if (!G.playing) return;
   G.playTime += dt;
@@ -259,9 +278,7 @@ export function tickShip(dt) {
     if (def.drive) {
       const want = def.drive(part.comp.inst, held, dt);
       if (want && want.torque !== undefined && part.mount) {
-        const rel = part.body.angvel() - part.mount.body.angvel();
-        const err = want.velocity - rel;
-        const torque = want.torque * Math.max(-1, Math.min(1, err / MOTOR_BAND));
+        const torque = motorTorque(want, part.body.angvel() - part.mount.body.angvel());
         if (torque !== 0) {
           part.body.applyTorqueImpulse(torque * dt, true);
           part.mount.body.applyTorqueImpulse(-torque * dt, true);

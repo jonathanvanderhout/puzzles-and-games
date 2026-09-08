@@ -8,6 +8,11 @@
 //
 // Following is the player's to cancel: a pan (or Home) during a run drops
 // it for the rest of that run, and Play turns it back on.
+//
+// The view you were building in is yours: Play remembers it and Stop puts
+// it straight back, however far the vehicle drove off. It is watched here
+// rather than pushed from sim/ship.js so that anything that ends a run —
+// the button, the key, loading a design — behaves the same way.
 import { CONFIG } from './gameConfig.js';
 import { G } from './state.js';
 import { cam } from './core.js';
@@ -15,9 +20,17 @@ import { followTarget } from './sim/ship.js';
 
 const F = () => CONFIG.camera.follow;
 
+let wasPlaying = false;
+let buildView = null;      // { x, y, zoom } from the moment Play was pressed
+
 export function releaseFollow() { G.camFollow = false; }
 
 export function tickCamera(dt) {
+  if (G.playing !== wasPlaying) {
+    wasPlaying = G.playing;
+    if (G.playing) buildView = { x: cam.x, y: cam.y, zoom: cam.zoom };
+    else if (buildView) { Object.assign(cam, buildView); buildView = null; }
+  }
   if (!G.camFollow || !G.playing) return;
   const t = followTarget();
   if (!t) return;

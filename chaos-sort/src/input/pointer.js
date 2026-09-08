@@ -42,7 +42,7 @@ import { openContextMenu, closeContextMenu } from '../ui/menu.js';
 import { doSave } from '../ui/hud.js';
 import { handleRadiusPx } from '../render/draw.js';
 import { shapeOf } from '../registry/shapes.js';
-import { DIR_STEP, quantizeAngle, cellOf, cellOfComponent, centerOf, isFree, nearestFreeCell, occupant, snapToGrid } from '../grid.js';
+import { quantizeFor, turnsOf, cellOf, cellOfComponent, centerOf, isFree, nearestFreeCell, occupant, snapToGrid } from '../grid.js';
 
 // Handle of the selected component under the cursor, if any.
 function handleAt(wx, wy) {
@@ -266,7 +266,7 @@ function rotateTarget(includeSelected = false) {
 // stays on the grid).
 function rotateBy(comp, steps) {
   for (const m of groupOf(comp)) {
-    if (m.def.rotatable) m.inst.angle = quantizeAngle(m.inst.angle + steps * DIR_STEP);
+    if (m.def.rotatable) m.inst.angle = quantizeFor(m.def, m.inst.angle + (steps * Math.PI * 2) / turnsOf(m.def));
   }
 }
 

@@ -1,5 +1,5 @@
 // Component registry. A component is any tile the player places: a ship
-// part (body, wheel) or a level piece (plank, puffer, goal...). Every type
+// part (body, wheel) or a level piece (block, ramp, puffer, goal...). Every type
 // is one record implementing the same contract; the palette, the input
 // layer, the physics sync and the renderer all iterate this table and never
 // special-case a type.
@@ -17,7 +17,7 @@
 //                          Omit `shape` for a pure field effect with no
 //                          body (the puffer).
 //   geomOf(inst)         - optional: geometry that depends on the instance
-//                          (a plank's length). The sim rebuilds the collider
+//                          (a slab's thickness). The sim rebuilds the collider
 //                          whenever it changes. Always read geometry through
 //                          geomFor(def, inst), never def.geom directly.
 //   bodyPose(inst)       - optional: { x, y, angle } of the physical body when
@@ -47,6 +47,10 @@
 //                          losing the body (a shattered pane of glass)
 //   rotatable            - can the player turn it? (default true) Turning
 //                          steps inst.angle through the eight directions.
+//   turns                - how many of those directions this type has: 8 by
+//                          default, 4 for a shape that fills its cell
+//                          squarely (block, slab, ramp) and would hang out
+//                          of the cell on a diagonal.
 //   fill, stroke         - flat colours for the default renderer
 //   defaults             - per-instance tunables copied onto each instance
 //                          (inst.x, inst.y, inst.angle are always present)
@@ -54,7 +58,11 @@
 //   settings             - declarative controls for the inspector, one per
 //                          editable instance field:
 //                            { key, label, type: 'number', min, max, step, scale?, unit? }
-//                            { key, label, type: 'select', options: [{ value, label }] }
+//                            { key, label, type: 'select', options: [{ value, label }], preview? }
+//                          `preview: true` on a select draws each option as
+//                          the tile itself (a ramp's slope), instead of a
+//                          dropdown of words. Same for the free Facing
+//                          control on a type with four directions.
 //                          `scale` maps inst value -> UI value (e.g. rad->deg).
 //                          Rotatable types get a Facing control for free.
 //   part                 - makes it a SHIP PART: { attach: 'rigid'|'fused'|'wheel', density }.
@@ -105,7 +113,7 @@
 
 import { CONFIG } from '../gameConfig.js';
 import { hitTestPosed, shapeOf } from './shapes.js';
-import { CELL, isDiagonal } from '../grid.js';
+import { CELL } from '../grid.js';
 import { OBJECT_TYPES } from './objects.js';
 import { objPos, objVel, objPush } from '../sim/objref.js';
 
@@ -242,34 +250,126 @@ registerComponentType({
 const barGeom = (halfHeight) => (inst) => ({ halfWidth: inst.length / 2, halfHeight });
 const lengthSetting = (min, max) => ({ key: 'length', label: 'Length', type: 'number', min, max, step: 0.1, unit: 'm' });
 
-// A plank is exactly one tile long: flat it spans the cell edge to edge, on
-// a diagonal it spans corner to corner, so neighbouring planks meet.
-const PL = CONFIG.components.plank;
-const plankLength = (inst) => (isDiagonal(inst.angle) ? CELL * Math.SQRT2 : CELL);
-const plankGeom = (inst) => ({ halfWidth: plankLength(inst) / 2, halfHeight: PL.halfHeight });
+// ---- the tileset: block, slab, ramp ---------------------------------------
+// The three pieces a level is actually built out of. Each one fills its cell
+// or an exact fraction of it, and each turns in QUARTER steps (`turns: 4`),
+// because a square-cornered shape stood on a diagonal reaches into the cells
+// around it and nothing lines up any more. Between them they make floors,
+// walls, ledges, steps, 45° slopes and shallow 1:2 slopes that chain.
+const HALF = CELL / 2;
+const BK = CONFIG.components.block;
 registerComponentType({
-  id: 'plank',
-  label: 'Plank',
-  description: 'A flat bar, one tile long. Turn it to build ramps.',
-  howItWorks: 'Solid on both faces. Objects roll along it and drop off the low end, so its facing decides where they go. '
-    + 'Flat it fills its tile; on a diagonal it runs corner to corner, so a row of planks makes a ramp.',
+  id: 'block',
+  label: 'Block',
+  description: 'A solid cell. The wall, the floor, the pillar.',
+  howItWorks: 'Fills its tile completely and does nothing else. Blocks in a row are a floor, in a column a wall; '
+    + 'the rest of the tileset is cut to line up with them.',
   shape: 'box',
-  geom: { halfWidth: CELL / 2, halfHeight: PL.halfHeight },
-  geomOf: plankGeom,
-  friction: PL.friction,
-  restitution: PL.restitution,
+  geom: { halfWidth: HALF, halfHeight: HALF },
+  rotatable: false,
+  merge: true,                    // a line of blocks is one surface, not a row of edges
+  fillsCell: true,                // ...and it is solid all the way to its edges (sim/merge.js asks)
+  friction: BK.friction,
+  restitution: BK.restitution,
+
+  draw(ctx, inst, S) {
+    const h = HALF * S;
+    ctx.fillStyle = this.fill;
+    ctx.fillRect(-h, -h, h * 2, h * 2);
+    ctx.strokeStyle = CONFIG.render.toolDim; ctx.lineWidth = Math.max(1, 0.04 * S);
+    ctx.strokeRect(-h * 0.62, -h * 0.62, h * 1.24, h * 1.24);      // an inset line so a wall of them reads as bricks
+  },
 });
 
-const WD = CONFIG.components.wedge;
+// A slab stands on ONE edge of its cell — the edge it faces away from — so
+// whatever thickness it is, it rests on the top of the tile below it.
+const SL = CONFIG.components.slab;
+const slabGeom = (inst) => ({ halfWidth: HALF, halfHeight: inst.thickness / 2, cy: HALF - inst.thickness / 2 });
 registerComponentType({
-  id: 'wedge',
-  label: 'Wedge',
-  description: 'A right-angle deflector.',
-  howItWorks: 'A solid triangle. The slope kicks falling objects sideways; the flat faces work as a stop or a short shelf.',
+  id: 'slab',
+  label: 'Slab',
+  description: 'A platform lying against one edge of its cell.',
+  howItWorks: 'Sits on the floor of its tile, so it is a step you can drive up, a ledge, or — thin — a plain '
+    + 'walkway. Turn it to put it against any of the four edges: on its side it is a low wall, upside down it is '
+    + 'a ceiling. Set the thickness to say how tall a step it makes.',
+  shape: 'box',
+  geom: slabGeom({ thickness: SL.thickness }),
+  geomOf: slabGeom,
+  turns: 4,
+  merge: true,
+  iconAngle: 0,
+  friction: SL.friction,
+  restitution: SL.restitution,
+  defaults: { thickness: SL.thickness },
+  settings: [
+    { key: 'thickness', label: 'Height', type: 'number', min: SL.minThickness, max: SL.maxThickness, step: 0.05, unit: 'm' },
+  ],
+
+  draw(ctx, inst, S) {
+    const g = slabGeom(inst), w = g.halfWidth * S, h = g.halfHeight * S, cy = g.cy * S;
+    ctx.fillStyle = this.fill;
+    ctx.fillRect(-w, cy - h, w * 2, h * 2);
+    ctx.fillStyle = CONFIG.render.toolDim;                         // a lip on the standing face
+    ctx.fillRect(-w, cy - h, w * 2, Math.max(1, 0.05 * S));
+  },
+});
+
+// A ramp is a right triangle (or, for the upper half of a shallow run, the
+// trapezoid that continues it). `slope` picks which of the three it is,
+// `mirror` flips it left to right; four turns put it on any edge.
+const RP = CONFIG.components.ramp;
+const RAMP_SHAPES = {
+  // rising toward +x, base along the +y (lower) edge
+  full: [[-HALF, HALF], [HALF, HALF], [HALF, -HALF]],
+  low: [[-HALF, HALF], [HALF, HALF], [HALF, 0]],
+  high: [[-HALF, HALF], [HALF, HALF], [HALF, -HALF], [-HALF, 0]],
+};
+const rampGeom = (inst) => ({
+  points: (RAMP_SHAPES[inst.slope] ?? RAMP_SHAPES.full).map(([x, y]) => [inst.mirror === 'yes' ? -x : x, y]),
+});
+registerComponentType({
+  id: 'ramp',
+  label: 'Ramp',
+  description: 'A slope that fills its cell. 45°, or half of a shallower one.',
+  howItWorks: 'At 45° it is a triangle corner to corner. The two shallow settings are the bottom and top halves '
+    + 'of a 1-in-2 slope: put a lower next to an upper and you get one long gentle climb a wheeled machine can '
+    + 'actually take. Mirror flips which way it rises; turning it puts the slope on any edge, including upside '
+    + 'down as an overhang.',
   shape: 'polygon',
-  geom: { points: [[-WD.size / 2, WD.size / 2], [WD.size / 2, WD.size / 2], [-WD.size / 2, -WD.size / 2]] },
-  friction: WD.friction,
-  restitution: WD.restitution,
+  geom: { points: RAMP_SHAPES.full },
+  geomOf: rampGeom,
+  turns: 4,
+  merge: true,
+  chainKeys: ['slope', 'mirror'],
+  // Where this ramp's surface carries on: the next cell along in its own
+  // frame (+x is the way it faces, +y is "down" in that frame) and what has
+  // to be there. A 45° ramp is followed by another one a step up; the two
+  // halves of a shallow slope follow each other, low then high then low
+  // again a step up. sim/merge.js walks this to join a slope into one shape.
+  chain(inst) {
+    const m = inst.mirror === 'yes' ? -1 : 1;
+    if (inst.slope === 'low') return { dx: m, dy: 0, want: { slope: 'high', mirror: inst.mirror } };
+    const slope = inst.slope === 'full' ? 'full' : 'low';
+    return { dx: m, dy: -1, want: { slope, mirror: inst.mirror } };
+  },
+  friction: RP.friction,
+  restitution: RP.restitution,
+  iconAngle: 0,
+  defaults: { slope: 'full', mirror: 'no' },
+  settings: [
+    { key: 'slope', label: 'Slope', type: 'select', preview: true, options: [
+      { value: 'full', label: '45°' },
+      { value: 'low', label: 'Shallow, lower half' },
+      { value: 'high', label: 'Shallow, upper half' }] },
+    { key: 'mirror', label: 'Mirror', type: 'select', preview: true, options: [{ value: 'no', label: 'Rises right' }, { value: 'yes', label: 'Rises left' }] },
+  ],
+
+  draw(ctx, inst, S) {
+    shapeOf('polygon').path(ctx, rampGeom(inst), S);
+    ctx.fillStyle = this.fill; ctx.fill();
+    ctx.strokeStyle = CONFIG.render.toolDim; ctx.lineWidth = Math.max(1, 0.05 * S);
+    ctx.stroke();                                                   // the sloped face reads at a glance
+  },
 });
 
 // ---- bumper ----------------------------------------------------------------
@@ -700,8 +800,10 @@ registerComponentType({
   label: 'Wheel',
   description: 'A driven wheel. Bind keys to roll it either way.',
   howItWorks: 'Put it in the tile beside or below a body and it hinges onto that body when you press Play. '
-    + 'Hold its keys to spin it: the motor pushes toward the speed you set with up to the strength you set, so a heavy '
-    + 'vehicle on a weak wheel crawls up a ramp and a strong one pops a wheelie. With no key held it freewheels, '
+    + 'Hold its keys to spin it: the motor pushes toward the drive speed you set with up to the strength you set, so a heavy '
+    + 'vehicle on a weak wheel crawls up a ramp and a strong one pops a wheelie. The drive speed is how fast the '
+    + 'motor can wind the wheel up, not a limit on it — a rocket, a hill or a landing will spin it far faster and '
+    + 'the motor simply stops pushing. With no key held it freewheels, '
     + 'or brakes if you set it to. Rebind the keys to give each wheel its own control.',
   part: { attach: 'wheel', density: WH.density },
   shape: 'circle',
@@ -715,7 +817,7 @@ registerComponentType({
     { id: 'left', label: 'Roll left', key: WH.keys.left },
   ],
   settings: [
-    { key: 'speed', label: 'Speed', type: 'number', min: 1, max: WH.maxSpeed, step: 1, unit: ' rad/s' },
+    { key: 'speed', label: 'Drive speed', type: 'number', min: 1, max: WH.maxSpeed, step: 1, unit: ' rad/s' },
     { key: 'torque', label: 'Strength', type: 'number', min: 1, max: WH.maxTorque, step: 1, unit: ' N·m' },
     { key: 'density', label: 'Density', type: 'number', min: 0.1, max: WH.maxDensity, step: 0.1 },
     { key: 'friction', label: 'Grip', type: 'number', min: 0, max: WH.maxFriction, step: 0.1 },

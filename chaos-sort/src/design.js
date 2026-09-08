@@ -14,6 +14,10 @@ import { clearSelection } from './selection.js';
 export const SLOT = 'shipshop.design';
 const VERSION = 1;
 
+// Tiles that have been replaced by a better one. A design saved before the
+// change still loads; its plank comes back as the slab that took its job.
+const RENAMED = { plank: 'slab', wedge: 'ramp' };
+
 export function serializeDesign() {
   return {
     version: VERSION,
@@ -35,11 +39,14 @@ export function restoreDesign(data) {
   for (const c of [...G.components]) removeComponent(c);
   let n = 0;
   for (const t of data.tiles) {
-    if (!COMPONENT_TYPES[t.kind]) continue;
-    const comp = placeComponent(t.kind, t.inst.x, t.inst.y, t.inst.angle);
+    const kind = COMPONENT_TYPES[t.kind] ? t.kind : RENAMED[t.kind];
+    if (!kind || !COMPONENT_TYPES[kind]) continue;
+    const comp = placeComponent(kind, t.inst.x, t.inst.y, t.inst.angle);
     // settings and keys from the file, over fresh defaults (so a new
     // setting added since the save still gets a value)
-    Object.assign(comp.inst, t.inst, { x: comp.inst.x, y: comp.inst.y });
+    // a replacement type keeps only the pose: the old tile's settings meant
+    // something else entirely
+    if (kind === t.kind) Object.assign(comp.inst, t.inst, { x: comp.inst.x, y: comp.inst.y });
     // a number the type has since re-scaled (a balloon's drag when it went
     // from linear to squared) would come back nonsensical: keep every slider
     // inside the range the type declares today

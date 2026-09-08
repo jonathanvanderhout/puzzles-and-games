@@ -21,9 +21,10 @@ import { shapeOf } from '../registry/shapes.js';
 import { CONFIG } from '../gameConfig.js';
 import { burst } from './particles.js';
 import { dropFromSelection } from '../selection.js';
-import { snapToGrid, quantizeAngle, centerOf, cellOfComponent, planCopyCells } from '../grid.js';
+import { snapToGrid, quantizeFor, centerOf, cellOfComponent, planCopyCells } from '../grid.js';
 import { spawnObject, destroyObject } from './objects.js';
 import { shipObjects, releasePart, partInCell } from './ship.js';
+import { planMerges } from './merge.js';
 
 // The collider is rebuilt whenever this changes: a type whose geometry
 // (a plank's length) or material (an ice slab's grip) is per-instance is
@@ -33,18 +34,34 @@ function geomKey(def, inst) {
   return JSON.stringify([def.geomOf ? def.geomOf(inst) : 0, def.materialOf ? def.materialOf(inst) : 0]);
 }
 
-function buildCollider(comp) {
+function buildCollider(comp, geom = geomFor(comp.def, comp.inst)) {
   const R = G.RAPIER, def = comp.def;
   if (comp.collider) G.world.removeCollider(comp.collider, true);
   const L = CONFIG.physics.layers;
   const mat = def.materialOf ? def.materialOf(comp.inst) : null;
   comp.collider = G.world.createCollider(
-    shapeOf(def.shape).collider(R, geomFor(def, comp.inst))
+    shapeOf(def.shape).collider(R, geom)
       .setFriction(mat?.friction ?? def.friction).setRestitution(mat?.restitution ?? def.restitution)
       .setCollisionGroups((L.component << 16) | L.object),   // I am a component; I only touch objects
     comp.body,
   );
   comp.geomKey = geomKey(def, comp.inst);
+}
+
+// Join straight runs of matching tiles into one collider each (see
+// sim/merge.js for why). The plan is recomputed every tick — it is cell
+// arithmetic, no Rapier — but colliders are only touched for the runs that
+// actually changed, so dragging a tile across a floor of a hundred blocks
+// rebuilds two runs, not a hundred.
+function syncMerges() {
+  for (const group of planMerges()) {
+    if (group.comps.every((c) => c.mergeId === group.id)) continue;
+    for (const c of group.comps) {
+      if (c.collider) { G.world.removeCollider(c.collider, true); c.collider = null; }
+      c.mergeId = group.id;
+    }
+    buildCollider(group.comps[0], group.geom);      // the run's one collider, on its first tile
+  }
 }
 
 // The hinge for a motor-driven type: a fixed anchor at the pivot, the arm as
@@ -71,9 +88,10 @@ const wrapAngle = (a) => { while (a > Math.PI) a -= Math.PI * 2; while (a <= -Ma
 export function placeComponent(kind, x, y, angle = 0) {
   const def = COMPONENT_TYPES[kind];
   const p = snapToGrid(x, y);
-  const inst = createInstance(kind, p.x, p.y, quantizeAngle(angle));
+  const inst = createInstance(kind, p.x, p.y, quantizeFor(def, angle));
   const comp = { id: G.nextCompId++, kind, def, inst, body: null, collider: null, anchor: null, joint: null, dragging: false, geomKey: '',
-    inPlay: null };   // set by sim/ship.js while this tile is part of the live vehicle
+    inPlay: null,     // set by sim/ship.js while this tile is part of the live vehicle
+    mergeId: null };  // set by syncMerges when this tile is part of a joined run
   rebuildTileBody(comp);
   G.components.push(comp);
   return comp;
@@ -130,6 +148,7 @@ export function removeComponent(comp) {
 }
 
 export function tickComponents(dt) {
+  syncMerges();
   const objects = G.playing ? [...G.objects, ...shipObjects()] : G.objects;
   const sim = { objects, world: G.world, RAPIER: G.RAPIER, dt, time: G.time, burst, spawn: spawnObject, playing: G.playing, partInCell,
     // dropped shapes can be destroyed; a ship part is the player's, never ours
@@ -138,7 +157,8 @@ export function tickComponents(dt) {
   for (const comp of G.components) {
     if (comp.inPlay) continue;                 // the vehicle owns this tile's body for now
     if (comp.body) {
-      if ((comp.def.geomOf || comp.def.materialOf) && geomKey(comp.def, comp.inst) !== comp.geomKey) buildCollider(comp);
+      // a merged tile's collider belongs to its run; syncMerges rebuilds it
+      if (!comp.mergeId && (comp.def.geomOf || comp.def.materialOf) && geomKey(comp.def, comp.inst) !== comp.geomKey) buildCollider(comp);
       const pose = bodyPoseOf(comp.def, comp.inst);
       if (comp.joint) syncHinge(comp, pose);
       else {
