@@ -1,40 +1,29 @@
-// Right-click menu for a tile. Opened by input/pointer.js on a right-click
-// that did not turn into a pan; closed by any other press, wheel, Escape,
-// or choosing an item. Items act on the sim at once.
-import { G } from '../state.js';
-import { duplicateSelection, removeGroup } from '../input/pointer.js';
-import { removeComponent } from '../sim/components.js';
-import { inGroup } from '../selection.js';
+// Right-click menu for a piece: Upgrade (with its price) and Sell (with
+// its refund). Opened by input/pointer.js on a right-click that did not
+// turn into a pan; closed by any other press, wheel, Escape, or choosing
+// an item.
+import { upgradeComponent, sellSelected } from '../input/pointer.js';
+import { upgradeOf, refundFor } from '../sim/economy.js';
 
 const root = document.getElementById('menu');
-let comp = null;
 
-function item(label, onPick) {
+function item(label, meta, onPick) {
   const el = document.createElement('div');
   el.className = 'item';
-  el.innerHTML = `<span>${label}</span>`;
+  el.innerHTML = `<span>${label}</span><span class="meta">${meta}</span>`;
   el.addEventListener('click', () => { onPick(); closeContextMenu(); });
   return el;
 }
 
-export function openContextMenu(target, sx, sy) {
-  comp = target;
+export function openContextMenu(comp, sx, sy) {
   root.innerHTML = '';
-  const title = document.createElement('div'); title.className = 'title';
+  const title = document.createElement('div'); title.className = 'title label';
+  title.textContent = comp.def.label;
   root.append(title);
-  if (inGroup(comp)) {
-    // acting on one member of a group acts on the group
-    const group = G.selection;
-    title.textContent = `${group.length} tiles`;
-    root.append(item(`Duplicate ${group.length}`, () => duplicateSelection(group)));
-    root.append(item('Remove all', () => removeGroup(group)));
-  } else {
-    title.textContent = comp.def.label;
-    root.append(item('Duplicate', () => duplicateSelection([comp])));
-    root.append(item('Remove', () => removeComponent(comp)));
-  }
+  const next = upgradeOf(comp);
+  root.append(next ? item(`Upgrade · ${next.label}`, `${next.cost}`, () => upgradeComponent(comp)) : item('Top tier', '', () => {}));
+  root.append(item('Sell', `+${refundFor(comp)}`, () => sellSelected(comp)));
   root.hidden = false;
-  // keep it on screen
   const w = root.offsetWidth, h = root.offsetHeight;
   root.style.left = `${Math.min(sx, window.innerWidth - w - 8)}px`;
   root.style.top = `${Math.min(sy, window.innerHeight - h - 8)}px`;
@@ -43,9 +32,7 @@ export function openContextMenu(target, sx, sy) {
 export function closeContextMenu() {
   if (root.hidden) return;
   root.hidden = true;
-  comp = null;
 }
 
-// clicks on the menu itself must not reach the canvas (which would close it)
 root.addEventListener('mousedown', (e) => e.stopPropagation());
 root.addEventListener('contextmenu', (e) => e.preventDefault());

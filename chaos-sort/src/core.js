@@ -1,8 +1,8 @@
 // Canvas, camera and unit conversion. The canvas fills the browser window
 // and re-sizes with it. The camera is a centre point + zoom over an
-// unbounded world; there are no clamps anywhere.
+// unbounded world; Home frames the whole board.
 import { CONFIG } from './gameConfig.js';
-import { G } from './state.js';
+import { boardRect } from './grid.js';
 
 export const cv = document.getElementById('c');
 export const ctx = cv.getContext('2d');
@@ -10,22 +10,11 @@ export const ctx = cv.getContext('2d');
 export let W = 0, H = 0;
 const dpr = Math.min(window.devicePixelRatio || 1, 2);
 
-export const cam = { x: CONFIG.camera.start.x, y: CONFIG.camera.start.y, zoom: CONFIG.camera.homeZoom };
-
-// Snap back to the home view (the Home button / H key): the workshop pad,
-// or the whole of the loaded level (level.js sets G.home). Mid-run this
-// also stops the camera following the vehicle, otherwise it would slide
-// straight back to it.
-export function goHome() {
-  cam.x = G.home.x; cam.y = G.home.y; cam.zoom = G.home.zoom;
-  G.camFollow = false;
-}
+export const cam = { x: 0, y: 0, zoom: 1 };
 
 // The view that fits a world rectangle on screen with some air round it,
-// zoomed no closer than `maxZoom`. Used to frame a level.
-// `insets` are screen pixels the UI covers (the tag column on the left, the
-// shelf on the right, the toolbar below): the rectangle is fitted into what
-// is left and centred there.
+// zoomed no closer than `maxZoom`. `insets` are screen pixels the UI covers:
+// the rectangle is fitted into what is left and centred there.
 export function viewFitting(x0, y0, x1, y1, pad = 0.08, maxZoom = 1.4, insets = { left: 0, right: 0, top: 0, bottom: 0 }) {
   const bw = Math.max(1, x1 - x0), bh = Math.max(1, y1 - y0);
   const aw = Math.max(200, W - insets.left - insets.right), ah = Math.max(200, H - insets.top - insets.bottom);
@@ -34,9 +23,15 @@ export function viewFitting(x0, y0, x1, y1, pad = 0.08, maxZoom = 1.4, insets = 
   const z = CONFIG.camera.zoom;
   const zoom = Math.min(maxZoom, Math.max(z.min, Math.min(zx, zy)));
   const s = CONFIG.pixelsPerMeter * zoom;
-  // the free area's centre is off the screen's centre by half the inset difference
   const dx = (insets.left - insets.right) / 2 / s, dy = (insets.top - insets.bottom) / 2 / s;
   return { x: (x0 + x1) / 2 - dx, y: (y0 + y1) / 2 - dy, zoom };
+}
+
+// Home (the button / H): the whole board, spout to vault, in the space the
+// panels leave free.
+export function goHome() {
+  const r = boardRect(), B = CONFIG.board, C = CONFIG.camera;
+  Object.assign(cam, viewFitting(r.x0 - B.wallThickness, r.y0 - B.spoutHeight, r.x1 + B.wallThickness, r.y1 + B.vaultDepth + 1.2, C.fitPad, C.fitMaxZoom, C.viewInsets));
 }
 
 // current pixels-per-metre
@@ -47,7 +42,7 @@ export function resize() {
   cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
-window.addEventListener('resize', resize);
+window.addEventListener('resize', () => { resize(); goHome(); });
 resize();
 
 export function worldToScreen(wx, wy) {

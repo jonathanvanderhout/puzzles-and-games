@@ -1,20 +1,19 @@
-// Dropped-shape registry ("objects"). An object type is a plain record:
+// Ball registry ("objects"). A ball type is a plain record:
 //
 //   {
 //     id,                // unique key
 //     shape, geom,       // see registry/shapes.js
 //     density, friction, restitution, linearDamping,
-//     fill, stroke,      // appearance (flat fill; render/draw.js does the rest)
-//     mark?,             // colour of the spin mark; default = darker fill
-//     sortKey,           // its colour key; level pieces with a colour filter match on it
-//     tags: [],          // free-form, for future rules (e.g. 'heavy', 'fragile')
+//     fill, mark,        // appearance (flat fill + spin mark; render/draw.js does the rest)
+//     sortKey,           // its team key; pieces with a team filter match on it
+//     hostile,           // true: an enemy. Takes a toll at the vault, can be hurt.
+//     hp,                // (hostile) hits it takes; sim/waves.js scales it per wave
+//     tags: [],          // free-form
 //     draw?(ctx, type, S) // optional custom renderer in local frame
 //   }
 //
-// The circle types are GENERATED from CONFIG.colors so adding a colour is a
-// one-line config change. Anything else — a heavy green square, a bouncy
-// triangle — is registerObjectType({...}) with no other edits: the Dropper
-// tile, physics and rendering all read the record.
+// The two team types are GENERATED from CONFIG.teams. Anything else is
+// registerObjectType({...}) with no other edits.
 
 import { CONFIG } from '../gameConfig.js';
 
@@ -25,24 +24,29 @@ export function registerObjectType(def) {
   const full = {
     tags: [],
     stroke: null,
-    ...CONFIG.objectDefaults,
+    hostile: false,
+    hp: 1,
+    ...CONFIG.ball,
     ...def,
-    geom: { ...CONFIG.objectDefaults.geom, ...(def.geom || {}) },
+    geom: { ...CONFIG.ball.geom, ...(def.geom || {}) },
   };
   OBJECT_TYPES[full.id] = full;
   return full;
 }
 
-// One circle per colour, physically identical, differing only in colour.
-for (const c of CONFIG.colors) {
+for (const t of CONFIG.teams) {
   registerObjectType({
-    id: `${c.key}Circle`,
-    label: `${c.label} circle`,
-    fill: c.hex,
-    sortKey: c.key,
-    tags: ['circle', c.key],
+    id: t.key,
+    label: t.label,
+    fill: t.hex,
+    mark: t.mark,
+    sortKey: t.key,
+    hostile: t.key === 'enemy',
+    tags: ['ball', t.key],
   });
 }
+
+export const teamHex = Object.fromEntries(CONFIG.teams.map((t) => [t.key, t.hex]));
 
 export function listObjectTypes() {
   return Object.values(OBJECT_TYPES);
