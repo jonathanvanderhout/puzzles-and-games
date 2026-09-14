@@ -1,15 +1,18 @@
 // The peg grid. Every piece sits on exactly one peg of the board, and every
 // peg is a cell: (col, row) with row 0 the top row and rows growing
 // downward, col 0 the leftmost peg of a row. Odd rows are staggered half a
-// cell to the right and have one peg fewer, which is what makes it a plinko
-// board and not a lattice. A piece with a facing points in one of eight
+// cell to the right and have one peg fewer, and rows are packed so that a
+// peg's nearest neighbours lie on 45° diagonals: a square lattice on its
+// corner. A piece with a facing points in one of eight
 // directions. Nothing in here touches Rapier; it is cell arithmetic plus
 // "which piece is on this peg" over G.components.
 import { CONFIG } from './gameConfig.js';
 import { G } from './state.js';
 
 const B = CONFIG.board;
-export const CELL = B.cell;
+export const PITCH = B.pitch;                    // diagonal neighbour spacing
+export const CELL = PITCH * Math.SQRT2;          // spacing along a row
+export const ROW = PITCH / Math.SQRT2;           // spacing between rows
 
 // ---- directions ---------------------------------------------------------
 export const DIRS = 8;
@@ -42,11 +45,12 @@ export function labelsFor(def) {
 }
 
 // ---- the board's rectangle ------------------------------------------------
-// The peg field: x from x0 to x1 (the walls' inner faces), y from y0 (half a
+// The peg field: x from x0 to x1 (half a cell past the outer pegs; the walls
+// stand a further wallGap out), y from y0 (half a
 // cell above the top row) to y1 (half a cell below the bottom row).
 export function boardRect() {
   const w = B.cols * CELL;
-  return { x0: -w / 2, x1: w / 2, y0: 0, y1: B.rows * CELL };
+  return { x0: -w / 2, x1: w / 2, y0: 0, y1: B.rows * ROW };
 }
 const odd = (row) => (row & 1) === 1;
 export function colsIn(row) { return odd(row) ? B.cols - 1 : B.cols; }
@@ -54,12 +58,12 @@ export function colsIn(row) { return odd(row) ? B.cols - 1 : B.cols; }
 // ---- cells --------------------------------------------------------------
 export function centerOf(col, row) {
   const r = boardRect();
-  return { x: r.x0 + (col + 0.5 + (odd(row) ? 0.5 : 0)) * CELL, y: r.y0 + (row + 0.5) * CELL };
+  return { x: r.x0 + (col + 0.5 + (odd(row) ? 0.5 : 0)) * CELL, y: r.y0 + (row + 0.5) * ROW };
 }
 // The peg nearest a world point (may be off the board: check inGrid).
 export function cellOf(wx, wy) {
   const r = boardRect();
-  const row = Math.floor((wy - r.y0) / CELL);
+  const row = Math.floor((wy - r.y0) / ROW);
   const col = Math.floor((wx - r.x0) / CELL - (odd(row) ? 0.5 : 0));
   return { col, row };
 }

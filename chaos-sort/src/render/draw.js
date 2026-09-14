@@ -7,7 +7,7 @@ import { G } from '../state.js';
 import { ctx, W, H, S, cam, worldToScreen } from '../core.js';
 import { shapeOf } from '../registry/shapes.js';
 import { geomFor } from '../registry/components.js';
-import { CELL, centerOf } from '../grid.js';
+import { PITCH, centerOf } from '../grid.js';
 
 const TAU = Math.PI * 2;
 const R = CONFIG.render;
@@ -144,7 +144,7 @@ function drawPegs() {
   if (sel) {
     const p = centerOf(sel.col, sel.row), [sx, sy] = worldToScreen(p.x, p.y);
     ctx.strokeStyle = R.selected; ctx.lineWidth = 1.5; ctx.setLineDash([3, 3]);
-    ctx.beginPath(); ctx.arc(sx, sy, (CELL / 2 - 0.05) * s, 0, TAU); ctx.stroke();
+    ctx.beginPath(); ctx.arc(sx, sy, (PITCH / 2 - 0.05) * s, 0, TAU); ctx.stroke();
     ctx.setLineDash([]);
   }
 }
@@ -232,7 +232,7 @@ function drawFloats() {
 function ringAround(comp, pad) {
   if (comp.removed) return;
   const s = S(), [sx, sy] = worldToScreen(comp.inst.x, comp.inst.y);
-  ctx.beginPath(); ctx.arc(sx, sy, (CELL / 2 + pad - 0.05) * s, 0, TAU); ctx.stroke();
+  ctx.beginPath(); ctx.arc(sx, sy, (PITCH / 2 + pad - 0.05) * s, 0, TAU); ctx.stroke();
 }
 
 export function handleRadiusPx() {
@@ -258,7 +258,7 @@ function drawBlockedCell() {
   if (d?.kind !== 'component' || !d.blocked) return;
   const s = S(), p = centerOf(d.blocked.col, d.blocked.row), [sx, sy] = worldToScreen(p.x, p.y);
   ctx.fillStyle = R.cellBlocked;
-  ctx.beginPath(); ctx.arc(sx, sy, (CELL / 2 - 0.08) * s, 0, TAU); ctx.fill();
+  ctx.beginPath(); ctx.arc(sx, sy, (PITCH / 2 - 0.08) * s, 0, TAU); ctx.fill();
 }
 
 function drawHover() {

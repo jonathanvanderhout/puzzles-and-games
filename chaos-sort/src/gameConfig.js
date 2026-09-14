@@ -24,14 +24,22 @@ export const CONFIG = {
 
   // ---- the board ----------------------------------------------------------
   // A plinko board: `cols` × `rows` pegs in staggered rows (odd rows shift
-  // half a cell right and lose their last peg), walls down both sides, the
+  // half a cell right and lose their last peg) so that the diagonals run at
+  // 45°, walls down both sides, the
   // spout above, the vault below. Every peg is a cell of the build grid
   // (src/grid.js); a piece built on a peg replaces it.
   board: {
-    cell: 1,                       // metres between pegs
-    cols: 15,                      // pegs across an even row
-    rows: 14,                      // rows of pegs
-    pegRadius: 0.11,
+    // The pegs are a square lattice turned 45°: every peg's four nearest
+    // neighbours sit on the diagonals, `pitch` metres away, so a row is
+    // pitch·√2 across and rows are pitch/√2 apart. The pitch is what keeps
+    // two solid pieces on neighbouring pegs from ever pinching a ball: the
+    // widest one (bumper, r 0.42) on both leaves pitch - 0.84 = 0.66 m of
+    // daylight for a 0.44 m ball.
+    pitch: 1.5,                    // metres between diagonal neighbours
+    cols: 9,                       // pegs across an even row
+    rows: 18,                      // rows of pegs
+    pegRadius: 0.25,               // about the size of a ball
+    wallGap: 0.25,                 // extra metres of clear air between the outer pegs and each wall
     pegFriction: 0.2,
     pegRestitution: 0.45,
     wallFriction: 0.1,
@@ -55,7 +63,7 @@ export const CONFIG = {
   ],
   ball: {
     shape: 'circle',
-    geom: { radius: 0.27 },
+    geom: { radius: 0.22 },
     density: 1,
     friction: 0.3,
     restitution: 0.35,
@@ -130,22 +138,6 @@ export const CONFIG = {
       cooldown: 0.4,               // seconds a ball ignores every portal after a jump
       boost: 1,                    // default speed multiplier on exit
     },
-    gate: {
-      length: 1.5,                 // arm length from the pivot
-      halfHeight: 0.08,
-      pivotRadius: 0.16,
-      rest: -Math.PI / 4,          // rest position, from straight down (rad; + = clockwise); positions snap to 45°
-      open: Math.PI / 4,           // open position (where the arm goes when triggered)
-      swingSpeed: Math.PI * 2.4,   // rad/s
-      range: 3,                    // trigger range, metres from the pivot
-      arc: Math.PI,                // trigger arc (2π = all round)
-      arcDir: 0,                   // trigger arc direction, from straight up (rad; + = clockwise)
-      cooldown: 0.8,               // paddle mode: seconds after a swing before it can fire again
-      motorStrength: 100,
-      motorCatchup: 2,
-      friction: 0.25,
-      restitution: 0.1,
-    },
     kicker: {
       length: 1.0,                 // paddle length (across the facing direction)
       thickness: 0.16,
@@ -191,7 +183,7 @@ export const CONFIG = {
     handleRadius: 0.22,            // grab radius (metres) of a selected piece's handles (the portal exit)
     handleMinPixels: 9,            // ...but never smaller than this on screen
     contextClickSlop: 5,           // a right-click that moves less than this (px) opens the menu; more = pan
-    pegPick: 0.45,                 // metres from a peg's centre that count as clicking it
+    pegPick: 0.65,                 // metres from a peg's centre that count as clicking it
   },
 
   // ---- effects ------------------------------------------------------------

@@ -39,7 +39,6 @@ node _simtest.mjs             # headless: every piece buys / upgrades / sells, w
 | Flow    | Bumper  | Solid pad; kicks the team it is set to straight away from itself    |
 | Flow    | Puffer  | Blows the team it is set to along its facing (a field: the peg stays)|
 | Flow    | Spinner | A bar turning about its peg; flings whatever lands on it            |
-| Flow    | Gate    | A hinged arm that swings aside when its team is the majority nearby |
 | Flow    | Kicker  | A paddle that snaps out at the team it is set to                    |
 | Flow    | Magnet  | Pulls (or pushes) one team toward its peg                           |
 | Flow    | Portal  | In one ring, out the other; drag the exit ring where you want it    |

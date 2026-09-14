@@ -18,7 +18,8 @@ import { destroyObject } from './objects.js';
 const B = CONFIG.board;
 
 export function initBoard() {
-  const R = G.RAPIER, r = boardRect();
+  const R = G.RAPIER, r = { ...boardRect() };
+  r.x0 -= B.wallGap; r.x1 += B.wallGap;    // the walls' inner faces sit clear of the outer pegs
   const top = r.y0 - B.spoutHeight, bottom = r.y1 + B.vaultDepth;
   const body = G.world.createRigidBody(R.RigidBodyDesc.fixed().setTranslation(0, 0));
   const wall = (x) => G.world.createCollider(

@@ -41,7 +41,7 @@ function handleAt(wx, wy) {
 }
 
 // The piece on the peg under the cursor wins; otherwise anything whose
-// shape reaches out of its cell (a spinner's bar, a gate's arm).
+// shape reaches out of its cell (a spinner's bar, a kicker's paddle).
 function topComponentAt(wx, wy) {
   const k = cellOf(wx, wy);
   const inCell = occupant(k.col, k.row);

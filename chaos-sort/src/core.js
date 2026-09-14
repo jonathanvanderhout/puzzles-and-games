@@ -31,7 +31,7 @@ export function viewFitting(x0, y0, x1, y1, pad = 0.08, maxZoom = 1.4, insets = 
 // panels leave free.
 export function goHome() {
   const r = boardRect(), B = CONFIG.board, C = CONFIG.camera;
-  Object.assign(cam, viewFitting(r.x0 - B.wallThickness, r.y0 - B.spoutHeight, r.x1 + B.wallThickness, r.y1 + B.vaultDepth + 1.2, C.fitPad, C.fitMaxZoom, C.viewInsets));
+  Object.assign(cam, viewFitting(r.x0 - B.wallGap - B.wallThickness, r.y0 - B.spoutHeight, r.x1 + B.wallGap + B.wallThickness, r.y1 + B.vaultDepth + 1.2, C.fitPad, C.fitMaxZoom, C.viewInsets));
 }
 
 // current pixels-per-metre

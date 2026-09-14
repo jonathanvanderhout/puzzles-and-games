@@ -9,7 +9,7 @@
 // directions (45° steps). A piece with a `shape` replaces the peg it is
 // built on (the peg's collider is switched off); a pure field (no shape)
 // leaves the peg in place under it. Things that reach further (a spinner's
-// bar, a puffer's cone, a gate's arm) sweep the pegs around them.
+// bar, a puffer's cone, a kicker's paddle) sweep the pegs around them.
 //
 // Contract:
 //   id, label, description
@@ -327,132 +327,6 @@ registerComponentType({
     ctx.fillStyle = this.fill; ctx.fill();
     ctx.fillStyle = R.toolDim;
     ctx.beginPath(); ctx.arc(0, 0, SPN.halfHeight * 1.6 * S, 0, TAU); ctx.fill();
-  },
-});
-
-// ---- gate ------------------------------------------------------------------
-// One arm hanging from the peg. It swings between two positions: the dim
-// mark is where it rests, the coloured mark is where it goes when its
-// trigger team holds a strict majority of what is inside its trigger area
-// (a sector about the pivot, default: the half-circle above it).
-//   gate mode   - latches: once open it stays open until no trigger-team
-//                 ball is left in the area.
-//   paddle mode - swings out and straight back, then waits out a cooldown.
-const GT = CONFIG.components.gate;
-const gateState = new WeakMap();   // inst -> { active, phase, coolUntil, set }
-const gateStateOf = (inst) => {
-  let st = gateState.get(inst);
-  if (!st) { st = { active: false, phase: 'idle', coolUntil: -1, set: inst.flap }; gateState.set(inst, st); }
-  return st;
-};
-const gateGeom = (inst) => ({ halfWidth: inst.length / 2, halfHeight: GT.halfHeight, cx: inst.length / 2 });
-const swingFor = (inst, active) => (active ? inst.open : inst.rest);
-const gatePose = (inst) => ({ x: inst.x, y: inst.y, angle: inst.angle + inst.flap, length: inst.length });
-const relAngle = (inst, x, y) => wrapAngle(Math.atan2(y - inst.y, x - inst.x) - inst.angle);
-const MARK_OUT = 0.4;
-registerComponentType({
-  id: 'gate',
-  label: 'Gate',
-  family: 'flow',
-  cost: 20,
-  description: 'A hinged arm that swings aside when a team comes near.',
-  howItWorks: 'Hangs from its peg and swings between the two marks. It rests at the dim mark; when the team it watches for '
-    + 'is the majority of what is inside its trigger area, it swings to the other mark. As a gate it stays there until '
-    + 'the area has cleared; as a paddle it swings straight back and then has to reset. Anything that jams it stalls it. '
-    + 'Upgrade it to swing faster.',
-  shape: 'box',
-  geom: { halfWidth: GT.length / 2, halfHeight: GT.halfHeight, cx: GT.length / 2 },
-  geomOf: gateGeom,
-  bodyPose: gatePose,
-  rotatable: false,
-  iconAngle: Math.PI / 2 - 0.35,
-  friction: GT.friction,
-  restitution: GT.restitution,
-  motor: {
-    strength: GT.motorStrength,
-    drive(inst, dt) {
-      const err = wrapAngle(gateStateOf(inst).set - inst.flap), vmax = inst.swingSpeed * GT.motorCatchup;
-      return Math.max(-vmax, Math.min(vmax, err / dt));
-    },
-    settle(inst, angle) { inst.flap = wrapAngle(angle - inst.angle); },
-  },
-  defaults: { angle: Math.PI / 2, flap: GT.rest, length: GT.length, rest: GT.rest, open: GT.open,
-    affects: 'enemy', range: GT.range, arc: GT.arc, arcDir: GT.arcDir, mode: 'gate', cooldown: GT.cooldown, ready: 1 },
-  tiers: tiersOf('swingSpeed', [['Stock', GT.swingSpeed], ['Quick', Math.PI * 4, 12], ['Snap', Math.PI * 6, 20]]),
-  settings: [
-    affectsSetting('Watches for'),
-    { key: 'mode', label: 'Acts as', type: 'select', options: [{ value: 'gate', label: 'Gate · holds until clear' }, { value: 'paddle', label: 'Paddle · swings and returns' }] },
-    grade('rest', 'Rest position', EIGHTHS),
-    grade('open', 'Open position', EIGHTHS),
-    grade('range', 'Trigger range', [['Short', 1.5], ['Stock', GT.range], ['Long', 5]], 'pegs'),
-    grade('arc', 'Trigger arc', [['Quarter', Math.PI / 2], ['Half', Math.PI], ['All round', Math.PI * 2]]),
-    grade('arcDir', 'Trigger side', EIGHTHS),
-    grade('length', 'Length', [['Short', 1], ['Stock', GT.length], ['Long', 2]], 'pegs'),
-  ],
-  hitTest(inst, wx, wy) {
-    if (Math.hypot(wx - inst.x, wy - inst.y) <= GT.pivotRadius + 0.12) return true;
-    return hitTestPosed('box', gateGeom(inst), gatePose(inst), wx, wy, 0.12);
-  },
-  reset(inst) { gateState.delete(inst); inst.flap = inst.rest; inst.ready = 1; },
-
-  tick(inst, sim) {
-    const st = gateStateOf(inst);
-    let mine = 0, others = 0;
-    const half = inst.arc / 2;
-    for (const obj of sim.objects) {
-      const t = objPos(obj);
-      if (Math.hypot(t.x - inst.x, t.y - inst.y) > inst.range) continue;
-      if (half < Math.PI) {
-        let a = relAngle(inst, t.x, t.y) - Math.PI - inst.arcDir;
-        while (a > Math.PI) a -= TAU; while (a <= -Math.PI) a += TAU;
-        if (Math.abs(a) > half) continue;
-      }
-      if (affects(inst, obj)) mine++; else others++;
-    }
-    const trigger = mine > 0 && mine > others;
-    const atTarget = (a) => Math.abs(wrapAngle(swingFor(inst, a) - st.set)) < 1e-4;
-    if (inst.mode === 'gate') {
-      if (!st.active) { if (trigger) st.active = true; } else if (mine === 0) st.active = false;
-      inst.ready = 1;
-    } else {
-      if (st.phase === 'idle') {
-        if (trigger && sim.time >= st.coolUntil) { st.phase = 'out'; st.active = true; st.coolUntil = sim.time + inst.cooldown; }
-      } else if (st.phase === 'out') {
-        if (atTarget(true)) { st.phase = 'back'; st.active = false; }
-      } else if (atTarget(false)) {
-        st.phase = 'idle';
-      }
-      inst.ready = st.phase === 'idle' && sim.time >= st.coolUntil ? 1
-        : Math.max(0, Math.min(1, 1 - (st.coolUntil - sim.time) / (inst.cooldown || 1e-6)));
-    }
-    const step = inst.swingSpeed * sim.dt;
-    const diff = wrapAngle(swingFor(inst, st.active) - st.set);
-    st.set = wrapAngle(st.set + (Math.abs(diff) <= step ? diff : Math.sign(diff) * step));
-  },
-
-  drawUnder(ctx, inst, S) {
-    const half = Math.min(Math.PI, inst.arc / 2), r = inst.range * S, c = Math.PI + inst.arcDir;
-    ctx.fillStyle = fieldFill(inst);
-    ctx.globalAlpha = 0.35 + 0.65 * inst.ready;
-    ctx.beginPath();
-    if (half >= Math.PI) ctx.arc(0, 0, r, 0, TAU);
-    else { ctx.moveTo(0, 0); ctx.arc(0, 0, r, c - half, c + half); ctx.closePath(); }
-    ctx.fill();
-    ctx.globalAlpha = 1;
-  },
-
-  draw(ctx, inst, S) {
-    const r = (inst.length + MARK_OUT) * S;
-    for (const [a, hex] of [[inst.open, teamHex[inst.affects] || R.tool], [inst.rest, R.toolDim]]) {
-      ctx.fillStyle = hex;
-      ctx.beginPath(); ctx.arc(Math.cos(a) * r, Math.sin(a) * r, 0.07 * S, 0, TAU); ctx.fill();
-    }
-    ctx.save(); ctx.rotate(inst.flap);
-    shapeOf('box').path(ctx, gateGeom(inst), S);
-    ctx.fillStyle = this.fill; ctx.fill();
-    ctx.restore();
-    ctx.fillStyle = R.toolDim;
-    ctx.beginPath(); ctx.arc(0, 0, GT.pivotRadius * S, 0, TAU); ctx.fill();
   },
 });
 
