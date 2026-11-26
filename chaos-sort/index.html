@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pegboard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
+  <style>
+    /* Paper tags on a dark board. Every panel is a piece of card stock:
+       cream, a hard ink border, a hard offset shadow, no rounded corners.
+       Headings are condensed caps like a stencil; numbers are mono like a
+       stamped label. Three accents: coin yellow, the two team colours. */
+    :root {
+      --paper: #efe7d3;
+      --paper-2: #e3d9c0;
+      --paper-3: #d4c9ad;
+      --ink: #1b1814;
+      --ink-2: #4d453c;
+      --ink-3: #8b8273;
+      --stamp: #c9432a;
+      --coin: #b8901c;
+      --good: #2b62a8;
+      --enemy: #7a4a1c;
+      --income: #2f7a4a;
+      --danger: #b3562a;
+      --shadow: 3px 3px 0 rgba(0,0,0,.55);
+      --shadow-lg: 5px 5px 0 rgba(0,0,0,.55);
+      --head: "Barlow Condensed", "Arial Narrow", "Roboto Condensed", sans-serif-condensed, sans-serif;
+      --body: "Barlow", "Helvetica Neue", Arial, sans-serif;
+      --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0;
+      width: 100%; height: 100%;
+      overflow: hidden;
+      background: #15161a;
+      font-family: var(--body);
+      font-size: 13px;
+      color: var(--ink);
+      user-select: none;
+      font-variant-numeric: tabular-nums;
+      -webkit-font-smoothing: antialiased;
+    }
+    #c { position: fixed; inset: 0; display: block; width: 100vw; height: 100vh; cursor: default; }
+    #c.grabbing { cursor: grabbing; }
+    #c.grab { cursor: grab; }
+    #c.panning { cursor: move; }
+
+    /* ---- shared: tags, buttons, labels ---------------------------------- */
+    .tag { background: var(--paper); color: var(--ink); border: 2px solid var(--ink); box-shadow: var(--shadow); }
+    .label {
+      font-family: var(--mono); font-size: 10px; font-weight: 600;
+      letter-spacing: .14em; text-transform: uppercase; color: var(--ink-3);
+    }
+    .btn {
+      display: inline-flex; align-items: center; gap: 8px;
+      background: var(--paper); color: var(--ink);
+      border: 2px solid var(--ink);
+      box-shadow: 2px 2px 0 var(--ink);
+      padding: 6px 12px 5px;
+      font-family: var(--head); font-size: 15px; font-weight: 600;
+      letter-spacing: .06em; text-transform: uppercase; line-height: 1;
+      cursor: pointer;
+      transition: transform .08s, box-shadow .08s;
+    }
+    .btn[hidden] { display: none; }
+    .btn:hover { transform: translate(-1px, -1px); box-shadow: 3px 3px 0 var(--ink); }
+    .btn:active { transform: translate(1px, 1px); box-shadow: 1px 1px 0 var(--ink); }
+    .btn:disabled { opacity: .4; cursor: not-allowed; transform: none; box-shadow: 2px 2px 0 var(--ink); }
+    .btn.primary { background: var(--ink); color: var(--paper); border-color: var(--ink); box-shadow: 2px 2px 0 var(--ink-3); }
+    .btn.primary:hover { box-shadow: 3px 3px 0 var(--ink-3); }
+    .btn.primary:disabled { background: var(--paper); color: var(--ink); }
+    .btn.on { background: var(--stamp); color: var(--paper); border-color: var(--stamp); }
+    .btn kbd, kbd { font-family: var(--mono); font-size: 10px; font-weight: 400; letter-spacing: 0; text-transform: none; opacity: .55; }
+    .meta { font-family: var(--mono); font-size: 11px; font-weight: 600; color: var(--ink-3); letter-spacing: 0; text-transform: none; }
+
+    /* ---- top-left: the purse, then the inspector under it --------------- */
+    #left {
+      position: fixed; top: 18px; left: 22px; bottom: 96px;
+      width: 300px;
+      display: flex; flex-direction: column; gap: 14px; align-items: stretch;
+      pointer-events: none;
+    }
+    #hud { position: relative; flex: 0 0 auto; padding: 12px 16px 12px 22px; pointer-events: none; }
+    #hud::before {                          /* the punched hole */
+      content: ""; position: absolute; left: 8px; top: 14px;
+      width: 7px; height: 7px; border-radius: 50%;
+      background: #15161a; box-shadow: inset 1px 1px 0 rgba(0,0,0,.6);
+    }
+    #hud .no { display: flex; justify-content: space-between; gap: 12px; }
+    #hud .coins { display: flex; align-items: baseline; gap: 8px; margin: 4px 0 2px; }
+    #hud .coins b { font-family: var(--head); font-size: 40px; font-weight: 700; line-height: 1; letter-spacing: -.01em; color: var(--coin); }
+    #hud .coins small { font-family: var(--mono); font-size: 11px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--ink-3); }
+    #hud .vault { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+    #hud .hearts i { font-style: normal; font-size: 15px; color: var(--paper-3); letter-spacing: 1px; }
+    #hud .hearts i.on { color: var(--stamp); }
+    #hud .wave { font-family: var(--mono); font-size: 12px; font-weight: 600; margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--paper-3); display: flex; gap: 10px; align-items: baseline; }
+    #hud .wave .clock { color: var(--ink-2); font-weight: 400; }
+    #hud .wave .live { color: var(--enemy); }
+    #hud .wave .lost { color: var(--stamp); }
+    #hud .dim { color: var(--ink-3); font-size: 11px; margin-top: 6px; font-family: var(--mono); }
+
+    /* ---- bottom-left: toolbar ------------------------------------------- */
+    #tools { position: fixed; bottom: 40px; left: 22px; display: flex; gap: 8px; align-items: center; }
+    #tools #note {
+      font-family: var(--mono); font-size: 11.5px; color: var(--paper);
+      background: var(--ink); padding: 5px 9px; margin-left: 4px;
+      opacity: 0; transition: opacity .2s; white-space: nowrap;
+    }
+    #tools #note.show { opacity: 1; }
+
+    /* ---- bottom: controls strip ----------------------------------------- */
+    #hint {
+      position: fixed; bottom: 0; left: 0; right: 0;
+      display: flex; justify-content: flex-end; align-items: center;
+      column-gap: 16px; overflow: hidden;
+      padding: 6px 22px 7px;
+      background: rgba(21,22,26,.7);
+      pointer-events: none;
+      font-family: var(--mono); font-size: 10.5px;
+      color: rgba(239,231,211,.42);
+      white-space: nowrap;
+    }
+    #hint b { font-weight: 600; color: rgba(239,231,211,.75); }
+
+    /* ---- right: the shelf of pieces --------------------------------------- */
+    #palette {
+      position: fixed; top: 0; right: 0; bottom: 0;
+      display: grid; grid-template-columns: 88px 88px; align-content: safe center;
+      gap: 8px;
+      padding: 14px 16px;
+      pointer-events: none;
+      overflow-y: auto;
+      scrollbar-width: none;
+    }
+    #palette .rule { grid-column: 1 / -1; text-align: right; margin: 6px 2px 0; color: rgba(239,231,211,.5); }
+    #palette .piece {
+      pointer-events: auto;
+      position: relative;
+      display: flex; flex-direction: column; align-items: stretch;
+      width: 88px;
+      padding: 5px 5px 4px;
+      cursor: grab;
+      transition: transform .08s, box-shadow .08s, opacity .12s;
+    }
+    #palette .piece:hover { transform: translate(-2px, -2px); box-shadow: var(--shadow-lg); }
+    #palette .piece:active { cursor: grabbing; }
+    #palette .piece.out { opacity: .42; cursor: not-allowed; }
+    #palette .piece.out:hover { transform: none; box-shadow: var(--shadow); }
+    #palette .piece.shake { animation: shake .25s; }
+    #palette .piece canvas { display: block; width: 100%; height: auto; background: var(--ink); }
+    #palette .piece .name {
+      font-family: var(--head); font-size: 13.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em;
+      margin-top: 4px; display: flex; justify-content: space-between; align-items: baseline;
+    }
+    #palette .piece .name span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #palette .piece .name .n { font-family: var(--mono); font-size: 11px; font-weight: 600; color: var(--coin); letter-spacing: 0; white-space: nowrap; margin-left: 4px; }
+    #palette .piece.income .name span:first-child { color: var(--income); }
+    #palette .piece.defense .name span:first-child { color: var(--danger); }
+    #palette .piece.out .name .n { color: var(--stamp); }
+    @keyframes shake { 0%,100% { transform: translateX(0); } 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
+
+    /* ---- right-click menu ------------------------------------------------ */
+    #menu { position: fixed; z-index: 10; min-width: 190px; padding: 4px; }
+    #menu .title { padding: 6px 8px 3px; }
+    #menu .item {
+      display: flex; justify-content: space-between; gap: 16px;
+      padding: 6px 8px; cursor: pointer;
+      font-family: var(--head); font-size: 15px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em;
+    }
+    #menu .item:hover { background: var(--ink); color: var(--paper); }
+    #menu .item:hover .meta { color: var(--paper-3); }
+
+    /* ---- left: inspector ------------------------------------------------- */
+    #inspector {
+      position: relative; flex: 0 1 auto; min-height: 0;
+      pointer-events: auto;
+      overflow-y: auto;
+      padding: 14px 16px 16px;
+      line-height: 1.45;
+      scrollbar-width: thin;
+      scrollbar-color: var(--paper-3) transparent;
+    }
+    #inspector .head { display: flex; align-items: center; gap: 12px; margin-bottom: 4px; }
+    #inspector .head canvas { flex: 0 0 auto; background: var(--ink); }
+    #inspector .title { font-family: var(--head); font-size: 22px; font-weight: 700; line-height: 1.1; text-transform: uppercase; }
+    #inspector .fam.income { color: var(--income); }
+    #inspector .fam.defense { color: var(--danger); }
+    #inspector .desc { color: var(--ink-2); }
+    #inspector .label { margin: 14px 0 6px; padding-bottom: 3px; border-bottom: 1px solid var(--paper-3); }
+    #inspector .head .label { margin: 0; padding: 0; border: 0; }
+    #inspector .how { color: var(--ink-2); font-size: 12.5px; }
+    #inspector .row { display: block; margin: 0 0 10px; }
+    #inspector .row .top { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4px; }
+    #inspector .row .top span:first-child { color: var(--ink-2); }
+    #inspector .row .top .note { font-family: var(--mono); font-size: 10px; color: var(--ink-3); }
+    #inspector .seg { display: flex; flex-wrap: wrap; gap: 0; border: 2px solid var(--ink); }
+    #inspector .seg button {
+      flex: 1 1 auto; margin: 0; min-width: 0;
+      background: var(--paper); color: var(--ink); border: 0; border-right: 2px solid var(--ink);
+      padding: 5px 6px 4px; font-family: var(--head); font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em;
+      cursor: pointer; white-space: nowrap;
+    }
+    #inspector .seg button:last-child { border-right: 0; }
+    #inspector .seg button:hover { background: var(--paper-2); }
+    #inspector .seg button.on { background: var(--ink); color: var(--paper); }
+    #inspector select {
+      -webkit-appearance: none; appearance: none;
+      display: block; width: 100%;
+      background: var(--paper) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%231b1814' stroke-width='1.5'/%3E%3C/svg%3E") no-repeat right 10px center;
+      color: inherit; border: 2px solid var(--ink);
+      padding: 5px 28px 5px 8px; font: inherit; cursor: pointer;
+    }
+    #inspector select:hover { background-color: var(--paper-2); }
+    #inspector .opts { display: flex; flex-wrap: wrap; gap: 6px; }
+    #inspector .opt { margin: 0; width: auto; line-height: 0; padding: 2px; background: var(--ink); border: 2px solid var(--ink); cursor: pointer; }
+    #inspector .opt:hover { border-color: var(--ink-3); }
+    #inspector .opt.on { border-color: var(--stamp); }
+    #inspector .opt canvas { display: block; }
+    /* tiers: a row of steps, the ones reached filled */
+    #inspector .tiers { display: flex; gap: 4px; }
+    #inspector .tier {
+      flex: 1; text-align: center; padding: 4px 2px 3px;
+      border: 2px solid var(--paper-3); color: var(--ink-3);
+      font-family: var(--head); font-size: 12.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em;
+    }
+    #inspector .tier.on { border-color: var(--ink); color: var(--ink); }
+    #inspector .tier.now { background: var(--ink); color: var(--paper); }
+    #inspector .vals { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 8px 0 2px; font-family: var(--mono); font-size: 11.5px; }
+    #inspector .vals .k { color: var(--ink-3); margin-right: 6px; text-transform: capitalize; }
+    #inspector .vals .v { font-weight: 600; }
+    #inspector button.up, #inspector button.sell, #inspector button.build {
+      display: flex; justify-content: space-between; align-items: center; gap: 10px;
+      margin-top: 8px; width: 100%;
+      background: transparent; color: var(--ink); border: 2px solid var(--ink);
+      padding: 6px 8px; font-family: var(--head); font-size: 14px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; cursor: pointer;
+    }
+    #inspector button.up { background: var(--ink); color: var(--paper); }
+    #inspector button.up .meta { color: var(--paper-3); }
+    #inspector button.up:hover:not(:disabled) { background: var(--ink-2); }
+    #inspector button.sell:hover, #inspector button.build:hover:not(:disabled) { background: var(--ink); color: var(--paper); }
+    #inspector button.sell:hover .meta, #inspector button.build:hover:not(:disabled) .meta { color: var(--paper-3); }
+    #inspector button:disabled { opacity: .38; cursor: not-allowed; }
+    #inspector button.build { margin-top: 6px; padding: 4px 8px 4px 4px; }
+    #inspector button.build canvas { background: var(--ink); flex: 0 0 auto; }
+    #inspector button.build .bname { flex: 1; text-align: left; }
+    #inspector button.build.income .bname { color: var(--income); }
+    #inspector button.build.defense .bname { color: var(--danger); }
+    #inspector button.build:hover:not(:disabled) .bname { color: var(--paper); }
+    #inspector .meta.coin, #inspector button .meta { color: var(--coin); }
+    #inspector button[hidden] { display: none; }
+
+    /* ---- the game-over slip ------------------------------------------------ */
+    #over {
+      position: fixed; z-index: 15;
+      left: 50%; top: 50%; transform: translate(-50%, -50%) rotate(-1deg);
+      width: 330px;
+      padding: 0 0 14px;
+      box-shadow: var(--shadow-lg);
+      animation: slip .25s ease-out;
+    }
+    @keyframes slip {
+      from { transform: translate(-50%, -46%) rotate(-3deg); opacity: 0; }
+      to { transform: translate(-50%, -50%) rotate(-1deg); opacity: 1; }
+    }
+    #over .head { padding: 12px 18px 10px; border-bottom: 2px solid var(--ink); display: flex; justify-content: space-between; align-items: center; }
+    #over .head .verdict {
+      display: inline-block; padding: 4px 10px 2px;
+      border: 3px double var(--stamp); color: var(--stamp);
+      font-family: var(--head); font-size: 26px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; line-height: 1;
+      transform: rotate(-4deg);
+    }
+    #over .body { padding: 12px 18px 4px; }
+    #over .row { display: flex; justify-content: space-between; align-items: baseline; padding: 5px 0; border-bottom: 1px dashed var(--paper-3); }
+    #over .row .k { color: var(--ink-2); }
+    #over .row .v { font-family: var(--mono); font-size: 14px; font-weight: 600; }
+    #over .row .v.big { font-size: 26px; letter-spacing: -.02em; }
+    #over .row .v.bad { color: var(--stamp); }
+    #over .acts { display: flex; gap: 8px; padding: 12px 18px 0; }
+  </style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+  <div id="left">
+    <div id="hud" class="tag"></div>
+    <div id="inspector" class="tag" hidden></div>
+  </div>
+  <div id="tools">
+    <button id="call-wave" type="button" class="btn primary">Call wave<kbd>space</kbd></button>
+    <button id="speed" type="button" class="btn">1×</button>
+    <button id="home" type="button" class="btn">Home<kbd>H</kbd></button>
+    <button id="restart" type="button" class="btn">Restart</button>
+    <span id="note"></span>
+  </div>
+  <div id="hint"></div>
+  <div id="palette"></div>
+  <div id="menu" class="tag" hidden></div>
+  <div id="over" class="tag" hidden>
+    <div class="head"><span class="verdict">Vault breached</span><span class="label">game over</span></div>
+    <div class="body"></div>
+    <div class="acts"><button id="again" type="button" class="btn primary">Play again</button></div>
+  </div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

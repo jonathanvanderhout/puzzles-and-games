@@ -1,0 +1,17 @@
+{
+  "name": "chaos-sort",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "devDependencies": {
+    "vite": "^6.0.0"
+  },
+  "dependencies": {
+    "@dimforge/rapier2d-compat": "^0.14.0"
+  }
+}
