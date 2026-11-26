@@ -1,30 +1,52 @@
-// Sound — a lazy AudioContext created on the first launch gesture, a small
+// Sound: a lazy AudioContext created on the first launch gesture, a small
 // oscillator "tone" helper, a filtered-noise wind puff, and the `sfx` table of
 // named one-shots the game triggers. `muted` is module-private; the mute button
 // in main.js flips it through toggleMute().
+//
+// Every sound schedules against a *target*, {ctx, dest, now()}, normally the
+// live AudioContext playing "right now". Video export (game/videoExport.js)
+// swaps in an OfflineAudioContext whose now() is the replay's tick clock, so
+// the exact same synthesis code renders each sound at tick/60 seconds into the
+// exported soundtrack: sample-accurate sync with the tick-timed video frames,
+// by construction.
 
 let AC = null, muted = false;
+let override = null;   // export-time target; null = play live
+
+export function setSfxTarget(t){ override = t; }
+
+function target(){
+  if(override) return override;
+  AC = AC || new (window.AudioContext || window.webkitAudioContext)();
+  if(AC.state === 'suspended') AC.resume();
+  return {ctx: AC, dest: AC.destination, now: () => AC.currentTime};
+}
+
+// muted silences the room but never the export tape
+const silent = () => muted && !override;
 
 // The mute button owns this; returns the new muted state so the caller can
 // relabel itself.
 export function toggleMute(){ muted = !muted; return muted; }
 
-function tone(f0, f1, dur, type='sine', vol=0.13){
-  if(muted) return;
+// `at` delays the tone on the target's own timeline (used by the win jingle,
+// scheduled, not setTimeout'd, so it renders correctly offline too)
+function tone(f0, f1, dur, type='sine', vol=0.13, at=0){
+  if(silent()) return;
   try{
-    AC = AC || new (window.AudioContext || window.webkitAudioContext)();
-    const t0 = AC.currentTime;
-    const o = AC.createOscillator(), g = AC.createGain();
+    const {ctx, dest, now} = target();
+    const t0 = now() + at;
+    const o = ctx.createOscillator(), g = ctx.createGain();
     o.type = type;
     o.frequency.setValueAtTime(f0, t0);
     o.frequency.exponentialRampToValueAtTime(Math.max(f1,1), t0+dur);
     g.gain.setValueAtTime(vol, t0);
     g.gain.exponentialRampToValueAtTime(0.001, t0+dur);
-    o.connect(g).connect(AC.destination);
+    o.connect(g).connect(dest);
     o.start(t0); o.stop(t0+dur);
   }catch(e){/* audio unavailable */}
 }
-// filtered-noise wind puff — oscillators can't do wind, so this plays a slice
+// filtered-noise wind puff: oscillators can't do wind, so this plays a slice
 // of noise through a sweeping filter that swells up and dies away. Tuned in the
 // sound designer (art2.html); PUFF_PARAMS is that exported config.
 const PUFF_PARAMS = {
@@ -40,7 +62,7 @@ const PUFF_PARAMS = {
 
 // Reusable Web Audio wind/puff player. Pass in a shared AudioContext and one of
 // the exported JSON sound objects (see PUFF_PARAMS above).
-function playPuff(ctx, params, destination) {
+function playPuff(ctx, params, destination, startAt) {
   const dur = Math.max(0.05, params.duration);
 
   // --- build the noise buffer ---
@@ -76,7 +98,7 @@ function playPuff(ctx, params, destination) {
 
   const gain = ctx.createGain();
 
-  const now = ctx.currentTime;
+  const now = startAt !== undefined ? startAt : ctx.currentTime;
 
   // filter cutoff sweep (equal start/end = static, different = whoosh)
   filter.frequency.setValueAtTime(Math.max(20, params.cutoffStart), now);
@@ -105,15 +127,27 @@ export const sfx = {
   ground(){ tone(240, 170, 0.12, 'sine', 0.08); },
   slip(){ tone(430, 180, 0.14, 'triangle', 0.1); },
   puff(){
-    if(muted) return;
+    if(silent()) return;
     try{
-      AC = AC || new (window.AudioContext || window.webkitAudioContext)();
-      playPuff(AC, PUFF_PARAMS);
+      const {ctx, dest, now} = target();
+      playPuff(ctx, PUFF_PARAMS, dest, now());
     }catch(e){/* audio unavailable */}
   },
   dud(){ tone(140, 80, 0.08, 'square', 0.03); },
-  crack(){ tone(190, 55, 0.16, 'square', 0.1); },
   warp(){ tone(300, 900, 0.14, 'sine', 0.1); },
-  win(){ [523,659,784,1047].forEach((f,i)=>setTimeout(()=>tone(f, f, 0.28, 'sine', 0.15), i*110)); },
+  win(){ [523,659,784,1047].forEach((f,i)=>tone(f, f, 0.28, 'sine', 0.15, i*0.11)); },
   coin(){ tone(880, 1320, 0.12, 'triangle', 0.12); },       // bright pick-up ping
+  // unlock gate dissolving: a soft two-note downward chime over a mellow pink
+  // puff: friendly "the way is open", not a violent blast
+  shatter(){
+    if(silent()) return;
+    tone(740, 370, 0.22, 'sine', 0.11);
+    tone(494, 247, 0.3, 'sine', 0.08, 0.06);
+    try{
+      const {ctx, dest, now} = target();
+      playPuff(ctx, {duration: 0.5, attack: 0.03, noiseType: 'pink',
+                     filterType: 'lowpass', cutoffStart: 1100, cutoffEnd: 180,
+                     resonance: 1, volume: 0.22}, dest, now());
+    }catch(e){/* audio unavailable */}
+  },
 };

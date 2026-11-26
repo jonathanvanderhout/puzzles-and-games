@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Axolotl Apple Climb: chrome mockup</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3/dist/tabler-icons.min.css">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500&family=Nunito:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#070b14;color:#e8edf7;font-family:'Nunito',system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+.axwrap{display:flex;flex-wrap:wrap;gap:26px;align-items:flex-start;padding:28px;max-width:760px;margin:0 auto}
+*{box-sizing:border-box}
+.phone{width:300px;flex:0 0 auto;background:#0d1526;border:8px solid #05070d;border-radius:34px;overflow:hidden}
+.scr{min-height:568px;display:flex;flex-direction:column;padding:22px 18px}
+.gt{font-family:'Fredoka','Nunito',sans-serif;font-weight:500;letter-spacing:.2px}
+.btn{border:0;cursor:pointer;font-family:inherit;font-weight:500;font-size:15px;padding:13px 15px;border-radius:var(--br,14px);display:flex;align-items:center;gap:11px;width:100%;color:#e8edf7;background:#16203a;border:1px solid rgba(255,255,255,.07)}
+.btn .ti{font-size:19px}
+.btn .bl{display:flex;flex-direction:column;gap:1px;text-align:left}
+.btn .sub{font-size:12px;color:#93a1bd;font-weight:400}
+.btn .chev{margin-left:auto;font-size:18px;color:#93a1bd}
+.pri-filled .btn.pri{background:var(--acc);color:#0b1220;border-color:transparent}
+.pri-filled .btn.pri .sub,.pri-filled .btn.pri .chev{color:rgba(11,18,32,.6)}
+.pri-soft .btn.pri{background:color-mix(in srgb,var(--acc) 18%,transparent);color:var(--acc);border:1px solid color-mix(in srgb,var(--acc) 32%,transparent)}
+.pri-soft .btn.pri .sub,.pri-soft .btn.pri .chev{color:var(--acc);opacity:.75}
+.pri-outline .btn.pri{background:transparent;color:var(--acc);border:1.5px solid var(--acc)}
+.pri-outline .btn.pri .sub,.pri-outline .btn.pri .chev{color:var(--acc);opacity:.7}
+.bgroup.stack{display:flex;flex-direction:column;gap:10px}
+.bgroup.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.bgroup.row{display:flex;flex-wrap:wrap;gap:8px}
+.bgroup.grid .btn{flex-direction:column;align-items:flex-start;gap:6px}
+.bgroup.row .btn{width:auto;flex:1 1 auto;justify-content:center;padding:11px 14px}
+.bgroup:not(.stack) .sub,.bgroup:not(.stack) .chev{display:none}
+.iconbtn{width:38px;height:38px;border-radius:12px;background:#16203a;border:1px solid rgba(255,255,255,.07);color:#cfd8ea;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.iconbtn .ti{font-size:19px}
+.chip{background:#16203a;border-radius:12px;padding:11px 14px;text-align:center;min-width:66px}
+.chip .cv{font-size:19px;font-weight:500}
+.chip .cl{font-size:11px;color:#93a1bd;margin-top:2px}
+.hud{display:flex;align-items:center;justify-content:space-between;padding:14px 16px;border-bottom:1px solid rgba(255,255,255,.06)}
+.play{flex:1;background:#101a30;position:relative;overflow:hidden}
+.peg{position:absolute;width:12px;height:12px;border-radius:50%;background:#2b3a5c}
+.hint{font-size:12px;color:#6b7a99;padding:11px;text-align:center;border-top:1px solid rgba(255,255,255,.06)}
+.axpanel{flex:1;min-width:250px;display:flex;flex-direction:column;gap:17px}
+.clbl{font-size:13px;color:#93a1bd;margin-bottom:8px}
+.seg{display:inline-flex;gap:6px;flex-wrap:wrap}
+.seg button{font:inherit;font-size:13px;padding:7px 13px;border-radius:9px;border:1px solid #24314f;background:#131c31;color:#93a1bd;cursor:pointer}
+.seg button.on{background:color-mix(in srgb,var(--pacc,#34d399) 20%,transparent);color:var(--pacc,#34d399);border-color:color-mix(in srgb,var(--pacc,#34d399) 45%,transparent)}
+.swatches{display:inline-flex;gap:11px}
+.swatches button{width:30px;height:30px;border-radius:50%;border:2px solid transparent;cursor:pointer;padding:0}
+.swatches button.on{border-color:#e8edf7}
+</style>
+</head>
+<body>
+<div class="axwrap">
+<div class="phone pri-filled" id="phone" style="--acc:#34d399;--br:14px"><div class="scr" id="screen"></div></div>
+<div class="axpanel">
+<div><div class="clbl">Screen</div><div class="seg" data-k="screen"><button data-v="menu" class="on">Menu</button><button data-v="playing">Playing</button><button data-v="results">Results</button></div></div>
+<div><div class="clbl">Accent (pick one)</div><div class="swatches"><button data-v="#34d399" class="on" style="background:#34d399"></button><button data-v="#38bdf8" style="background:#38bdf8"></button><button data-v="#fb7185" style="background:#fb7185"></button><button data-v="#fbbf24" style="background:#fbbf24"></button></div></div>
+<div><div class="clbl">Primary button</div><div class="seg" data-k="fill"><button data-v="filled" class="on">Filled</button><button data-v="soft">Soft</button><button data-v="outline">Outline</button></div></div>
+<div><div class="clbl">Corners</div><div class="seg" data-k="corner"><button data-v="rounded" class="on">Rounded</button><button data-v="large">Large</button><button data-v="pill">Pill</button></div></div>
+<div><div class="clbl">Button layout / placement</div><div class="seg" data-k="layout"><button data-v="stack" class="on">Stacked</button><button data-v="grid">Grid</button><button data-v="row">Compact row</button></div></div>
+</div>
+</div>
+<script>
+(function(){
+var P=document.getElementById('phone'),S=document.getElementById('screen');
+var st={screen:'menu',fill:'filled',corner:'rounded',layout:'stack',accent:'#34d399'};
+var brm={rounded:'14px',large:'20px',pill:'999px'};
+var apple='<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#e24b4a;vertical-align:-1px"></span>';
+var mascot='<svg width="58" height="58" viewBox="0 0 58 58"><g stroke="#e78bb2" stroke-width="3" stroke-linecap="round"><path d="M18 20 L13 12"/><path d="M22 17 L20 8"/><path d="M40 20 L45 12"/><path d="M36 17 L38 8"/></g><circle cx="29" cy="32" r="19" fill="#f3a6c6"/><circle cx="23" cy="30" r="2.6" fill="#3a2233"/><circle cx="35" cy="30" r="2.6" fill="#3a2233"/><path d="M24 37 q5 4 10 0" stroke="#3a2233" stroke-width="2.2" fill="none" stroke-linecap="round"/></svg>';
+function mbtn(pri,icon,title,sub){return '<button class="btn '+(pri?'pri':'sec')+'"><i class="ti '+icon+'"></i><span class="bl"><span class="bt">'+title+'</span><span class="sub">'+sub+'</span></span><i class="ti ti-chevron-right chev"></i></button>';}
+function menu(){return '<div style="text-align:center">'+mascot+'</div><div class="gt" style="font-size:25px;text-align:center;margin-top:2px">Axolotl Apple Climb</div><div style="text-align:center;color:#93a1bd;font-size:13px;margin:5px 0 20px">Sling, climb, and don\'t let go.</div><div class="bgroup '+st.layout+'">'+mbtn(1,'ti-player-play','Fling','Sling apple to apple')+mbtn(0,'ti-arrow-up-right','Fly','Wall-climb through spikes')+mbtn(0,'ti-list-check','Levels','Hand-built puzzles')+'</div><div style="display:flex;gap:10px;margin-top:12px"><button class="btn sec" style="justify-content:center"><i class="ti ti-pencil"></i>Make a level</button><button class="btn sec" style="justify-content:center"><i class="ti ti-settings"></i>Settings</button></div><div style="text-align:center;color:#93a1bd;margin-top:auto;padding-top:18px;font-size:13px">Best climb <b style="color:var(--acc)">386</b> m</div>';}
+function playing(){var pos=[[60,110],[150,180],[95,270],[190,320],[120,400]],pegs='';for(var i=0;i<pos.length;i++){pegs+='<div class="peg" style="left:'+pos[i][0]+'px;top:'+pos[i][1]+'px"></div>';}return '<div class="hud"><div style="font-weight:500;font-size:14px">Level <span style="color:var(--acc)">10/20</span> &middot; '+apple+' 1/4</div><div style="display:flex;gap:8px"><button class="iconbtn"><i class="ti ti-refresh"></i></button><button class="iconbtn"><i class="ti ti-player-pause"></i></button></div></div><div class="play">'+pegs+'<div style="position:absolute;left:140px;top:230px;width:26px;height:26px;border-radius:50%;border:2px solid var(--acc)"></div><div style="position:absolute;bottom:14px;left:0;right:0;text-align:center;color:#3f4d6b;font-size:11px">your peg &amp; tree art here: unchanged</div></div><div class="hint">Drag the axolotl and release to sling it through its anchor.</div>';}
+function results(){return '<div style="text-align:center;color:#93a1bd;font-size:13px;padding-top:4px">Level 9 &middot; '+apple+' 1/4</div><div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px"><div class="gt" style="font-size:24px;color:var(--acc)">Level 9 complete</div><div style="color:#93a1bd;font-size:13px;margin-top:-8px">The slot</div><div style="display:flex;gap:10px"><div class="chip"><div class="cv">1/4</div><div class="cl">apples</div></div><div class="chip"><div class="cv">1</div><div class="cl">shots</div></div><div class="chip"><div class="cv">5.0s</div><div class="cl">time</div></div></div><div class="bgroup '+st.layout+'" style="width:100%"><button class="btn pri"><i class="ti ti-player-track-next"></i><span class="bl"><span class="bt">Next level</span></span><i class="ti ti-chevron-right chev"></i></button><button class="btn sec"><i class="ti ti-refresh"></i><span class="bl"><span class="bt">Try again</span></span><i class="ti ti-chevron-right chev"></i></button><button class="btn sec"><i class="ti ti-movie"></i><span class="bl"><span class="bt">Watch replay</span></span><i class="ti ti-chevron-right chev"></i></button><button class="btn sec"><i class="ti ti-menu-2"></i><span class="bl"><span class="bt">Levels</span></span><i class="ti ti-chevron-right chev"></i></button></div></div>';}
+function render(){P.style.setProperty('--acc',st.accent);P.style.setProperty('--br',brm[st.corner]);document.body.style.setProperty('--pacc',st.accent);P.className='phone pri-'+st.fill;S.innerHTML=st.screen==='menu'?menu():st.screen==='playing'?playing():results();}
+document.querySelectorAll('.seg').forEach(function(seg){seg.addEventListener('click',function(e){var b=e.target.closest('button');if(!b)return;st[seg.dataset.k]=b.dataset.v;seg.querySelectorAll('button').forEach(function(x){x.classList.toggle('on',x===b);});render();});});
+document.querySelectorAll('.swatches button').forEach(function(b){b.addEventListener('click',function(){st.accent=b.dataset.v;document.querySelectorAll('.swatches button').forEach(function(x){x.classList.toggle('on',x===b);});render();});});
+render();
+})();
+</script>
+</body>
+</html>

@@ -1,4 +1,4 @@
-// tree.js — biome-aware background + support-structure renderer.
+// tree.js: biome-aware background + support-structure renderer.
 // A BIOME is pure style: it decides the sky, the far parallax layers, the
 // structures that hold the pegs up (trees / ice spires / rock pillars /
 // beanstalks / kelp), the ground band, and the ambient weather particles.
@@ -33,7 +33,7 @@ function trunkW(y, groundY){
   return w;
 }
 // one branch per peg, grown from the nearest trunk, so the randomly
-// placed pegs all look supported — biomes restyle it, the data is shared
+// placed pegs all look supported: biomes restyle it, the data is shared
 function makeBranch(peg, trunks){
   let tx = trunks[0];
   for(const t of trunks) if(Math.abs(peg.x-t) < Math.abs(peg.x-tx)) tx = t;
@@ -136,7 +136,7 @@ function groundBand(ctx, o, fill, topStroke){
 }
 
 // ====================================================================
-// ORCHARD — the original: dusk sky, drifting clouds, apple trees.
+// ORCHARD, the original: dusk sky, drifting clouds, apple trees.
 // ====================================================================
 function skyOrchard(ctx, o){
   ctx.fillStyle = vgrad(ctx, o.h, [[0,'#1d3557'],[0.55,'#152743'],[1,'#0f1d33']]);
@@ -199,7 +199,7 @@ function branchOrchard(ctx, b, S){
 }
 
 // ====================================================================
-// FROSTPEAK — aurora, snowy ridges, ice spires with snow shelves, snowfall.
+// FROSTPEAK: aurora, snowy ridges, ice spires with snow shelves, snowfall.
 // ====================================================================
 function skyTundra(ctx, o){
   ctx.fillStyle = vgrad(ctx, o.h, [[0,'#0a1626'],[0.5,'#14304a'],[1,'#1d4258']]);
@@ -301,7 +301,7 @@ function frontTundra(ctx, o){
 }
 
 // ====================================================================
-// CRYSTAL CAVERN — pitch dark, drifting spores, rock pillars studded
+// CRYSTAL CAVERN: pitch dark, drifting spores, rock pillars studded
 // with glowing crystals, jagged silhouettes floating in the deep.
 // ====================================================================
 function skyCavern(ctx, o){
@@ -328,15 +328,33 @@ function skyCavern(ctx, o){
     }
   }
 }
+// the pulsing halo around a crystal: a radial gradient is identical every
+// frame except for its strength, so bake one sprite per colour and let
+// globalAlpha carry the pulse (gradient creation per crystal per frame was
+// measurable once the desktop wide view multiplied the crystal count)
+const glowSprites = new Map();
+function glowSprite(col){
+  let c = glowSprites.get(col);
+  if(!c){
+    c = document.createElement('canvas'); c.width = c.height = 128;
+    const g = c.getContext('2d');
+    const grad = g.createRadialGradient(64,64,0, 64,64,64);
+    grad.addColorStop(0, col.replace('ALPHA', '0.25'));
+    grad.addColorStop(1, col.replace('ALPHA', '0'));
+    g.fillStyle = grad;
+    g.beginPath(); g.arc(64,64,64,0,TAU); g.fill();
+    glowSprites.set(col, c);
+  }
+  return c;
+}
 function crystal(ctx, x, y, size, ang, col, glow){
   ctx.save();
   ctx.translate(x, y); ctx.rotate(ang);
   if(glow > 0.02){
-    const g = ctx.createRadialGradient(0,0,0, 0,0,size*2.4);
-    g.addColorStop(0, col.replace('ALPHA', (glow*0.25).toFixed(3)));
-    g.addColorStop(1, col.replace('ALPHA', '0'));
-    ctx.fillStyle = g;
-    ctx.beginPath(); ctx.arc(0,0,size*2.4,0,TAU); ctx.fill();
+    const r = size*2.4;
+    ctx.globalAlpha = glow;
+    ctx.drawImage(glowSprite(col), -r, -r, r*2, r*2);
+    ctx.globalAlpha = 1;
   }
   ctx.fillStyle = col.replace('ALPHA','0.6');
   ctx.beginPath();
@@ -376,7 +394,7 @@ function drawPillar(ctx, baseX, y0, y1, groundY, S, t){
     if(y < y0 || y > y1) continue;
     const side = hash(k*23.9+baseX*7.7+1) > 0.5 ? 1 : -1;
     const x = px(y) + side*pw(y)*0.42;
-    const glow = 0.3 + 0.2*Math.sin(t*0.0016 + k*2.7);   // gentle pulse — scenery, not a beacon
+    const glow = 0.3 + 0.2*Math.sin(t*0.0016 + k*2.7);   // gentle pulse: scenery, not a beacon
     crystal(ctx, x*S, y*S, (0.14+r1*0.12)*S, side*0.9 + (r1-0.5),
             CRYSTAL_COLS[Math.abs(k)%3], glow);
   }
@@ -408,7 +426,7 @@ function frontCavern(ctx, o){
 }
 
 // ====================================================================
-// CLOUDTOP — bright day, sun, rolling cloud banks, a giant beanstalk.
+// CLOUDTOP: bright day, sun, rolling cloud banks, a giant beanstalk.
 // ====================================================================
 function skyCloudtop(ctx, o){
   ctx.fillStyle = vgrad(ctx, o.h, [[0,'#7ec8f5'],[0.55,'#4e9fe0'],[1,'#2f6fc0']]);
@@ -430,7 +448,7 @@ function skyCloudtop(ctx, o){
       cloudBlob(ctx, x, y, r, col);
     }
   }
-  // distant birds — pairs of little wing strokes
+  // distant birds: pairs of little wing strokes
   ctx.strokeStyle = 'rgba(30,50,90,.55)'; ctx.lineWidth = 1.6; ctx.lineCap='round';
   for(let i=0;i<4;i++){
     const bx = wrap(hash(i*31)*o.w + o.t*(0.02+hash(i*31+1)*0.02), o.w+120)-60;
@@ -508,7 +526,7 @@ function branchCloudtop(ctx, b, S, t){
 }
 
 // ====================================================================
-// KELP ABYSS — underwater: god rays, bubbles, fish, swaying kelp.
+// KELP ABYSS, underwater: god rays, bubbles, fish, swaying kelp.
 // ====================================================================
 function skyAbyss(ctx, o){
   ctx.fillStyle = vgrad(ctx, o.h, [[0,'#0d4257'],[0.5,'#083145'],[1,'#041d2c']]);
@@ -590,7 +608,7 @@ function branchAbyss(ctx, b, S, t){
   ctx.fillStyle = 'rgba(76,143,71,.9)';
   ctx.fill();
   ctx.strokeStyle = 'rgba(40,72,31,.7)'; ctx.lineWidth = 1.2; ctx.stroke();
-  // float bulb right under the peg — it's what holds the frond up
+  // float bulb right under the peg, it's what holds the frond up
   const tip = pts[8];
   ctx.fillStyle = '#8fd47f';
   ctx.beginPath(); ctx.arc(tip.x, tip.y + 0.1*S, 0.13*S, 0, TAU); ctx.fill();
@@ -615,19 +633,19 @@ function frontAbyss(ctx, o){
 // registry + entry points
 // ====================================================================
 const BIOMES = {
-  orchard: {label:'🍎 Orchard',
+  orchard: {label:'Orchard',
     sky: skyOrchard, structure: drawTrunkOrchard, branch: branchOrchard,
     ground: ['#1d2a20', 'rgba(63,143,79,.8)']},
-  tundra: {label:'❄️ Frostpeak',
+  tundra: {label:'Frostpeak',
     sky: skyTundra, structure: drawSpire, branch: branchTundra,
     front: frontTundra, ground: ['#dfeefc', 'rgba(255,255,255,.9)']},
-  cavern: {label:'💎 Crystal cavern',
+  cavern: {label:'Crystal cavern',
     sky: skyCavern, structure: drawPillar, branch: branchCavern,
     front: frontCavern, ground: ['#1c1530', 'rgba(101,230,255,.35)']},
-  cloudtop: {label:'☁️ Cloudtop',
+  cloudtop: {label:'Cloudtop',
     sky: skyCloudtop, structure: drawBeanstalk, branch: branchCloudtop,
     ground: ['rgba(255,255,255,.85)', 'rgba(255,255,255,.9)']},
-  abyss: {label:'🌊 Kelp abyss',
+  abyss: {label:'Kelp abyss',
     sky: skyAbyss, structure: drawKelp, branch: branchAbyss,
     front: frontAbyss, ground: ['#8a7a55', 'rgba(196,178,128,.9)']},
 };

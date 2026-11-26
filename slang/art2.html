@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Axolotl — game character sheet</title>
+<title>Axolotl: game character sheet</title>
 <style>
   html,body{margin:0;min-height:100%;background:#0e1420;color:#cdd6e4;
     font-family:system-ui,Segoe UI,Roboto,sans-serif;display:flex;
@@ -27,7 +27,7 @@
 <canvas id="c"></canvas>
 <div class="note">
   One call per frame: <code>drawAxolotl(ctx, {x, y, r, t, state, tongue, tension, vx, vy, seed})</code>.
-  States map 1-to-1 onto the game's state machine — the tongue replaces the rope, so pass the
+  States map 1-to-1 onto the game's state machine, the tongue replaces the rope, so pass the
   peg as <code>tongue:{x,y}</code> and skip the rope draw. Try dragging in the “aiming” cell.
 </div>
 
@@ -36,19 +36,19 @@
 const TAU = Math.PI*2;
 
 // ====================================================================
-// CHARACTER — self-contained, copy this whole block into the game.
+// CHARACTER: self-contained, copy this whole block into the game.
 //
 // drawAxolotl(ctx, opts)
-//   x, y      px — centre of the physics ball
-//   r         px — physics ball radius (headRadius * S); art scales to it
-//   t         ms — clock for ambient animation (breathing, gill sway, blink)
+//   x, y      px: centre of the physics ball
+//   r         px: physics ball radius (headRadius * S); art scales to it
+//   t         ms: clock for ambient animation (breathing, gill sway, blink)
 //   state     'resting' | 'aiming' | 'flying' | 'grounded' | 'win' | 'ko'
-//   tongue    {x,y} px | null — peg / anchor the tongue is holding (replaces the rope)
-//   tension   0..1  — aiming pull (rope stretch / maxStretch); straightens the
+//   tongue    {x,y} px | null: peg / anchor the tongue is holding (replaces the rope)
+//   tension   0..1: aiming pull (rope stretch / maxStretch); straightens the
 //                     tongue, squashes the body, puts on the determined face
-//   vx, vy    px/s  — velocity while flying: tilt, stretch, gills stream back
+//   vx, vy    px/s, velocity while flying: tilt, stretch, gills stream back
 //   showTongue        master toggle (the "no tongue" art variant)
-//   seed      any number — de-syncs ambient animation between instances
+//   seed      any number: de-syncs ambient animation between instances
 // ====================================================================
 function drawAxolotl(ctx, o){
   const r = o.r, state = o.state || 'resting';
@@ -113,7 +113,7 @@ function drawAxolotl(ctx, o){
     eyes = 'x'; mouth = 'o'; blink = 0;
   }
 
-  // mouth in world space (local (0, .34) through the same transform) — the
+  // mouth in world space (local (0, .34) through the same transform), the
   // tongue is drawn last, in world space, so it lies over the body
   const mw = {
     x: o.x - Math.sin(ang)*0.34*sy*r,
@@ -326,7 +326,7 @@ function axTongueLimp(ctx, mouth, r, flip){
 
 
 // ====================================================================
-// Demo harness — one animated cell per game state
+// Demo harness: one animated cell per game state
 // ====================================================================
 const CW = 310, CH = 280, COLS = 3, ROWS = 2;
 const W = CW*COLS, H = CH*ROWS;
@@ -389,7 +389,7 @@ const cells = [
       tongue:{x:px, y:py}, showTongue: tngEl.checked, seed:2});
     return {x, y};
   }},
-  {name:'flying', hint:'launched — gills stream back', draw(cx, cy, T, t, r){
+  {name:'flying', hint:'launched: gills stream back', draw(cx, cy, T, t, r){
     const x = cx + Math.sin(T*1.15)*105;
     const y = cy + Math.sin(T*2.3)*52;
     const vx = Math.cos(T*1.15)*1.15*105, vy = Math.cos(T*2.3)*2.3*52;
@@ -406,7 +406,7 @@ const cells = [
       showTongue: tngEl.checked, seed:3});
     return {x, y};
   }},
-  {name:'grounded', hint:'settled — grab it in place', draw(cx, cy, T, t, r){
+  {name:'grounded', hint:'settled: grab it in place', draw(cx, cy, T, t, r){
     const fy = cy + CH/2 - 42;
     ctx.fillStyle = '#22304d';
     ctx.fillRect(cx-CW/2+1, fy, CW-2, 42);

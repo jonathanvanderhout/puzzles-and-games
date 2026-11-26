@@ -1,0 +1,4 @@
+data/
+# compose env: holds ADMIN_SECRET. Anchored, so frontend/.env (the committed
+# placeholder default for VITE_SITE_ORIGIN) is still tracked.
+/.env

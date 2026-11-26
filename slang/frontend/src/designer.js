@@ -1,21 +1,34 @@
-// designer.js — rich desktop level designer (marble-run style).
+// designer.js: rich desktop level designer (marble-run style).
 // Fullscreen overlay with its own canvas, side menu, and context menu.
 // Polygons carry a MATERIAL (physics + look, from art.js) and a BODY type:
 // static, dynamic (falls, pushable), or kinematic (patrols between two points).
 //
 // window.Designer.open(opts) with:
-//   getCurrent()        → level def currently being played (to remix), or null
-//   store.list()        → saved custom levels
-//   store.save(lvl)     → persist, returns saved name
-//   store.remove(name)  → delete a saved level
-//   onTest(lvl)         → play this (unsaved) level now
-//   onExit()            → user closed the designer
+//   store.list()         → saved custom levels
+//   store.save(lvl)      → persist, returns saved name
+//   store.remove(name)   → delete a saved level
+//   browse               → `sources` + hasApi() for the shared LevelBrowser (see
+//                          ui/levelBrowser.js): campaign(), mine(),
+//                          communityList(sort), communityLevel(id), hasApi()
+//   onTest(lvl)          → play this (unsaved) level now
+//   onExit()             → user closed the designer
+//
+// open() takes no `level`: it always resumes the in-memory draft (or the
+// localStorage draft on a cold start). Loading a different level is explicit,
+// the user picks one from the level importer (openImport) or hits "New level".
 import {
-  MATERIALS, PORTAL_COLS,
+  MATERIALS, PORTAL_COLS, paintMaterial,
   drawSpikeFringe, drawEnemyBall, drawPortalRing,
   drawAppleSprite, drawCoin, drawWindApple, drawWindCoin, drawWoodPeg,
+  drawMaterialBall, drawPinJoint, drawDoor, drawGateBadge,
 } from './render/art.js';
 import { Tree, BIOMES } from './render/tree.js';
+import { ENEMY, ENEMY_KINDS } from './game/enemies.js';
+import { icon } from './ui/icons.js';
+import { spriteImg } from './ui/sprites.js';
+import { createLevelBrowser } from './ui/levelBrowser.js';
+import { openNameBuilder, isBankName, randomName, hasWordBank } from './ui/nameBuilder.js';
+import { SlangAPI } from './net/api.js';
 
 export const Designer = (function(){
 'use strict';
@@ -46,6 +59,24 @@ function segDist(p, a, b){
   const dx=b.x-a.x, dy=b.y-a.y, l2=dx*dx+dy*dy;
   const t = l2 ? clampf(((p.x-a.x)*dx+(p.y-a.y)*dy)/l2, 0, 1) : 0;
   return Math.hypot(p.x-(a.x+t*dx), p.y-(a.y+t*dy));
+}
+// polys and material balls share most behaviour (material, body, patrol, pin)
+function shapeOf(s){
+  return s.type==='poly' ? st.lvl.polys[s.i]
+       : s.type==='ball' ? st.lvl.balls[s.i] : null;
+}
+function shapeCentre(o){ return o.verts ? centroidOf(o.verts) : {x:o.x, y:o.y}; }
+// give a pinned shape an attachment arm: the ◎ lands on the shape, and if the
+// pin sits there too, lift it away so the new arm is visible and grabbable
+function addAtt(o){
+  if(o.att) return;
+  o.att = {...shapeCentre(o)};
+  if(Math.hypot(o.pin.x-o.att.x, o.pin.y-o.att.y) < 0.01) o.pin.y -= 2;
+}
+// every selected dynamic poly/ball: the only things that can carry a pin
+function selDynamics(){
+  return st.sel.filter(s=>s.type==='poly' || s.type==='ball')
+    .map(shapeOf).filter(o=> o && o.body==='dynamic');
 }
 
 // ---------------- undo/redo (from marble-run, trimmed) ----------------
@@ -83,12 +114,12 @@ class History{
 
 // ---------------- state ----------------
 let opts = null, active = false, rafId = 0, built = false;
-let root, canvas, ctx, propBox, savedSel, nameInp, wInp, hInp, snapChk, biomeSel;
+let root, canvas, ctx, propBox, nameBtn, nameTxt, nameInput, wInp, hInp, snapChk, biomeSel;
 const st = {
   lvl: null,
   cam: {x:9.6, y:12, scale:42},
   sel: [],                       // [{type:'poly'|'peg'|'exit', i}]
-  snapOn: true, snapSize: 0.2,
+  snapOn: true, snapSize: 0.1,
   mode: 'idle', drag: null,
   keys: {},
   mat: 'wood',
@@ -102,11 +133,26 @@ function rectPoly(cx, cy, hw, hh, mat){
           mat: mat||'stone', body:'static', patrol:null};
 }
 function defaultLevel(){
-  return {name:'My level', w:19.2, h:24, biome:'orchard',
+  // a fresh draft opens already named, three random bank words, so the common
+  // case is "keep it" rather than "go and name this thing"
+  return {name: randomName() || 'My level', w:19.2, h:24, biome:'orchard',
     pegs:[{x:3,y:20}], exit:{x:16,y:5},
-    polys:[rectPoly(9.6, 15, 3, 0.4, 'wood')], circles:[], portals:[], coins:[]};
+    polys:[rectPoly(9.6, 15, 3, 0.4, 'wood')], balls:[], circles:[], portals:[], coins:[]};
 }
 function newPatrol(){ return {pts:[{dx:3, dy:0}], speed:2, loop:false}; }
+// an unlock-gate cost is a positive whole number of points, or absent
+function normCost(v){ v = Math.round(v||0); return v > 0 ? v : null; }
+// gate-able selected objects: polys, material balls, and enemy balls
+function gateOf(s){
+  return s.type==='circle' ? st.lvl.circles[s.i] : shapeOf(s);
+}
+// the level's total collectable points (the HUD's 🍎 Y): non-wood pegs + red coins
+function totalPoints(lvl){
+  return lvl.pegs.filter(p=>p.type!=='wood').length
+       + (lvl.coins||[]).filter(c=>c.type!=='wind').length;
+}
+function normPin(p){ return p ? {x:p.x, y:p.y} : null; }
+function normMotor(m){ return (m && m.speed) ? {speed:m.speed} : null; }
 // patrols are waypoint lists; upgrade legacy single-offset {dx,dy} patrols
 function normPatrol(p){
   if(!p) return null;
@@ -131,14 +177,31 @@ function normalize(def){
     polys: (def.polys||[]).map(pl=>({
       verts: pl.verts.map(v=>({x:v.x, y:v.y})),
       mat: pl.mat||'stone', body: pl.body||'static',
-      breakable: !!pl.breakable,
       patrol: normPatrol(pl.patrol),
+      pin: normPin(pl.pin), motor: normMotor(pl.motor),
+      att: normPin(pl.att), attMotor: normMotor(pl.attMotor),
+      cost: normCost(pl.cost),
     })),
-    circles: (def.circles||[]).map(c=>({x:c.x, y:c.y, r:c.r||0.45})),
+    balls: (def.balls||[]).map(b=>({
+      x:b.x, y:b.y, r: b.r||0.6,
+      mat: b.mat||'stone', body: b.body||'static',
+      patrol: normPatrol(b.patrol),
+      pin: normPin(b.pin), motor: normMotor(b.motor),
+      att: normPin(b.att), attMotor: normMotor(b.attMotor),
+      cost: normCost(b.cost),
+    })),
+    circles: (def.circles||[]).map(c=>({x:c.x, y:c.y, r:c.r||0.45,
+      kind: ENEMY_KINDS.includes(c.kind) ? c.kind : 'passive', cost: normCost(c.cost)})),
     portals: (def.portals||[]).map(q=>({a:{x:q.a.x, y:q.a.y}, b:{x:q.b.x, y:q.b.y}})),
     coins: (def.coins||[]).map(c=>({
       x:c.x, y:c.y, type: c.type==='wind' ? 'wind' : 'red',
       patrol: normPatrol(c.patrol),
+    })),
+    // tutorial labels: editable by anyone holding such a level, but only the
+    // admin's saves keep them (the server strips texts from everyone else's)
+    texts: (def.texts||[]).map(t=>({
+      x:+t.x||0, y:+t.y||0, text:String(t.text||''),
+      size: clampf(+t.size||0.7, 0.2, 3),
     })),
   };
   for(const b of (def.blocks||[])) lvl.polys.push(rectPoly(b.x, b.y, b.hw, b.hh, b.mat));
@@ -156,32 +219,43 @@ function loadDraft(){
 }
 
 // ---------------- DOM ----------------
+// The editor chrome derives entirely from the app design tokens (see the
+// :root block in index.html) so the dev "Style" tab retunes it alongside
+// everything else. The "on/primary" states use the accent (green) ramp, the
+// same as the global button.on rule.
 const CSS = `
-#slingDesigner{position:fixed;inset:0;z-index:100;background:#101827;
-  font-family:system-ui,Segoe UI,Roboto,sans-serif;color:#cdd6e4}
+#slingDesigner{position:fixed;inset:0;z-index:100;background:var(--bg);
+  font-family:system-ui,Segoe UI,Roboto,sans-serif;color:var(--ink)}
 #slingDesigner canvas{display:block;cursor:crosshair}
 #slingDesigner canvas.pan{cursor:move}
 #slingDesigner canvas.grab{cursor:grabbing}
 #sdInfo{position:absolute;top:10px;left:12px;font-size:12px;opacity:.45;pointer-events:none;
   max-width:calc(100% - 340px)}
 #sdMenu{position:absolute;top:10px;right:10px;width:250px;max-height:calc(100vh - 20px);
-  overflow-y:auto;background:rgba(16,22,36,.96);border:1px solid #2a3a5c;border-radius:10px;
-  padding:12px 14px;font-size:12.5px}
+  overflow-y:auto;background:var(--card-bg);border:var(--card-bw) solid var(--card-border);
+  border-radius:var(--card-radius);padding:12px 14px;font-size:12.5px}
 #sdMenu h3{margin:0 0 8px;font-size:14px;display:flex;justify-content:space-between;align-items:center}
-#sdMenu .sec{border-top:1px solid #223052;margin-top:10px;padding-top:10px}
-#sdMenu button{width:100%;margin:3px 0;padding:7px 8px;background:#24314a;color:#cdd6e4;
-  border:1px solid #38496b;border-radius:7px;cursor:pointer;font-size:12.5px;font-family:inherit}
-#sdMenu button:hover{background:#2f3f5e}
-#sdMenu button.primary{background:#1d4230;border-color:#4fbf7f;color:#8ef0a0}
-#sdMenu button.primary:hover{background:#255a3f}
-#sdPublish.ready{background:#1d4230;border-color:#4fbf7f;color:#8ef0a0}
-#sdPublish.ready:hover{background:#255a3f}
+#sdMenu .sec{border-top:1px solid var(--line);margin-top:10px;padding-top:10px}
+#sdMenu button{width:100%;margin:3px 0;padding:7px 8px;background:var(--btn-bg);color:var(--btn-fg);
+  border:var(--btn-bw) solid var(--btn-border);border-radius:var(--btn-radius);
+  cursor:pointer;font-size:12.5px;font-family:inherit}
+#sdMenu button:hover{background:var(--btn-bg-hi)}
+#sdMenu button.primary{background:var(--accent-bg);border-color:var(--accent-line);color:var(--accent)}
+#sdMenu button.primary:hover{background:color-mix(in srgb, var(--accent-bg) 82%, var(--c-accent))}
+#sdPublish.ready{background:var(--accent-bg);border-color:var(--accent-line);color:var(--accent)}
+#sdPublish.ready:hover{background:color-mix(in srgb, var(--accent-bg) 82%, var(--c-accent))}
 #sdPublish.off{opacity:.5;cursor:not-allowed}
-#sdPublish.done{background:#24314a;border-color:#4fbf7f;color:#8ef0a0;cursor:default}
+#sdPublish.done{background:var(--btn-bg);border-color:var(--accent-line);color:var(--accent);cursor:default}
+#sdName{display:flex;align-items:center;justify-content:space-between;gap:6px;text-align:left;padding:7px 9px}
+#sdNameTxt{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#sdNameTxt.unnamed{font-weight:400;opacity:.55}
+#sdNameEdit{font-size:10.5px;opacity:.5;flex:none}
 #sdMenu button.half{width:calc(50% - 3px)}
 #sdMenu .duo{display:flex;gap:6px}
-#sdMenu input,#sdMenu select{width:100%;box-sizing:border-box;padding:6px;background:#1a2438;
-  border:1px solid #38496b;color:#cdd6e4;border-radius:6px;font-size:12.5px;font-family:inherit}
+#sdMenu input,#sdMenu select,#sdMenu textarea{width:100%;box-sizing:border-box;padding:6px;background:var(--bg2);
+  border:var(--btn-bw) solid var(--btn-border);color:var(--ink);border-radius:var(--r-sm);
+  font-size:12.5px;font-family:inherit}
+#sdMenu textarea{resize:vertical;min-height:54px}
 #sdMenu label{display:block;font-size:11px;opacity:.6;margin:7px 0 3px}
 #sdMenu .chk{display:flex;gap:7px;align-items:center;font-size:12.5px;opacity:.9;margin-top:8px}
 #sdMenu .chk input{width:auto}
@@ -190,12 +264,44 @@ const CSS = `
 #sdMats button.on{outline:2px solid #fff}
 #sdBody,#sdPegType,#sdPegBody,#sdCoinType,#sdCoinBody{display:flex;gap:5px;margin-top:4px}
 #sdBody button,#sdPegType button,#sdPegBody button,#sdCoinType button,#sdCoinBody button{margin:0;padding:6px 4px;font-size:11.5px}
-#sdBody button.on,#sdPegType button.on,#sdPegBody button.on,#sdCoinType button.on,#sdCoinBody button.on{background:#1d4230;border-color:#4fbf7f;color:#8ef0a0}
-#sdCtx{position:fixed;display:none;z-index:120;min-width:170px;background:rgba(16,22,36,.98);
-  border:1px solid #2a3a5c;border-radius:8px;padding:4px 0;font-size:12.5px}
+#sdBody button.on,#sdPegType button.on,#sdPegBody button.on,#sdCoinType button.on,#sdCoinBody button.on{background:var(--accent-bg);border-color:var(--accent-line);color:var(--accent)}
+#sdEnemyKind{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-top:4px}
+#sdEnemyKind button{margin:0;padding:6px 4px;font-size:11.5px}
+#sdEnemyKind button.on{background:var(--accent-bg);border-color:var(--accent-line);color:var(--accent)}
+#sdCtx{position:fixed;display:none;z-index:120;min-width:170px;background:var(--card-bg);
+  border:var(--card-bw) solid var(--card-border);border-radius:var(--r-sm);padding:4px 0;font-size:12.5px}
 #sdCtx .it{padding:7px 14px;cursor:pointer}
-#sdCtx .it:hover{background:rgba(120,180,255,.12)}
-#sdCtx .div{height:1px;background:#223052;margin:4px 0}
+#sdCtx .it:hover{background:var(--blue-bg)}
+#sdCtx .div{height:1px;background:var(--line);margin:4px 0}
+
+/* level importer modal: mirrors the main level selector's three sources */
+#sdImportModal{position:absolute;inset:0;z-index:140;display:none;
+  background:color-mix(in srgb, var(--bg) 62%, transparent);
+  align-items:center;justify-content:center;padding:20px;box-sizing:border-box}
+#sdImportModal.on{display:flex}
+#sdImWrap{width:min(560px,100%);max-height:calc(100vh - 40px);display:flex;flex-direction:column;
+  background:var(--card-bg);border:var(--card-bw) solid var(--card-border);
+  border-radius:var(--card-radius);padding:16px 18px;box-sizing:border-box;font-size:13px}
+#sdImWrap h3{margin:0;font-size:15px}
+#sdImHead{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+#sdImHead button{width:auto;margin:0;padding:4px 10px;background:var(--btn-bg);color:var(--btn-fg);
+  border:var(--btn-bw) solid var(--btn-border);border-radius:var(--btn-radius);cursor:pointer;font-family:inherit}
+#sdImTabs{display:flex;gap:6px;margin-bottom:10px}
+#sdImTabs button{flex:1;padding:8px;font-size:12.5px;background:var(--btn-bg);color:var(--btn-fg);
+  border:var(--btn-bw) solid var(--btn-border);border-radius:var(--btn-radius);cursor:pointer;font-family:inherit}
+#sdImTabs button.on{background:var(--accent-bg);border-color:var(--accent-line);color:var(--accent);font-weight:600}
+#sdImSorts{display:flex;gap:5px;flex-wrap:wrap;margin-bottom:10px}
+#sdImSorts button{width:auto;margin:0;padding:5px 10px;font-size:12px;background:var(--btn-bg);color:var(--btn-fg);
+  border:var(--btn-bw) solid var(--btn-border);border-radius:var(--btn-radius);cursor:pointer;font-family:inherit}
+#sdImSorts button.on{background:var(--accent-bg);border-color:var(--accent-line);color:var(--accent)}
+#sdImMsg{padding:20px 4px;opacity:.6;text-align:center}
+#sdImList{overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding:2px}
+/* the cards themselves use the global .cmCard styles (index.html), so the editor's
+   importer looks identical to the main level browser; only the per-your-level
+   Delete button is editor-specific */
+.sdImDel{flex:none;width:auto;margin:0;padding:6px 8px;background:transparent;color:var(--ink);opacity:.5;
+  border:var(--btn-bw) solid var(--btn-border);border-radius:var(--btn-radius);cursor:pointer;font-family:inherit}
+.sdImDel:hover{opacity:1;color:var(--c-danger,#e5484d)}
 `;
 
 function buildDOM(){
@@ -212,42 +318,46 @@ function buildDOM(){
       Double-click edge: add vertex · Double-click vertex: remove · H/V: flip · R: rotate 45° ·
       Ctrl+Z: undo · Right-click: options</div>
     <div id="sdMenu">
-      <h3>✏️ Level Designer <button id="sdExit" style="width:auto;padding:4px 10px">✕</button></h3>
-      <button id="sdTest" class="primary">▶ Test level</button>
+      <h3>${icon('pencil')} Level Designer <button id="sdExit" style="width:auto;padding:4px 10px">${icon('x')}</button></h3>
+      <button id="sdTest" class="primary">${icon('chevron-right')} Test level</button>
       <label>Level name</label>
-      <input id="sdName" maxlength="30">
+      <button id="sdName"><span id="sdNameTxt"></span><span id="sdNameEdit">Change</span></button>
+      <input id="sdNameInput" style="display:none" maxlength="60" placeholder="Level name">
       <div class="duo">
-        <button id="sdSave" class="half">💾 Save</button>
-        <button id="sdPublish" class="half">📤 Publish</button>
+        <button id="sdSave" class="half">${icon('save')} Save</button>
+        <button id="sdPublish" class="half">${icon('upload')} Publish</button>
       </div>
       <div id="sdPublishMsg" style="display:none;font-size:11px;margin-top:4px"></div>
+      <div id="sdGateMsg" style="display:none;font-size:11px;margin-top:4px;color:#ffb066"></div>
       <div class="duo">
         <span style="flex:1"><label>Width (m)</label><input id="sdW" type="number" min="9.6" max="96" step="0.1"></span>
         <span style="flex:1"><label>Height (m)</label><input id="sdH" type="number" min="16" max="96" step="0.1"></span>
       </div>
       <label>Biome (style only)</label>
       <select id="sdBiome"></select>
-      <div class="chk"><input type="checkbox" id="sdSnap" checked><span>Grid snap (0.2 m)</span></div>
+      <div class="chk"><input type="checkbox" id="sdSnap" checked><span>Grid snap (0.1 m)</span></div>
       <div class="sec">
         <label style="margin-top:0">Create</label>
         <div class="duo">
           <button id="sdAddPoly" class="half">▰ Polygon</button>
-          <button id="sdAddApple" class="half">🍎 Apple</button>
+          <button id="sdAddBall" class="half">⬤ Ball</button>
         </div>
         <div class="duo">
-          <button id="sdAddWood" class="half">🪵 Wood peg</button>
-          <button id="sdAddWind" class="half">💨 Wind apple</button>
+          <button id="sdAddApple" class="half">${spriteImg('apple')} Apple</button>
+          <button id="sdAddWood" class="half">${spriteImg('wood')} Wood peg</button>
         </div>
         <div class="duo">
-          <button id="sdAddCircle" class="half">😠 Enemy ball</button>
-          <button id="sdAddPortal" class="half">🔥 Portal pair</button>
+          <button id="sdAddWind" class="half">${spriteImg('wind')} Wind apple</button>
+          <button id="sdAddCircle" class="half">${spriteImg('enemy')} Enemy ball</button>
         </div>
         <div class="duo">
-          <button id="sdAddCoin" class="half">🔴 Red coin</button>
-          <button id="sdAddWindCoin" class="half">🔵 Wind coin</button>
+          <button id="sdAddCoin" class="half">${spriteImg('redcoin')} Red coin</button>
+          <button id="sdAddWindCoin" class="half">${spriteImg('windcoin')} Wind coin</button>
         </div>
+        <button id="sdAddPortal">${spriteImg('portal')} Portal pair</button>
+        <button id="sdAddText" style="display:none" title="Tutorial text: admin only; other accounts' saves drop it">🅣 Text label</button>
       </div>
-      <div class="sec">
+      <div class="sec" id="sdMatSec">
         <label style="margin-top:0">Material (new + selected)</label>
         <div id="sdMats"></div>
       </div>
@@ -261,20 +371,49 @@ function buildDOM(){
             <button data-body="dynamic">Dynamic</button>
             <button data-body="kinematic">Kinematic</button>
           </div>
-          <div class="chk" id="sdBreakWrap" style="display:none">
-            <input type="checkbox" id="sdBreakable"><span>Breakable 💥 (shatters on hard hits)</span>
-          </div>
         </div>
         <div id="sdCircleWrap" style="display:none">
+          <label>Enemy type</label>
+          <div id="sdEnemyKind">
+            <button data-kind="passive">${spriteImg('enemy')} Passive</button>
+            <button data-kind="ghost">${spriteImg('ghost')} Ghost</button>
+            <button data-kind="rolly">${spriteImg('rolly')} Rolly</button>
+            <button data-kind="jumper">${spriteImg('jumper')} Jumper</button>
+          </div>
+          <div id="sdEnemyHint" style="font-size:11px;opacity:.55;margin-top:4px"></div>
           <label>Enemy ball radius (m)</label>
           <input id="sdCircleR" type="number" min="0.2" max="2" step="0.05">
+        </div>
+        <div id="sdBallWrap" style="display:none">
+          <label>Ball radius (m)</label>
+          <input id="sdBallR" type="number" min="0.2" max="3" step="0.05">
+        </div>
+        <div id="sdGateWrap" style="display:none">
+          <label>Unlock gate: vanishes at this 🍎 score (0 = never)</label>
+          <input id="sdGateCost" type="number" min="0" max="1000" step="1">
+        </div>
+        <div id="sdPinWrap" style="display:none">
+          <label>Spinner (dynamic only): drag the ⊙ axle anywhere, even outside the shape</label>
+          <button id="sdPinBtn"></button>
+          <div id="sdMotorWrap" style="display:none">
+            <div class="chk"><input type="checkbox" id="sdMotorOn"><span>Motor driven</span></div>
+            <label>Motor speed (turns/s, − reverses)</label>
+            <input id="sdMotorSpeed" type="number" min="-5" max="5" step="0.05">
+            <button id="sdAttBtn"></button>
+            <div id="sdAttWrap" style="display:none">
+              <label>The shape hangs from an arm at the ◎ point, drag it on the shape</label>
+              <div class="chk"><input type="checkbox" id="sdAttMotorOn"><span>Attachment motor driven</span></div>
+              <label>Attachment speed (turns/s, − reverses)</label>
+              <input id="sdAttMotorSpeed" type="number" min="-5" max="5" step="0.05">
+            </div>
+          </div>
         </div>
         <div id="sdPegWrap" style="display:none">
           <label>Peg type</label>
           <div id="sdPegType">
-            <button data-ptype="apple">🍎 Apple</button>
-            <button data-ptype="wood">🪵 Wood</button>
-            <button data-ptype="wind">💨 Wind</button>
+            <button data-ptype="apple">${spriteImg('apple')} Apple</button>
+            <button data-ptype="wood">${spriteImg('wood')} Wood</button>
+            <button data-ptype="wind">${spriteImg('wind')} Wind</button>
           </div>
           <label>Motion</label>
           <div id="sdPegBody">
@@ -285,8 +424,8 @@ function buildDOM(){
         <div id="sdCoinWrap" style="display:none">
           <label>Coin type</label>
           <div id="sdCoinType">
-            <button data-ctype="red">🔴 Red</button>
-            <button data-ctype="wind">🔵 Wind</button>
+            <button data-ctype="red">${spriteImg('redcoin')} Red</button>
+            <button data-ctype="wind">${spriteImg('windcoin')} Wind</button>
           </div>
           <label>Motion</label>
           <div id="sdCoinBody">
@@ -294,22 +433,44 @@ function buildDOM(){
             <button data-cbody="kinematic">Kinematic</button>
           </div>
         </div>
+        <div id="sdTextWrap" style="display:none">
+          <label>Text (Enter for a new line)</label>
+          <textarea id="sdTextBody" rows="3"></textarea>
+          <label>Text size (m)</label>
+          <input id="sdTextSize" type="number" min="0.2" max="3" step="0.1">
+        </div>
         <div id="sdPatrolWrap" style="display:none">
-          <label>Patrol speed (m/s) — drag the ◆ handles to shape the path</label>
+          <label>Patrol speed (m/s): drag the ◆ handles to shape the path</label>
           <input id="sdPatrolSpeed" type="number" min="0.2" max="12" step="0.1">
           <div class="chk"><input type="checkbox" id="sdPatrolLoop"><span>Loop (circuit, needs 2+ points)</span></div>
-          <button id="sdAddWp">✚ Add patrol waypoint</button>
+          <button id="sdAddWp">${icon('plus')} Add patrol waypoint</button>
         </div>
       </div>
       <div class="sec">
-        <label style="margin-top:0">Saved levels</label>
-        <select id="sdSaved"><option value="">— choose —</option></select>
-        <div class="duo" style="margin-top:4px">
-          <button id="sdLoad" class="half">Load</button>
-          <button id="sdDelete" class="half">🗑 Delete</button>
+        <label style="margin-top:0">Levels</label>
+        <button id="sdImport">${icon('download')} Load a level…</button>
+        <button id="sdNew">${icon('plus')} New level</button>
+      </div>
+    </div>
+    <div id="sdImportModal">
+      <div id="sdImWrap">
+        <div id="sdImHead">
+          <h3>${icon('download')} Load a level</h3>
+          <button id="sdImClose">${icon('x')}</button>
         </div>
-        <button id="sdImport">⤓ Load playing level</button>
-        <button id="sdNew">✚ New level</button>
+        <div id="sdImTabs">
+          <button data-src="campaign" class="on">${icon('target')} Campaign</button>
+          <button data-src="community">${icon('globe')} Community</button>
+          <button data-src="mine">${icon('star')} Yours</button>
+        </div>
+        <div id="sdImSorts" style="display:none">
+          <button data-sort="new" class="on">Recent</button>
+          <button data-sort="played">Most played</button>
+          <button data-sort="completed">Most beaten</button>
+          <button data-sort="hardest">Hardest</button>
+        </div>
+        <div id="sdImMsg" style="display:none"></div>
+        <div id="sdImList"></div>
       </div>
     </div>
     <div id="sdCtx"></div>`;
@@ -318,8 +479,9 @@ function buildDOM(){
   canvas = root.querySelector('#sdCanvas');
   ctx = canvas.getContext('2d');
   propBox = root.querySelector('#sdProps');
-  savedSel = root.querySelector('#sdSaved');
-  nameInp = root.querySelector('#sdName');
+  nameBtn = root.querySelector('#sdName');
+  nameTxt = root.querySelector('#sdNameTxt');
+  nameInput = root.querySelector('#sdNameInput');
   wInp = root.querySelector('#sdW');
   hInp = root.querySelector('#sdH');
   snapChk = root.querySelector('#sdSnap');
@@ -343,24 +505,24 @@ function buildDOM(){
     b.onclick = ()=>{
       st.mat = k;
       mats.querySelectorAll('button').forEach(x=>x.classList.toggle('on', x===b));
-      const polySel = st.sel.filter(s=>s.type==='poly');
-      if(polySel.length){
+      const shapeSel = st.sel.filter(s=>s.type==='poly' || s.type==='ball');
+      if(shapeSel.length){
         history.beginChange();
-        polySel.forEach(s=> st.lvl.polys[s.i].mat = k);
+        shapeSel.forEach(s=> shapeOf(s).mat = k);
       }
     };
     mats.appendChild(b);
   }
 
-  // body type buttons
+  // body type buttons: shared by polygons and material balls
   root.querySelectorAll('#sdBody button').forEach(b=>{
     b.onclick = ()=>{
       const body = b.dataset.body;
-      const polySel = st.sel.filter(s=>s.type==='poly');
-      if(!polySel.length) return;
+      const shapeSel = st.sel.filter(s=>s.type==='poly' || s.type==='ball');
+      if(!shapeSel.length) return;
       history.beginChange();
-      polySel.forEach(s=>{
-        const pl = st.lvl.polys[s.i];
+      shapeSel.forEach(s=>{
+        const pl = shapeOf(s);
         pl.body = body;
         if(body==='kinematic' && !pl.patrol) pl.patrol = newPatrol();
       });
@@ -390,6 +552,15 @@ function buildDOM(){
       updateProps();
     };
   });
+  // unlock-gate cost: shared by polygons, material balls, and enemy balls
+  root.querySelector('#sdGateCost').onchange = (e)=>{
+    const v = clampf(Math.round(parseFloat(e.target.value)||0), 0, 1000);
+    e.target.value = v;
+    const sel = st.sel.filter(s=>s.type==='poly'||s.type==='ball'||s.type==='circle');
+    if(!sel.length) return;
+    history.beginChange();
+    sel.forEach(s=>{ gateOf(s).cost = v > 0 ? v : null; });
+  };
   // coin type + motion buttons
   root.querySelectorAll('#sdCoinType button').forEach(b=>{
     b.onclick = ()=>{
@@ -413,9 +584,10 @@ function buildDOM(){
       updateProps();
     };
   });
-  // every selected object that has a patrol (kinematic polys + pegs + coins)
+  // every selected object that has a patrol (kinematic polys/balls + pegs + coins)
   const selPatrols = ()=> st.sel
     .map(s=> s.type==='poly' ? st.lvl.polys[s.i]
+           : s.type==='ball' ? st.lvl.balls[s.i]
            : s.type==='peg'  ? st.lvl.pegs[s.i]
            : s.type==='coin' ? st.lvl.coins[s.i] : null)
     .filter(o=> o && o.patrol);
@@ -436,27 +608,102 @@ function buildDOM(){
       o.patrol.pts.push({dx:l.dx+1.5, dy:l.dy});
     });
   };
-  root.querySelector('#sdBreakable').onchange = (e)=>{
+  // tutorial text body + size: applies to every selected label
+  const selTexts = ()=> st.sel.filter(s=>s.type==='text')
+    .map(s=> st.lvl.texts[s.i]).filter(Boolean);
+  root.querySelector('#sdTextBody').oninput = (e)=>{
     history.beginChange();
-    st.sel.filter(s=>s.type==='poly').forEach(s=>{
-      st.lvl.polys[s.i].breakable = e.target.checked;
-    });
+    selTexts().forEach(t=>{ t.text = e.target.value; });
   };
+  root.querySelector('#sdTextSize').onchange = (e)=>{
+    const v = clampf(parseFloat(e.target.value)||0.7, 0.2, 3);
+    e.target.value = v;
+    history.beginChange();
+    selTexts().forEach(t=>{ t.size = v; });
+  };
+  // enemy kind: replaces the material palette while enemies are selected
+  root.querySelectorAll('#sdEnemyKind button').forEach(b=>{
+    b.onclick = ()=>{
+      const circSel = st.sel.filter(s=>s.type==='circle');
+      if(!circSel.length) return;
+      history.beginChange();
+      circSel.forEach(s=>{ st.lvl.circles[s.i].kind = b.dataset.kind; });
+      updateProps();
+    };
+  });
   root.querySelector('#sdCircleR').onchange = (e)=>{
     const v = clampf(parseFloat(e.target.value)||0.45, 0.2, 2);
     e.target.value = v;
     history.beginChange();
     st.sel.filter(s=>s.type==='circle').forEach(s=>{ st.lvl.circles[s.i].r = v; });
   };
+  root.querySelector('#sdBallR').onchange = (e)=>{
+    const v = clampf(parseFloat(e.target.value)||0.6, 0.2, 3);
+    e.target.value = v;
+    history.beginChange();
+    st.sel.filter(s=>s.type==='ball').forEach(s=>{ st.lvl.balls[s.i].r = v; });
+  };
+  // spinner pin + motor: applies to every selected dynamic poly/ball
+  root.querySelector('#sdPinBtn').onclick = ()=>{
+    const dyn = selDynamics();
+    if(!dyn.length) return;
+    history.beginChange();
+    const adding = dyn.some(o=>!o.pin);
+    dyn.forEach(o=>{
+      if(adding){ if(!o.pin) o.pin = {...shapeCentre(o)}; }
+      else { o.pin = null; o.motor = null; o.att = null; o.attMotor = null; }
+    });
+    updateProps();
+  };
+  root.querySelector('#sdMotorOn').onchange = (e)=>{
+    history.beginChange();
+    selDynamics().filter(o=>o.pin).forEach(o=>{
+      o.motor = e.target.checked ? {speed: (o.motor && o.motor.speed) || 0.5} : null;
+    });
+    updateProps();
+  };
+  root.querySelector('#sdMotorSpeed').onchange = (e)=>{
+    const v = clampf(parseFloat(e.target.value)||0.5, -5, 5);
+    e.target.value = v;
+    history.beginChange();
+    selDynamics().filter(o=>o.pin && o.motor).forEach(o=>{ o.motor.speed = v; });
+  };
+  // attachment arm: the shape-side joint; only meaningful on pinned shapes
+  root.querySelector('#sdAttBtn').onclick = ()=>{
+    const pinned = selDynamics().filter(o=>o.pin);
+    if(!pinned.length) return;
+    history.beginChange();
+    const adding = pinned.some(o=>!o.att);
+    pinned.forEach(o=> adding ? addAtt(o) : (o.att = null, o.attMotor = null));
+    updateProps();
+  };
+  root.querySelector('#sdAttMotorOn').onchange = (e)=>{
+    history.beginChange();
+    selDynamics().filter(o=>o.pin && o.att).forEach(o=>{
+      o.attMotor = e.target.checked ? {speed: (o.attMotor && o.attMotor.speed) || 0.5} : null;
+    });
+    updateProps();
+  };
+  root.querySelector('#sdAttMotorSpeed').onchange = (e)=>{
+    const v = clampf(parseFloat(e.target.value)||0.5, -5, 5);
+    e.target.value = v;
+    history.beginChange();
+    selDynamics().filter(o=>o.att && o.attMotor).forEach(o=>{ o.attMotor.speed = v; });
+  };
 
   // level props
-  nameInp.oninput = ()=>{ st.lvl.name = nameInp.value; };
+  nameBtn.onclick = ()=> pickName();
+  // admin free-text name: mutate live, normalising whitespace only on blur so
+  // the caret doesn't jump while typing
+  nameInput.oninput = ()=> applyName(nameInput.value);
+  nameInput.onblur = ()=>{ nameInput.value = nameInput.value.trim().replace(/\s+/g, ' '); applyName(nameInput.value); };
   wInp.onchange = ()=>{ history.beginChange(); st.lvl.w = clampf(parseFloat(wInp.value)||9.6, 9.6, 96); wInp.value = st.lvl.w; };
   hInp.onchange = ()=>{ history.beginChange(); st.lvl.h = clampf(parseFloat(hInp.value)||16, 16, 96); hInp.value = st.lvl.h; };
   snapChk.onchange = ()=>{ st.snapOn = snapChk.checked; };
 
   // actions
   root.querySelector('#sdAddPoly').onclick = ()=> addPolyAt(null);
+  root.querySelector('#sdAddBall').onclick = ()=> addBallAt(null);
   root.querySelector('#sdAddApple').onclick = ()=> addPegAt(null, 'apple');
   root.querySelector('#sdAddWood').onclick = ()=> addPegAt(null, 'wood');
   root.querySelector('#sdAddWind').onclick = ()=> addPegAt(null, 'wind');
@@ -464,6 +711,7 @@ function buildDOM(){
   root.querySelector('#sdAddPortal').onclick = ()=> addPortalAt(null);
   root.querySelector('#sdAddCoin').onclick = ()=> addCoinAt(null, 'red');
   root.querySelector('#sdAddWindCoin').onclick = ()=> addCoinAt(null, 'wind');
+  root.querySelector('#sdAddText').onclick = ()=> addTextAt(null);
   root.querySelector('#sdExit').onclick = ()=>{ hide(); opts.onExit && opts.onExit(); };
   root.querySelector('#sdTest').onclick = ()=>{
     saveDraft();
@@ -471,35 +719,27 @@ function buildDOM(){
     opts.onTest(deep(st.lvl));
   };
   root.querySelector('#sdSave').onclick = ()=>{
-    st.lvl.name = nameInp.value;
     const name = opts.store.save(deep(st.lvl));
-    st.lvl.name = name; nameInp.value = name;
-    refreshSaved();
+    st.lvl.name = name; refreshName();
     const b = root.querySelector('#sdSave'), o = b.textContent;
     b.textContent = 'Saved ✓'; setTimeout(()=>b.textContent = o, 900);
     saveDraft();
     updatePublishBtn();      // a fresh save resets the win-gate
+    // solvability heads-up: a gate priced above the level's total points can
+    // never open: warn, don't block (it may be intentional decoration)
+    const pts = totalPoints(st.lvl);
+    const over = [...st.lvl.polys, ...(st.lvl.balls||[]), ...(st.lvl.circles||[])]
+      .some(o=>o.cost && o.cost > pts);
+    const gm = root.querySelector('#sdGateMsg');
+    gm.style.display = over ? '' : 'none';
+    if(over) gm.textContent = `⚠ A gate needs more points than the level has (${pts})`;
   };
   root.querySelector('#sdPublish').onclick = ()=> onPublishClick();
-  nameInp.addEventListener('input', updatePublishBtn);
-  root.querySelector('#sdLoad').onclick = ()=>{
-    if(savedSel.value==='') return;
-    const L = opts.store.list()[+savedSel.value];
-    if(!L) return;
-    loadLevel(normalize(deep(L)));
-  };
-  root.querySelector('#sdDelete').onclick = ()=>{
-    if(savedSel.value==='') return;
-    const L = opts.store.list()[+savedSel.value];
-    if(L && confirm(`Delete "${L.name}"?`)){
-      opts.store.remove(L.name);
-      refreshSaved();
-    }
-  };
-  root.querySelector('#sdImport').onclick = ()=>{
-    const cur = opts.getCurrent && opts.getCurrent();
-    if(cur) loadLevel(normalize(deep(cur)));
-  };
+  root.querySelector('#sdImport').onclick = openImport;
+  root.querySelector('#sdImClose').onclick = closeImport;
+  root.querySelector('#sdImportModal').addEventListener('click', e=>{
+    if(e.target.id === 'sdImportModal') closeImport();   // click the backdrop to dismiss
+  });
   root.querySelector('#sdNew').onclick = ()=> loadLevel(defaultLevel());
 
   // canvas input
@@ -524,9 +764,48 @@ function buildDOM(){
   built = true;
 }
 
+// ---------------- level name (three words from the server's bank) ----------
+// For everyone but the admin, the name field isn't a text box: it shows the
+// current name and opens the word picker. See ui/nameBuilder.js: the words come
+// from the server, which validates them, so a level can't carry a name the API
+// would reject. The admin curates and names freely, so they get a plain text
+// input instead (the server holds them to the same rule).
+// A level counts as named when it can be published: a real word-bank name for
+// everyone, or any non-empty text for the admin.
+function isNamed(name){
+  return isBankName(name) || (SlangAPI.isAdmin() && !!(name || '').trim());
+}
+function refreshName(){
+  if(!nameTxt) return;
+  const admin = SlangAPI.isAdmin();
+  const name = (st.lvl && st.lvl.name) || '';
+  // admin: the input is the field; others: the picker button
+  nameBtn.style.display = admin ? 'none' : '';
+  nameInput.style.display = admin ? '' : 'none';
+  if(admin){
+    if(document.activeElement !== nameInput) nameInput.value = name;  // don't clobber mid-typing
+  } else {
+    nameTxt.textContent = name || 'Unnamed level';
+    nameTxt.classList.toggle('unnamed', !isNamed(name));
+    nameBtn.title = hasWordBank() ? 'Pick three words to name this level'
+                                  : 'Naming needs the server';
+  }
+}
+function applyName(name){
+  st.lvl.name = name;
+  refreshName();
+  saveDraft();
+  updatePublishBtn();            // renaming can un-gate (or re-gate) publishing
+}
+function pickName(){
+  const opened = openNameBuilder(st.lvl && st.lvl.name, applyName);
+  if(!opened) showPublishMsg('Naming needs the server: reconnect to name this level', false);
+}
+
 // ---------------- publish button (win-gated) ----------------
 // Reflects the saved record's status: publishable only once the level has been
-// saved to the API AND the creator has beaten it since the last save.
+// saved to the API, given a word-bank name, AND beaten by its creator since the
+// last save.
 function updatePublishBtn(){
   if(!root) return;
   const btn = root.querySelector('#sdPublish');
@@ -536,20 +815,23 @@ function updatePublishBtn(){
   const status = (opts && opts.store && opts.store.status) ? opts.store.status(name) : null;
   btn.classList.remove('ready', 'off', 'done');
   if(msg) msg.style.display = 'none';
-  if(!status){                              // no API / store — hide the affordance
+  if(!status){                              // no API / store, hide the affordance
     btn.classList.add('off'); btn.title = 'Publishing needs the server';
-    btn.textContent = '📤 Publish'; btn.dataset.reason = 'Publishing needs the server'; return;
+    btn.innerHTML = icon('upload') + ' Publish'; btn.dataset.reason = 'Publishing needs the server'; return;
   }
   if(status.published){
-    btn.classList.add('done'); btn.textContent = '✓ Published';
+    btn.classList.add('done'); btn.innerHTML = icon('check') + ' Published';
     btn.title = 'This level is public'; btn.dataset.reason = ''; return;
   }
-  btn.textContent = '📤 Publish';
-  if(status.saved && status.beaten){
+  btn.innerHTML = icon('upload') + ' Publish';
+  if(status.saved && status.beaten && isNamed(name)){
     btn.classList.add('ready'); btn.title = 'Publish this level'; btn.dataset.reason = '';
   } else {
     btn.classList.add('off');
-    btn.dataset.reason = status.saved ? 'Win this level before publishing' : 'Save this level first';
+    btn.dataset.reason = !status.saved ? 'Save this level first'
+                       : !isNamed(name) ? (SlangAPI.isAdmin() ? 'Name this level first'
+                                                              : 'Name this level first, pick three words')
+                       : 'Win this level before publishing';
     btn.title = btn.dataset.reason;
   }
 }
@@ -571,7 +853,7 @@ async function onPublishClick(){
   try{
     await opts.store.publish(st.lvl.name);
     updatePublishBtn();
-    showPublishMsg('Published — it’s public now! 🎉', true);
+    showPublishMsg('Published: it’s public now! 🎉', true);
   }catch(e){
     updatePublishBtn();
     showPublishMsg(e.message || 'Publish failed', false);
@@ -589,18 +871,64 @@ function resize(){
 }
 
 function syncInputs(){
-  nameInp.value = st.lvl.name;
+  refreshName();
   wInp.value = st.lvl.w;
   hInp.value = st.lvl.h;
   biomeSel.value = BIOMES[st.lvl.biome] ? st.lvl.biome : 'orchard';
 }
-function refreshSaved(){
-  savedSel.innerHTML = '<option value="">— choose —</option>';
-  opts.store.list().forEach((L,i)=>{
-    const o = document.createElement('option');
-    o.value = i; o.textContent = L.name;
-    savedSel.appendChild(o);
+// ---------------- level importer ----------------
+// A modal that loads a level into the editor using the shared LevelBrowser, the
+// same three-source list (Campaign / Community / Yours) as the main menu. Picking
+// a level here always replaces the current draft, which is the whole point.
+let browser = null;
+
+function ensureBrowser(){
+  if(browser) return browser;
+  browser = createLevelBrowser({
+    els: {
+      tabs:  root.querySelector('#sdImTabs'),
+      sorts: root.querySelector('#sdImSorts'),
+      list:  root.querySelector('#sdImList'),
+      msg:   root.querySelector('#sdImMsg'),
+    },
+    sources: opts.browse,
+    hasApi: opts.browse.hasApi,
+    strings: { verb: 'Load' },   // cards read "Load …" instead of "Play …"
+    // your-own cards get a Delete button; removing re-renders the list in place
+    decorateCard: (card, info)=>{
+      if(info.kind !== 'mine') return;
+      const del = document.createElement('button');
+      del.className = 'sdImDel'; del.title = 'Delete'; del.innerHTML = icon('trash-2');
+      del.onclick = (e)=>{
+        e.stopPropagation();                        // don't also load the level
+        if(confirm(`Delete "${info.item.name}"?`)){
+          opts.store.remove(info.item.name);
+          browser.renderSource();
+        }
+      };
+      card.appendChild(del);
+    },
+    onSelect: (info)=>{
+      // community picks arrive as the full API record; the rest are level defs
+      chooseImport(info.kind==='community' ? info.level.level_data : info.level);
+    },
   });
+  return browser;
+}
+function openImport(){
+  ensureBrowser();
+  root.querySelector('#sdImportModal').classList.add('on');
+  browser.selectSource(browser.source());          // re-render the last-used source
+}
+function closeImport(){
+  if(browser) browser.cancel();                    // drop any in-flight community fetch
+  root.querySelector('#sdImportModal').classList.remove('on');
+}
+// drop the chosen level into the editor, replacing the current draft
+function chooseImport(lvl){
+  loadLevel(normalize(deep(lvl)));
+  saveDraft();
+  closeImport();
 }
 function loadLevel(lvl){
   st.lvl = lvl;
@@ -638,6 +966,19 @@ function objAt(p){
       const q = st.lvl.portals[i][end];
       if(Math.hypot(p.x-q.x, p.y-q.y) < 0.55) return {type:'portal', i, end};
     }
+  for(let i=(st.lvl.balls||[]).length-1;i>=0;i--){
+    const b = st.lvl.balls[i];
+    if(Math.hypot(p.x-b.x, p.y-b.y) < Math.max(b.r, 0.35)) return {type:'ball', i};
+  }
+  // labels sit visually behind shapes but hit-test before polys, or a label
+  // over a big platform could never be grabbed (its bounds are cached by draw)
+  for(let i=(st.lvl.texts||[]).length-1;i>=0;i--){
+    const t = st.lvl.texts[i], size = t.size||0.7;
+    const lines = String(t.text||'').split('\n').length;
+    const hw = Math.max((t._w||0)/2, 0.5);
+    if(Math.abs(p.x-t.x) < hw && p.y > t.y - size && p.y < t.y + size*lines*1.3)
+      return {type:'text', i};
+  }
   for(let i=st.lvl.polys.length-1;i>=0;i--)
     if(inPoly(p, st.lvl.polys[i].verts)) return {type:'poly', i};
   return null;
@@ -653,6 +994,10 @@ function selectedPeg(){
 function selectedCoin(){
   if(st.sel.length!==1 || st.sel[0].type!=='coin') return null;
   return st.lvl.coins[st.sel[0].i] || null;
+}
+function selectedBall(){
+  if(st.sel.length!==1 || st.sel[0].type!=='ball') return null;
+  return st.lvl.balls[st.sel[0].i] || null;
 }
 function handleAt(p){
   const r = hitRadius();
@@ -670,6 +1015,22 @@ function handleAt(p){
     }
     for(let i=0;i<pl.verts.length;i++)
       if(Math.hypot(p.x-pl.verts[i].x, p.y-pl.verts[i].y) < r) return {type:'vertex', i};
+    if(pl.body==='dynamic' && pl.pin && pl.att &&
+       Math.hypot(p.x-pl.att.x, p.y-pl.att.y) < r*1.3) return {type:'att'};
+    if(pl.body==='dynamic' && pl.pin &&
+       Math.hypot(p.x-pl.pin.x, p.y-pl.pin.y) < r*1.3) return {type:'pin'};
+    return null;
+  }
+  const bl = selectedBall();
+  if(bl){
+    if(bl.body==='kinematic' && bl.patrol){
+      const wp = wpAt(bl.x, bl.y, bl.patrol.pts);
+      if(wp >= 0) return {type:'ballPatrol', wp};
+    }
+    if(bl.body==='dynamic' && bl.pin && bl.att &&
+       Math.hypot(p.x-bl.att.x, p.y-bl.att.y) < r*1.3) return {type:'att'};
+    if(bl.body==='dynamic' && bl.pin &&
+       Math.hypot(p.x-bl.pin.x, p.y-bl.pin.y) < r*1.3) return {type:'pin'};
     return null;
   }
   const pg = selectedPeg();
@@ -718,8 +1079,17 @@ function addCircleAt(pos){
   history.beginChange();
   const c = pos || {x:st.cam.x, y:st.cam.y};
   if(!st.lvl.circles) st.lvl.circles = [];
-  st.lvl.circles.push({x:snap(c.x), y:snap(c.y), r:0.45});
+  st.lvl.circles.push({x:snap(c.x), y:snap(c.y), r:0.45, kind:'passive'});
   st.sel = [{type:'circle', i:st.lvl.circles.length-1}];
+  updateProps();
+}
+function addBallAt(pos){
+  history.beginChange();
+  const c = pos || {x:st.cam.x, y:st.cam.y};
+  if(!st.lvl.balls) st.lvl.balls = [];
+  st.lvl.balls.push({x:snap(c.x), y:snap(c.y), r:0.6, mat:st.mat, body:'static',
+                     patrol:null, pin:null, motor:null, att:null, attMotor:null});
+  st.sel = [{type:'ball', i:st.lvl.balls.length-1}];
   updateProps();
 }
 function addCoinAt(pos, type){
@@ -729,6 +1099,15 @@ function addCoinAt(pos, type){
   st.lvl.coins.push({x:snap(c.x), y:snap(c.y), type:type||'red', patrol:null});
   st.sel = [{type:'coin', i:st.lvl.coins.length-1}];
   updateProps();
+}
+function addTextAt(pos){
+  history.beginChange();
+  const c = pos || {x:st.cam.x, y:st.cam.y};
+  if(!st.lvl.texts) st.lvl.texts = [];
+  st.lvl.texts.push({x:snap(c.x), y:snap(c.y), text:'Tutorial tip', size:0.7});
+  st.sel = [{type:'text', i:st.lvl.texts.length-1}];
+  updateProps();
+  root.querySelector('#sdTextBody').focus();
 }
 function addPortalAt(pos){
   history.beginChange();
@@ -745,12 +1124,16 @@ function deleteSelected(){
   const pegIdx  = st.sel.filter(s=>s.type==='peg' && s.i>0).map(s=>s.i).sort((a,b)=>b-a);
   const coinIdx = st.sel.filter(s=>s.type==='coin').map(s=>s.i).sort((a,b)=>b-a);
   const circIdx = st.sel.filter(s=>s.type==='circle').map(s=>s.i).sort((a,b)=>b-a);
+  const ballIdx = st.sel.filter(s=>s.type==='ball').map(s=>s.i).sort((a,b)=>b-a);
+  const textIdx = st.sel.filter(s=>s.type==='text').map(s=>s.i).sort((a,b)=>b-a);
   // selecting either end deletes the whole pair
   const portIdx = [...new Set(st.sel.filter(s=>s.type==='portal').map(s=>s.i))].sort((a,b)=>b-a);
   polyIdx.forEach(i=> st.lvl.polys.splice(i,1));
   pegIdx.forEach(i=> st.lvl.pegs.splice(i,1));
   coinIdx.forEach(i=> st.lvl.coins.splice(i,1));
   circIdx.forEach(i=> st.lvl.circles.splice(i,1));
+  ballIdx.forEach(i=> st.lvl.balls.splice(i,1));
+  textIdx.forEach(i=> st.lvl.texts.splice(i,1));
   portIdx.forEach(i=> st.lvl.portals.splice(i,1));
   st.sel = [];
   updateProps();
@@ -760,14 +1143,27 @@ function duplicateSelected(){
   const pegSel = st.sel.filter(s=>s.type==='peg');
   const coinSel = st.sel.filter(s=>s.type==='coin');
   const circSel = st.sel.filter(s=>s.type==='circle');
-  if(!polySel.length && !pegSel.length && !coinSel.length && !circSel.length) return;
+  const ballSel = st.sel.filter(s=>s.type==='ball');
+  const textSel = st.sel.filter(s=>s.type==='text');
+  if(!polySel.length && !pegSel.length && !coinSel.length && !circSel.length
+     && !ballSel.length && !textSel.length) return;
   history.beginChange();
   const newSel = [];
   polySel.forEach(s=>{
     const pl = deep(st.lvl.polys[s.i]);
     pl.verts.forEach(v=>{ v.x+=1; v.y+=1; });
+    if(pl.pin){ pl.pin.x+=1; pl.pin.y+=1; }
+    if(pl.att){ pl.att.x+=1; pl.att.y+=1; }
     st.lvl.polys.push(pl);
     newSel.push({type:'poly', i:st.lvl.polys.length-1});
+  });
+  ballSel.forEach(s=>{
+    const b = deep(st.lvl.balls[s.i]);
+    b.x+=1; b.y+=1;
+    if(b.pin){ b.pin.x+=1; b.pin.y+=1; }
+    if(b.att){ b.att.x+=1; b.att.y+=1; }
+    st.lvl.balls.push(b);
+    newSel.push({type:'ball', i:st.lvl.balls.length-1});
   });
   pegSel.forEach(s=>{
     const p = st.lvl.pegs[s.i];
@@ -781,15 +1177,21 @@ function duplicateSelected(){
   });
   circSel.forEach(s=>{
     const c = st.lvl.circles[s.i];
-    st.lvl.circles.push({x:c.x+1, y:c.y+1, r:c.r});
+    st.lvl.circles.push({x:c.x+1, y:c.y+1, r:c.r, kind:c.kind||'passive', cost:c.cost||null});
     newSel.push({type:'circle', i:st.lvl.circles.length-1});
+  });
+  textSel.forEach(s=>{
+    const t = st.lvl.texts[s.i];
+    st.lvl.texts.push({x:t.x+1, y:t.y+1, text:t.text, size:t.size});
+    newSel.push({type:'text', i:st.lvl.texts.length-1});
   });
   st.sel = newSel;
   updateProps();
 }
-function transformSelectedPolys(fn){
+function transformSelectedShapes(fn){
   const polySel = st.sel.filter(s=>s.type==='poly');
-  if(!polySel.length) return;
+  const ballSel = st.sel.filter(s=>s.type==='ball');
+  if(!polySel.length && !ballSel.length) return;
   history.beginChange();
   // one shared pivot (bounding-box centre of the whole selection) so a
   // multi-select flips/rotates as a group, not each piece in place
@@ -798,20 +1200,35 @@ function transformSelectedPolys(fn){
     minX=Math.min(minX,v.x); maxX=Math.max(maxX,v.x);
     minY=Math.min(minY,v.y); maxY=Math.max(maxY,v.y);
   }));
+  ballSel.forEach(s=>{
+    const b = st.lvl.balls[s.i];
+    minX=Math.min(minX,b.x-b.r); maxX=Math.max(maxX,b.x+b.r);
+    minY=Math.min(minY,b.y-b.r); maxY=Math.max(maxY,b.y+b.r);
+  });
   const c = {x:(minX+maxX)/2, y:(minY+maxY)/2};
+  const transformExtras = o => {
+    if(o.pin) fn(o.pin, c);
+    if(o.att) fn(o.att, c);
+    if(o.patrol) for(const q of o.patrol.pts){
+      const p = {x:c.x+q.dx, y:c.y+q.dy};
+      fn(p, c);
+      q.dx = p.x-c.x; q.dy = p.y-c.y;
+    }
+  };
   polySel.forEach(s=>{
     const pl = st.lvl.polys[s.i];
     pl.verts.forEach(v=> fn(v, c));
-    if(pl.patrol) for(const q of pl.patrol.pts){
-      const o = {x:c.x+q.dx, y:c.y+q.dy};
-      fn(o, c);
-      q.dx = o.x-c.x; q.dy = o.y-c.y;
-    }
+    transformExtras(pl);
+  });
+  ballSel.forEach(s=>{
+    const b = st.lvl.balls[s.i];
+    fn(b, c);
+    transformExtras(b);
   });
 }
-const flipH = ()=> transformSelectedPolys((v,c)=>{ v.x = 2*c.x - v.x; });
-const flipV = ()=> transformSelectedPolys((v,c)=>{ v.y = 2*c.y - v.y; });
-const rot45 = ()=> transformSelectedPolys((v,c)=>{
+const flipH = ()=> transformSelectedShapes((v,c)=>{ v.x = 2*c.x - v.x; });
+const flipV = ()=> transformSelectedShapes((v,c)=>{ v.y = 2*c.y - v.y; });
+const rot45 = ()=> transformSelectedShapes((v,c)=>{
   const dx=v.x-c.x, dy=v.y-c.y, a=Math.PI/4;
   v.x = c.x + dx*Math.cos(a) - dy*Math.sin(a);
   v.y = c.y + dx*Math.sin(a) + dy*Math.cos(a);
@@ -833,41 +1250,96 @@ function makeStart(i){
 // ---------------- properties panel ----------------
 function updateProps(){
   const polySel = st.sel.filter(s=>s.type==='poly');
+  const ballSel = st.sel.filter(s=>s.type==='ball');
+  const shapeSel = st.sel.filter(s=>s.type==='poly' || s.type==='ball');
   const pegSel = st.sel.filter(s=>s.type==='peg');
   const coinSel = st.sel.filter(s=>s.type==='coin');
   const circSel = st.sel.filter(s=>s.type==='circle');
+  // enemies have no material, while the selection is enemies only, the
+  // material palette gives way to the enemy options (in sdCircleWrap below)
+  root.querySelector('#sdMatSec').style.display =
+    (circSel.length && !shapeSel.length) ? 'none' : '';
   if(!st.sel.length){ propBox.style.display = 'none'; return; }
   propBox.style.display = '';
   const bits = [];
   if(polySel.length) bits.push(`${polySel.length} polygon${polySel.length>1?'s':''}`);
+  if(ballSel.length) bits.push(`${ballSel.length} ball${ballSel.length>1?'s':''}`);
   if(pegSel.length) bits.push(`${pegSel.length} apple${pegSel.length>1?'s':''}`);
   if(coinSel.length) bits.push(`${coinSel.length} coin${coinSel.length>1?'s':''}`);
   if(circSel.length) bits.push(`${circSel.length} enemy ball${circSel.length>1?'s':''}`);
+  const textSel = st.sel.filter(s=>s.type==='text');
+  if(textSel.length) bits.push(`${textSel.length} text label${textSel.length>1?'s':''}`);
   const portSel = st.sel.filter(s=>s.type==='portal');
   if(portSel.length) bits.push(`${portSel.length} portal end${portSel.length>1?'s':''}`);
-  if(st.sel.some(s=>s.type==='exit')) bits.push('exit vortex');
+  if(st.sel.some(s=>s.type==='exit')) bits.push('exit door');
   root.querySelector('#sdSelInfo').textContent = bits.join(' · ');
 
   const bodyWrap = root.querySelector('#sdBodyWrap');
-  bodyWrap.style.display = polySel.length ? '' : 'none';
+  bodyWrap.style.display = shapeSel.length ? '' : 'none';
   let patrolFirst = null;
-  if(polySel.length){
-    const first = st.lvl.polys[polySel[0].i];
+  if(shapeSel.length){
+    const first = shapeOf(shapeSel[0]);
     root.querySelectorAll('#sdBody button').forEach(b=>
-      b.classList.toggle('on', polySel.every(s=> st.lvl.polys[s.i].body===b.dataset.body)));
+      b.classList.toggle('on', shapeSel.every(s=> shapeOf(s).body===b.dataset.body)));
     if(first && first.body==='kinematic' && first.patrol) patrolFirst = first.patrol;
-    // reflect the first selected poly's material in the palette
+    // reflect the first selected shape's material in the palette
     if(first) root.querySelectorAll('#sdMats button').forEach(b=>
       b.classList.toggle('on', b.dataset.mat === first.mat));
-    // breakable only makes sense on dynamic bodies
-    const dyn = polySel.filter(s=> st.lvl.polys[s.i].body==='dynamic');
-    root.querySelector('#sdBreakWrap').style.display = dyn.length ? '' : 'none';
-    if(dyn.length) root.querySelector('#sdBreakable').checked =
-      dyn.every(s=> st.lvl.polys[s.i].breakable);
+  }
+  // spinner pin + motor (any selected dynamic poly/ball)
+  {
+    const dyn = selDynamics();
+    const pinWrap = root.querySelector('#sdPinWrap');
+    pinWrap.style.display = dyn.length ? '' : 'none';
+    if(dyn.length){
+      const adding = dyn.some(o=>!o.pin);
+      root.querySelector('#sdPinBtn').textContent =
+        adding ? '⊙ Add spinner pin' : 'Remove spinner pin';
+      const pinned = dyn.filter(o=>o.pin);
+      root.querySelector('#sdMotorWrap').style.display = pinned.length ? '' : 'none';
+      if(pinned.length){
+        const m = pinned[0].motor;
+        root.querySelector('#sdMotorOn').checked = !!m;
+        root.querySelector('#sdMotorSpeed').value = m ? m.speed : 0.5;
+        root.querySelector('#sdMotorSpeed').disabled = !m;
+        root.querySelector('#sdAttBtn').textContent =
+          pinned.some(o=>!o.att) ? '◎ Add attachment arm' : 'Remove attachment arm';
+        const withAtt = pinned.filter(o=>o.att);
+        root.querySelector('#sdAttWrap').style.display = withAtt.length ? '' : 'none';
+        if(withAtt.length){
+          const am = withAtt[0].attMotor;
+          root.querySelector('#sdAttMotorOn').checked = !!am;
+          root.querySelector('#sdAttMotorSpeed').value = am ? am.speed : 0.5;
+          root.querySelector('#sdAttMotorSpeed').disabled = !am;
+        }
+      }
+    }
+  }
+  // unlock-gate cost (shapes + enemy balls)
+  {
+    const gateSel = [...shapeSel, ...circSel];
+    root.querySelector('#sdGateWrap').style.display = gateSel.length ? '' : 'none';
+    if(gateSel.length)
+      root.querySelector('#sdGateCost').value = gateOf(gateSel[0]).cost || 0;
   }
   root.querySelector('#sdCircleWrap').style.display = circSel.length ? '' : 'none';
-  if(circSel.length)
+  if(circSel.length){
     root.querySelector('#sdCircleR').value = st.lvl.circles[circSel[0].i].r;
+    root.querySelectorAll('#sdEnemyKind button').forEach(b=>
+      b.classList.toggle('on', circSel.every(s=>
+        (st.lvl.circles[s.i].kind||'passive')===b.dataset.kind)));
+    const HINTS = {
+      passive: 'Rolls free under gravity. Deadly on touch.',
+      ghost:   'Floats through walls, drifting toward the player.',
+      rolly:   'Motor-driven. Rolls toward the player on any surface.',
+      jumper:  'Waits in ambush; winds up and pounces when the player is near.',
+    };
+    root.querySelector('#sdEnemyHint').textContent =
+      HINTS[st.lvl.circles[circSel[0].i].kind || 'passive'];
+  }
+  root.querySelector('#sdBallWrap').style.display = ballSel.length ? '' : 'none';
+  if(ballSel.length)
+    root.querySelector('#sdBallR').value = st.lvl.balls[ballSel[0].i].r;
   const pegWrap = root.querySelector('#sdPegWrap');
   pegWrap.style.display = pegSel.length ? '' : 'none';
   if(pegSel.length){
@@ -889,6 +1361,15 @@ function updateProps(){
       b.classList.toggle('on', coinSel.every(s=>
         (st.lvl.coins[s.i].patrol ? 'kinematic' : 'static')===b.dataset.cbody)));
     if(!patrolFirst && firstCoin && firstCoin.patrol) patrolFirst = firstCoin.patrol;
+  }
+  const textWrap = root.querySelector('#sdTextWrap');
+  textWrap.style.display = textSel.length ? '' : 'none';
+  if(textSel.length){
+    const firstText = st.lvl.texts[textSel[0].i];
+    const body = root.querySelector('#sdTextBody');
+    // don't clobber the textarea mid-typing: oninput mutates the model live
+    if(document.activeElement !== body) body.value = firstText.text;
+    root.querySelector('#sdTextSize').value = firstText.size || 0.7;
   }
   root.querySelector('#sdPatrolWrap').style.display = patrolFirst ? '' : 'none';
   if(patrolFirst){
@@ -926,14 +1407,32 @@ function contextAt(cx, cy, world){
     const pl = selectedPoly();
     items.push({label:'Remove vertex', action:()=> { removeVertex(pl, handle.i); }});
   }
-  if(handle && (handle.type==='patrol' || handle.type==='pegPatrol' || handle.type==='coinPatrol')){
+  if(handle && (handle.type==='patrol' || handle.type==='pegPatrol' ||
+                handle.type==='coinPatrol' || handle.type==='ballPatrol')){
     const o = handle.type==='patrol' ? selectedPoly()
+            : handle.type==='ballPatrol' ? selectedBall()
             : handle.type==='pegPatrol' ? selectedPeg() : selectedCoin();
     if(o && o.patrol && o.patrol.pts.length > 1)
       items.push({label:'Remove waypoint', action:()=>{
         history.beginChange();
         o.patrol.pts.splice(handle.wp, 1);
       }});
+  }
+  if(handle && handle.type==='pin'){
+    const o = selectedPoly() || selectedBall();
+    if(o) items.push({label:'Remove spinner pin', action:()=>{
+      history.beginChange();
+      o.pin = null; o.motor = null; o.att = null; o.attMotor = null;
+      updateProps();
+    }});
+  }
+  if(handle && handle.type==='att'){
+    const o = selectedPoly() || selectedBall();
+    if(o) items.push({label:'Remove attachment arm', action:()=>{
+      history.beginChange();
+      o.att = null; o.attMotor = null;
+      updateProps();
+    }});
   }
   if(edge){
     items.push({label:'Add vertex here', action:()=>{
@@ -963,23 +1462,45 @@ function contextAt(cx, cy, world){
           updateProps();
         }});
       const hp = st.lvl.polys[hit.i];
-      if(hp.body==='dynamic')
-        items.push({label: hp.breakable ? 'Make unbreakable' : 'Make breakable 💥', action:()=>{
-          history.beginChange();
-          const on = !hp.breakable;
-          st.sel.filter(s=>s.type==='poly' && st.lvl.polys[s.i].body==='dynamic')
-            .forEach(s=>{ st.lvl.polys[s.i].breakable = on; });
-          updateProps();
-        }});
       if(hp.body==='kinematic' && hp.patrol)
         items.push({label:'Add patrol waypoint', action:()=>{
           history.beginChange();
           const l = hp.patrol.pts[hp.patrol.pts.length-1] || {dx:0, dy:0};
           hp.patrol.pts.push({dx:l.dx+1.5, dy:l.dy});
         }});
+      if(hp.body==='dynamic') pushPinItems(items, hp);
+      items.push(gateItem(hp));
+    } else if(hit.type==='ball'){
+      items.push({label:'Duplicate', action:duplicateSelected});
+      items.push({label:'Delete', action:deleteSelected});
+      items.push('---');
+      items.push({label:'Flip horizontal (H)', action:flipH});
+      items.push({label:'Flip vertical (V)', action:flipV});
+      items.push({label:'Rotate 45° (R)', action:rot45});
+      items.push('---');
+      for(const b of ['static','dynamic','kinematic'])
+        items.push({label:`Make ${b}`, action:()=>{
+          history.beginChange();
+          st.sel.filter(s=>s.type==='ball').forEach(s=>{
+            const bl = st.lvl.balls[s.i];
+            bl.body = b;
+            if(b==='kinematic' && !bl.patrol) bl.patrol = newPatrol();
+          });
+          updateProps();
+        }});
+      const hb = st.lvl.balls[hit.i];
+      if(hb.body==='kinematic' && hb.patrol)
+        items.push({label:'Add patrol waypoint', action:()=>{
+          history.beginChange();
+          const l = hb.patrol.pts[hb.patrol.pts.length-1] || {dx:0, dy:0};
+          hb.patrol.pts.push({dx:l.dx+1.5, dy:l.dy});
+        }});
+      if(hb.body==='dynamic') pushPinItems(items, hb);
+      items.push(gateItem(hb));
     } else if(hit.type==='circle'){
       items.push({label:'Duplicate', action:duplicateSelected});
       items.push({label:'Delete', action:deleteSelected});
+      items.push(gateItem(st.lvl.circles[hit.i]));
     } else if(hit.type==='portal'){
       items.push({label:'Delete portal pair', action:deleteSelected});
     } else if(hit.type==='peg'){
@@ -1006,6 +1527,9 @@ function contextAt(cx, cy, world){
         items.push({label:'Delete peg', action:deleteSelected});
         items.push({label:'Make this the start', action:()=>makeStart(hit.i)});
       }
+    } else if(hit.type==='text'){
+      items.push({label:'Duplicate', action:duplicateSelected});
+      items.push({label:'Delete text', action:deleteSelected});
     } else if(hit.type==='coin'){
       items.push({label:'Duplicate', action:duplicateSelected});
       const setCoins = fn => ()=>{
@@ -1031,12 +1555,14 @@ function contextAt(cx, cy, world){
   if(!hit && !handle && !edge){
     items = [
       {label:'Add polygon here', action:()=>addPolyAt(world)},
+      {label:'Add ball here', action:()=>addBallAt(world)},
       {label:'Add apple here', action:()=>addPegAt(world, 'apple')},
       {label:'Add wood peg here', action:()=>addPegAt(world, 'wood')},
       {label:'Add red coin here', action:()=>addCoinAt(world, 'red')},
       {label:'Add wind coin here', action:()=>addCoinAt(world, 'wind')},
       {label:'Add enemy ball here', action:()=>addCircleAt(world)},
       {label:'Add portal pair here', action:()=>addPortalAt(world)},
+      ...(SlangAPI.isAdmin() ? [{label:'Add text here', action:()=>addTextAt(world)}] : []),
       '---',
       {label:'Move exit here', action:()=>{
         history.beginChange();
@@ -1050,19 +1576,71 @@ function contextAt(cx, cy, world){
   }
   if(items.length) showCtx(cx, cy, items);
 }
+// unlock-gate toggle for a poly/ball/circle: on = vanishes at 1 point (tune the
+// threshold in the panel input); off = a normal permanent element
+function gateItem(o){
+  return o.cost
+    ? {label:'Remove unlock gate', action:()=>{
+        history.beginChange(); o.cost = null; updateProps();
+      }}
+    : {label:'Make unlock gate 🍎', action:()=>{
+        history.beginChange(); o.cost = 1; updateProps();
+      }};
+}
+// spinner items for a dynamic poly/ball: pin toggle, then motor toggle when pinned
+function pushPinItems(items, o){
+  items.push(o.pin
+    ? {label:'Remove spinner pin', action:()=>{
+        history.beginChange(); o.pin = null; o.motor = null; o.att = null; o.attMotor = null;
+        updateProps();
+      }}
+    : {label:'Add spinner pin ⊙', action:()=>{
+        history.beginChange(); o.pin = {...shapeCentre(o)}; updateProps();
+      }});
+  if(o.pin) items.push(o.motor
+    ? {label:'Motor off (free spin)', action:()=>{
+        history.beginChange(); o.motor = null; updateProps();
+      }}
+    : {label:'Motor on (driven)', action:()=>{
+        history.beginChange(); o.motor = {speed:0.5}; updateProps();
+      }});
+  if(o.pin) items.push(o.att
+    ? {label:'Remove attachment arm', action:()=>{
+        history.beginChange(); o.att = null; o.attMotor = null; updateProps();
+      }}
+    : {label:'Add attachment arm ◎', action:()=>{
+        history.beginChange(); addAtt(o); updateProps();
+      }});
+  if(o.pin && o.att) items.push(o.attMotor
+    ? {label:'Attachment motor off (free swing)', action:()=>{
+        history.beginChange(); o.attMotor = null; updateProps();
+      }}
+    : {label:'Attachment motor on (driven)', action:()=>{
+        history.beginChange(); o.attMotor = {speed:0.5}; updateProps();
+      }});
+}
 
 // ---------------- input ----------------
 function objPos(s){
   if(s.type==='peg') return st.lvl.pegs[s.i];
   if(s.type==='coin') return st.lvl.coins[s.i];
+  if(s.type==='text') return st.lvl.texts[s.i];
   if(s.type==='circle') return st.lvl.circles[s.i];
+  if(s.type==='ball') return st.lvl.balls[s.i];
   if(s.type==='portal') return st.lvl.portals[s.i][s.end];
   if(s.type==='exit') return st.lvl.exit;
   return centroidOf(st.lvl.polys[s.i].verts);
 }
-// portal selections carry an `end` — two ends of one pair are distinct
+// portal selections carry an `end`: two ends of one pair are distinct
 const sameSel = (s, o)=> s.type===o.type && s.i===o.i && s.end===o.end;
 function onDown(e){
+  // A canvas click runs before the browser moves focus off a panel field, and
+  // the selection it makes calls updateProps(), which rewrites every input from
+  // the model, that write clears the field's dirty flag, so the blur that
+  // follows fires no `change` and a half-typed value is lost. Blur first: the
+  // field's `change` handler commits, and only then does the click take effect.
+  const el = document.activeElement;
+  if(el && (el.tagName==='INPUT' || el.tagName==='SELECT')) el.blur();
   const world = screenToWorld(e.clientX, e.clientY);
   if(e.button === 2){
     st.mode = 'rightPending';
@@ -1093,7 +1671,12 @@ function onDown(e){
     st.mode = 'dragShape';
     st.drag = {
       startWorld: world,
-      starts: st.sel.map(s=>({s, pos:{...objPos(s)}})),
+      starts: st.sel.map(s=>{
+        const o = shapeOf(s);   // poly/ball: snapshot the pin + arm so they ride along
+        return {s, pos:{...objPos(s)},
+                pin: o && o.pin ? {...o.pin} : null,
+                att: o && o.att ? {...o.att} : null};
+      }),
     };
     canvas.classList.add('pan');
     return;
@@ -1107,12 +1690,23 @@ function onMove(e){
   if(!active) return;
   const world = screenToWorld(e.clientX, e.clientY);
   if(st.mode === 'dragHandle'){
-    if(st.drag.handle.type==='pegPatrol' || st.drag.handle.type==='coinPatrol'){
-      const o = st.drag.handle.type==='pegPatrol' ? selectedPeg() : selectedCoin();
+    if(st.drag.handle.type==='pegPatrol' || st.drag.handle.type==='coinPatrol' ||
+       st.drag.handle.type==='ballPatrol'){
+      const o = st.drag.handle.type==='pegPatrol' ? selectedPeg()
+              : st.drag.handle.type==='ballPatrol' ? selectedBall() : selectedCoin();
       const q = o && o.patrol && o.patrol.pts[st.drag.handle.wp];
       if(!q){ st.mode='idle'; return; }
       q.dx = snap(world.x - o.x);
       q.dy = snap(world.y - o.y);
+      return;
+    }
+    if(st.drag.handle.type==='pin' || st.drag.handle.type==='att'){
+      // the pin can go anywhere, including outside the shape (that's the point)
+      const o = selectedPoly() || selectedBall();
+      const pt = o && (st.drag.handle.type==='pin' ? o.pin : o.att);
+      if(!pt){ st.mode='idle'; return; }
+      pt.x = snap(world.x);
+      pt.y = snap(world.y);
       return;
     }
     const pl = selectedPoly();
@@ -1130,7 +1724,7 @@ function onMove(e){
   } else if(st.mode === 'dragShape'){
     const dx = snap(world.x - st.drag.startWorld.x);
     const dy = snap(world.y - st.drag.startWorld.y);
-    for(const {s, pos} of st.drag.starts){
+    for(const {s, pos, pin, att} of st.drag.starts){
       if(s.type==='peg'){
         const p = st.lvl.pegs[s.i]; if(!p) continue;
         p.x = pos.x+dx; p.y = pos.y+dy;
@@ -1140,6 +1734,14 @@ function onMove(e){
       } else if(s.type==='circle'){
         const c = st.lvl.circles[s.i]; if(!c) continue;
         c.x = pos.x+dx; c.y = pos.y+dy;
+      } else if(s.type==='text'){
+        const t = st.lvl.texts[s.i]; if(!t) continue;
+        t.x = pos.x+dx; t.y = pos.y+dy;
+      } else if(s.type==='ball'){
+        const b = st.lvl.balls[s.i]; if(!b) continue;
+        b.x = pos.x+dx; b.y = pos.y+dy;
+        if(pin && b.pin){ b.pin.x = pin.x+dx; b.pin.y = pin.y+dy; }
+        if(att && b.att){ b.att.x = att.x+dx; b.att.y = att.y+dy; }
       } else if(s.type==='portal'){
         const q = st.lvl.portals[s.i] && st.lvl.portals[s.i][s.end]; if(!q) continue;
         q.x = pos.x+dx; q.y = pos.y+dy;
@@ -1150,6 +1752,8 @@ function onMove(e){
         const cur = centroidOf(pl.verts);
         const mx = pos.x+dx-cur.x, my = pos.y+dy-cur.y;
         pl.verts.forEach(v=>{ v.x+=mx; v.y+=my; });
+        if(pin && pl.pin){ pl.pin.x = pin.x+dx; pl.pin.y = pin.y+dy; }
+        if(att && pl.att){ pl.att.x = att.x+dx; pl.att.y = att.y+dy; }
       }
     }
   } else if(st.mode === 'box'){
@@ -1186,6 +1790,12 @@ function onUp(e){
     (st.lvl.circles||[]).forEach((c,i)=>{
       if(!has('circle',i) && c.x>=x0&&c.x<=x1&&c.y>=y0&&c.y<=y1) sel.push({type:'circle', i});
     });
+    (st.lvl.balls||[]).forEach((b,i)=>{
+      if(!has('ball',i) && b.x>=x0&&b.x<=x1&&b.y>=y0&&b.y<=y1) sel.push({type:'ball', i});
+    });
+    (st.lvl.texts||[]).forEach((t,i)=>{
+      if(!has('text',i) && t.x>=x0&&t.x<=x1&&t.y>=y0&&t.y<=y1) sel.push({type:'text', i});
+    });
     st.sel = sel;
     updateProps();
   } else if(st.mode === 'rightPending' && st.drag && !st.drag.moved){
@@ -1221,7 +1831,10 @@ function onWheel(e){
 }
 function onKeyDown(e){
   if(!active) return;
-  if(e.target.tagName==='INPUT' || e.target.tagName==='SELECT' || e.target.isContentEditable) return;
+  // let the field own every key while typing, TEXTAREA (the label editor)
+  // included, or shortcuts like h/r/Backspace would fire mid-word
+  const tag = e.target.tagName;
+  if(tag==='INPUT' || tag==='SELECT' || tag==='TEXTAREA' || e.target.isContentEditable) return;
   const k = e.key.toLowerCase();
   st.keys[k] = true;
   if((e.ctrlKey||e.metaKey) && k==='z'){ e.preventDefault(); e.shiftKey ? history.redo() : history.undo(); updateProps(); return; }
@@ -1236,15 +1849,26 @@ function onKeyDown(e){
 
 // ---------------- rendering ----------------
 function drawPolyShape(pl, alpha){
-  const M = MATERIALS[pl.mat] || MATERIALS.stone;
   const sc = st.cam.scale;
   ctx.globalAlpha = alpha;
-  ctx.beginPath();
-  pl.verts.forEach((v,i)=> ctx[i?'lineTo':'moveTo'](v.x*sc, v.y*sc));
-  ctx.closePath();
-  ctx.fillStyle = M.fill; ctx.fill();
-  ctx.strokeStyle = M.stroke; ctx.lineWidth = 1.5; ctx.stroke();
-  if(pl.mat==='bouncy'){ ctx.strokeStyle='rgba(255,127,168,.5)'; ctx.lineWidth=3.5; ctx.stroke(); }
+  // path + texture in shape-local space (origin at the bounds corner), seeded
+  // by size only: dragging the shape must not reshuffle its pattern
+  let x0=1e9, y0=1e9, x1=-1e9, y1=-1e9;
+  for(const v of pl.verts){
+    x0=Math.min(x0,v.x); y0=Math.min(y0,v.y);
+    x1=Math.max(x1,v.x); y1=Math.max(y1,v.y);
+  }
+  const path = new Path2D();
+  pl.verts.forEach((v,i)=>{
+    const X = (v.x-x0)*sc, Y = (v.y-y0)*sc;
+    i ? path.lineTo(X, Y) : path.moveTo(X, Y);
+  });
+  path.closePath();
+  ctx.save();
+  ctx.translate(x0*sc, y0*sc);
+  paintMaterial(ctx, pl.mat, path, {x0:0, y0:0, x1:(x1-x0)*sc, y1:(y1-y0)*sc}, sc,
+                {seed: (x1-x0)*57.3 + (y1-y0)*91.7});
+  ctx.restore();
   if(pl.mat==='thorns'){
     const c = centroidOf(pl.verts);
     drawSpikeFringe(ctx, pl.verts.map(v=>({x:v.x*sc, y:v.y*sc})), c.x*sc, c.y*sc, sc);
@@ -1256,7 +1880,7 @@ function draw(now){
   const sc = st.cam.scale;
   const L = st.lvl;
 
-  // backdrop — live biome sky so designers see the mood while building
+  // backdrop: live biome sky so designers see the mood while building
   const camLeft = st.cam.x - vw/(2*sc), camTop2 = st.cam.y - vh/(2*sc);
   Tree.drawSky(ctx, {w:vw, h:vh, camX:camLeft, camY:camTop2, S:sc,
                      groundY:L.h, biome:L.biome, t:now});
@@ -1307,6 +1931,22 @@ function draw(now){
     }
   };
 
+  // tutorial labels: same flat look as in-game (behind the playable stuff);
+  // the measured width is cached on the label (world units) for hit testing
+  (L.texts||[]).forEach((t)=>{
+    const size = t.size||0.7;
+    ctx.font = `600 ${size*sc}px system-ui,sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(255,255,255,.55)';
+    const lines = String(t.text||'').split('\n');
+    let w = 0;
+    lines.forEach((ln, i)=>{
+      w = Math.max(w, ctx.measureText(ln).width);
+      ctx.fillText(ln, t.x*sc, (t.y + i*size*1.3)*sc);
+    });
+    t._w = w/sc;
+  });
+
   // polygons
   L.polys.forEach((pl)=>{
     drawPolyShape(pl, 1);
@@ -1326,17 +1966,64 @@ function draw(now){
       ctx.fillStyle = pl.body==='dynamic' ? 'rgba(255,170,80,.9)' : 'rgba(255,215,120,.9)';
       ctx.font = `${Math.max(9, sc*0.22)}px ui-monospace,monospace`;
       ctx.textAlign = 'center';
-      ctx.fillText(pl.body==='dynamic' ? (pl.breakable ? 'DYN 💥' : 'DYN') : 'KIN',
+      ctx.fillText(pl.body==='dynamic' ? 'DYN' : 'KIN',
                    c.x*sc, c.y*sc + sc*0.08);
     }
   });
 
-  // enemy balls
-  (L.circles||[]).forEach((c)=>{
-    drawEnemyBall(ctx, c.x*sc, c.y*sc, c.r*sc);
+  // material balls: the polygons' round siblings
+  (L.balls||[]).forEach((b)=>{
+    drawMaterialBall(ctx, b.x*sc, b.y*sc, b.r*sc, b.mat, {S:sc});
+    if(b.body==='kinematic' && b.patrol){
+      drawPatrolPath(b.x, b.y, b.patrol);
+      const lq = b.patrol.pts[b.patrol.pts.length-1];
+      if(lq){
+        ctx.globalAlpha = 0.18;
+        drawMaterialBall(ctx, (b.x+lq.dx)*sc, (b.y+lq.dy)*sc, b.r*sc, b.mat, {S:sc});
+        ctx.globalAlpha = 1;
+      }
+    }
+    if(b.body!=='static'){
+      ctx.fillStyle = b.body==='dynamic' ? 'rgba(255,170,80,.9)' : 'rgba(255,215,120,.9)';
+      ctx.font = `${Math.max(9, sc*0.22)}px ui-monospace,monospace`;
+      ctx.textAlign = 'center';
+      ctx.fillText(b.body==='dynamic' ? 'DYN' : 'KIN', b.x*sc, b.y*sc + sc*0.08);
+    }
   });
 
-  // portal pairs — matching rings + a faint link line so pairing is obvious
+  // spinner pins on dynamic shapes: strut + axle (+ motor gear), same art as
+  // in-game so what you place is what you get
+  const allShapes = [...L.polys.map(pl=>({o:pl, c:centroidOf(pl.verts)})),
+                     ...(L.balls||[]).map(b=>({o:b, c:{x:b.x, y:b.y}}))];
+  for(const {o, c} of allShapes){
+    if(o.body!=='dynamic' || !o.pin) continue;
+    if(o.att){
+      // arm rig: pivot strut pin→◎, then the attachment axle bracketed on the shape
+      drawPinJoint(ctx, o.pin.x*sc, o.pin.y*sc, o.att.x*sc, o.att.y*sc, sc,
+                   {motor: !!(o.motor && o.motor.speed), spin: now*0.002*Math.sign(o.motor?.speed||0)});
+      drawPinJoint(ctx, o.att.x*sc, o.att.y*sc, c.x*sc, c.y*sc, sc,
+                   {motor: !!(o.attMotor && o.attMotor.speed), spin: now*0.002*Math.sign(o.attMotor?.speed||0)});
+    } else {
+      drawPinJoint(ctx, o.pin.x*sc, o.pin.y*sc, c.x*sc, c.y*sc, sc,
+                   {motor: !!(o.motor && o.motor.speed), spin: now*0.002*Math.sign(o.motor?.speed||0)});
+    }
+  }
+
+  // enemy balls: drawn as their kind so the level reads at a glance
+  (L.circles||[]).forEach((c)=>{
+    drawEnemyBall(ctx, c.x*sc, c.y*sc, c.r*sc, {kind:c.kind, t:now*0.06});
+  });
+
+  // unlock-gate badges: same art as in-game, at each gated element's centre
+  const badge = (x, y, n)=> drawGateBadge(ctx, x*sc, y*sc, Math.max(sc*0.2, 8), n);
+  L.polys.forEach(pl=>{
+    if(pl.cost){ const c = centroidOf(pl.verts); badge(c.x, c.y, pl.cost); }
+  });
+  (L.balls||[]).forEach(b=>{ if(b.cost) badge(b.x, b.y, b.cost); });
+  // enemy balls have a face: the badge floats above it, same as in-game
+  (L.circles||[]).forEach(c=>{ if(c.cost) badge(c.x, c.y - c.r - 0.4, c.cost); });
+
+  // portal pairs: matching rings + a faint link line so pairing is obvious
   (L.portals||[]).forEach((pr, i)=>{
     const col = PORTAL_COLS[i%PORTAL_COLS.length];
     ctx.setLineDash([3,7]);
@@ -1347,15 +2034,9 @@ function draw(now){
       drawPortalRing(ctx, end.x*sc, end.y*sc, 0.55*sc, col, now*0.002);
   });
 
-  // exit vortex
-  {
-    const ex = L.exit.x*sc, ey = L.exit.y*sc, spin = now*0.0018;
-    for(let i=3;i>=0;i--){
-      ctx.beginPath();
-      ctx.arc(ex, ey, (0.2+i*0.14)*sc, spin*(i+1)*0.4, spin*(i+1)*0.4 + Math.PI*1.6);
-      ctx.strokeStyle = `rgba(120,180,255,${0.15+i*0.12})`; ctx.lineWidth = 3; ctx.stroke();
-    }
-  }
+  // exit: round burrow door, shared with the game runtime (art.js) so the two
+  // never drift. Static in the editor (open=0); the beacon breathes off `now`.
+  drawDoor(ctx, L.exit.x*sc, L.exit.y*sc, 0.7*sc, now*0.06, 0);
 
   // pegs (apples + wood stubs)
   const drawPegSprite = (x, y, p)=>{
@@ -1387,7 +2068,7 @@ function draw(now){
     }
   });
 
-  // coins — spin in the editor too so they read the same as in play
+  // coins: spin in the editor too so they read the same as in play
   const drawCoinSprite = (x, y, c)=>{
     const fn = c.type==='wind' ? drawWindCoin : drawCoin;
     fn(ctx, x, y, 0.17*sc, {spin: now*0.003 + c.x});
@@ -1426,11 +2107,26 @@ function draw(now){
     } else if(s.type==='circle' && st.lvl.circles[s.i]){
       const c = st.lvl.circles[s.i];
       ctx.beginPath(); ctx.arc(c.x*sc, c.y*sc, (c.r+0.15)*sc, 0, TAU); ctx.stroke();
+      if(c.kind==='jumper'){
+        // the pounce trigger range, so ambushes can be placed deliberately
+        ctx.save();
+        ctx.strokeStyle = 'rgba(255,176,102,.5)';
+        ctx.beginPath(); ctx.arc(c.x*sc, c.y*sc, ENEMY.jumpRange*sc, 0, TAU); ctx.stroke();
+        ctx.restore();
+      }
+    } else if(s.type==='ball' && st.lvl.balls[s.i]){
+      const b = st.lvl.balls[s.i];
+      ctx.beginPath(); ctx.arc(b.x*sc, b.y*sc, (b.r+0.15)*sc, 0, TAU); ctx.stroke();
     } else if(s.type==='portal' && st.lvl.portals[s.i]){
       const q = st.lvl.portals[s.i][s.end];
       ctx.beginPath(); ctx.arc(q.x*sc, q.y*sc, 0.7*sc, 0, TAU); ctx.stroke();
     } else if(s.type==='exit'){
       ctx.beginPath(); ctx.arc(L.exit.x*sc, L.exit.y*sc, 0.85*sc, 0, TAU); ctx.stroke();
+    } else if(s.type==='text' && st.lvl.texts[s.i]){
+      const t = st.lvl.texts[s.i], size = t.size||0.7;
+      const lines = String(t.text||'').split('\n').length;
+      const hw = Math.max((t._w||0)/2 + 0.2, 0.6);
+      ctx.strokeRect((t.x-hw)*sc, (t.y-size)*sc, hw*2*sc, (size*(lines*1.3+0.4))*sc);
     }
   }
   ctx.setLineDash([]);
@@ -1443,6 +2139,20 @@ function draw(now){
       ctx.strokeStyle = '#101827'; ctx.lineWidth = 1.5;
       ctx.beginPath(); ctx.rect(v.x*sc-4.5, v.y*sc-4.5, 9, 9);
       ctx.fill(); ctx.stroke();
+    }
+  }
+
+  // pin handle ring on the selected shape, so the axle reads as draggable
+  {
+    const o = selPl || selectedBall();
+    if(o && o.body==='dynamic' && o.pin){
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5;
+      ctx.setLineDash([3,3]);
+      ctx.beginPath(); ctx.arc(o.pin.x*sc, o.pin.y*sc, Math.max(7, sc*0.24), 0, TAU); ctx.stroke();
+      if(o.att){
+        ctx.beginPath(); ctx.arc(o.att.x*sc, o.att.y*sc, Math.max(7, sc*0.24), 0, TAU); ctx.stroke();
+      }
+      ctx.setLineDash([]);
     }
   }
 
@@ -1462,13 +2172,13 @@ function draw(now){
   ctx.fillStyle = 'rgba(170,182,212,.6)';
   ctx.font = '12px system-ui,sans-serif'; ctx.textAlign = 'left';
   ctx.fillText(
-    `${L.name} — ${L.w}×${L.h} m · 🍎 ${L.pegs.length}${(L.coins||[]).length?` · 🪙 ${L.coins.length}`:''} · ${L.polys.length} shapes · zoom ${st.cam.scale.toFixed(0)} px/m`,
+    `${L.name}, ${L.w}×${L.h} m · 🍎 ${L.pegs.length}${(L.coins||[]).length?` · 🪙 ${L.coins.length}`:''} · ${L.polys.length + (L.balls||[]).length} shapes · zoom ${st.cam.scale.toFixed(0)} px/m`,
     12, vh-12);
 }
 
 function loop(now){
   if(!active) return;
-  // WASD pan — constant on-screen speed regardless of zoom
+  // WASD pan: constant on-screen speed regardless of zoom
   const sp = 14/st.cam.scale;
   if(st.keys['w']) st.cam.y -= sp;
   if(st.keys['s']) st.cam.y += sp;
@@ -1483,27 +2193,45 @@ function hide(){
   active = false;
   cancelAnimationFrame(rafId);
   if(root) root.style.display = 'none';
+  document.body.classList.remove('designing');
   saveDraft();
 }
 function open(o){
   opts = o;
   if(!built) buildDOM();
-  if(o.level){
-    loadLevel(normalize(deep(o.level)));
-  } else if(!st.lvl){
+  // Always resume the working draft. On a cold start (no in-memory st.lvl) fall
+  // back to the localStorage draft, then to a blank level. We never load some
+  // other level here, that only happens when the user picks one from the
+  // importer or starts a New level, so opening the editor can't clobber work.
+  if(!st.lvl){
     st.lvl = loadDraft() || defaultLevel();
     syncInputs(); fitCamera();
   } else {
     syncInputs();
   }
-  refreshSaved();
   updateProps();
   updatePublishBtn();
+  // the text tool is admin-only: anyone else's save would lose the labels
+  // server-side anyway, so don't offer the trap (existing labels in an
+  // imported level stay selectable/editable regardless)
+  root.querySelector('#sdAddText').style.display = SlangAPI.isAdmin() ? '' : 'none';
   root.style.display = 'block';
+  document.body.classList.add('designing');
   active = true;
   resize();
   rafId = requestAnimationFrame(loop);
 }
 
-return { open, close: hide, isActive: ()=>active };
+// renameDraft: a level can also be named from the win screen (at the moment you
+// publish it). If the editor is holding that same level as its draft, it has to
+// learn the new name too: the name is the level's key, so a stale draft would
+// save a second copy under the old one.
+function renameDraft(from, to){
+  if(!st.lvl || st.lvl.name !== from) return;
+  st.lvl.name = to;
+  refreshName();
+  saveDraft();
+}
+
+return { open, close: hide, isActive: ()=>active, renameDraft };
 })();

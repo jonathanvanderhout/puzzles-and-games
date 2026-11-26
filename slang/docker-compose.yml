@@ -1,0 +1,36 @@
+# One container, game published on port 5005.
+# The nginx reverse proxy runs in its own container and reaches this one over
+# the docker bridge (proxy_pass http://host.docker.internal:5005), so the port
+# must be PUBLISHED rather than served via network_mode: host -- publishing is
+# what makes docker add the iptables rules that let bridge traffic in. With
+# host networking the connection from nginx just hangs on the host firewall.
+#
+# nginx must pass X-Forwarded-For (proxy_set_header X-Forwarded-For
+# $proxy_add_x_forwarded_for;) because TRUST_PROXY=1 makes the per-IP rate
+# limiter read it; without it every player shares one bucket.
+#
+# The SQLite db is a bind mount: it lives at ./data/slang.db on the host.
+# ADMIN_SECRET/ADMIN_NAME come from a .env file next to this compose file
+# (or the shell environment); unset means no admin account exists.
+services:
+  slang:
+    build:
+      context: .
+      args:
+        # Public origin, no trailing slash, e.g. https://axolotlappleclimb.com
+        # Baked into index.html's social-preview tags at build time, so changing
+        # it needs a rebuild, not just a restart. Comes from the same .env file
+        # as ADMIN_SECRET; the image build fails outright if it's unset, because
+        # a wrong origin is invisible until someone posts a link.
+        SITE_ORIGIN: ${SITE_ORIGIN:-}
+    image: slang
+    ports:
+      - "5005:5005"
+    restart: unless-stopped
+    environment:
+      PORT: "5005"
+      TRUST_PROXY: "1"
+      ADMIN_SECRET: ${ADMIN_SECRET:-}
+      ADMIN_NAME: ${ADMIN_NAME:-}
+    volumes:
+      - ./data:/app/data

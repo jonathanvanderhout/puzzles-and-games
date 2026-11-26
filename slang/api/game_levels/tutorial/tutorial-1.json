@@ -1,0 +1,44 @@
+{
+ "title": "Tutorial 1",
+ "order": 1,
+ "level_data": {
+  "name": "Tutorial 1",
+  "w": 19.2,
+  "h": 24,
+  "biome": "orchard",
+  "trunks": [
+   4.8,
+   14.399999999999999
+  ],
+  "custom": true,
+  "pegs": [
+   {
+    "x": 3.6,
+    "y": 17.8
+   }
+  ],
+  "exit": {
+   "x": 7.3999999999999995,
+   "y": 19
+  },
+  "polys": [],
+  "balls": [],
+  "circles": [],
+  "portals": [],
+  "coins": [],
+  "texts": [
+   {
+    "x": 3.8000000000000003,
+    "y": 16.200000000000003,
+    "text": "Drag from anywhere to aim.",
+    "size": 0.5
+   },
+   {
+    "x": 6.2,
+    "y": 20.8,
+    "text": "Land in the door to \ncomplete the level",
+    "size": 0.5
+   }
+  ]
+ }
+}

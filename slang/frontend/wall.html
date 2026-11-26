@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Replay Wall: 20-up stress test</title>
+<style>
+  /* The replay wall: 20 iframes, each a full game engine in ?wall=1 mode
+     (see src/ui/wall.js), tiled edge-to-edge. Same-origin iframes share this
+     page's main thread, so the FPS meter here reads the aggregate load of
+     all twenty simulations, that's the stress test. */
+  html,body{margin:0;height:100%;background:#0e1420;overflow:hidden;
+    font-family:system-ui,Segoe UI,Roboto,sans-serif;color:#cdd6e4}
+  #wall{display:flex;flex-direction:column;height:100%}
+  .wallRow{display:flex;flex:1;min-height:0}
+  /* each tile crops its iframe to full bleed (the game camera follows the
+     player, so shaving the edges loses little) */
+  .tile{position:relative;flex:1;min-width:0;overflow:hidden}
+  .tile iframe{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+    border:0;display:block}
+  /* understated corner meter: parent-thread FPS while the wall runs */
+  #fps{position:fixed;right:10px;bottom:8px;z-index:10;font-size:12px;
+    font-variant-numeric:tabular-nums;color:#8ef0a0;opacity:.75;
+    background:rgba(14,20,32,.62);padding:3px 9px;border-radius:20px;
+    pointer-events:none}
+  #gate{display:none;height:100%;align-items:center;justify-content:center;
+    text-align:center;padding:24px;font-size:15px;line-height:1.6;opacity:.85}
+</style>
+</head>
+<body>
+<div id="wall"></div>
+<div id="gate">The replay wall runs 20 game engines at once, <br/>it's a desktop-only stress test.</div>
+<div id="fps"></div>
+<script>
+const N = 20;                       // simultaneous replays
+const AR = 3/5;                     // the game canvas aspect (480×800)
+
+// desktop only: 20 physics worlds would flatten a phone (and the layout
+// assumes a landscape screen)
+const mobile = matchMedia('(pointer:coarse)').matches || innerWidth < 900;
+if(mobile){
+  document.getElementById('wall').style.display = 'none';
+  document.getElementById('gate').style.display = 'flex';
+  document.getElementById('fps').style.display = 'none';
+} else {
+  buildWall();
+  fpsMeter();
+}
+
+// Pick the row count whose tiles come closest to the canvas aspect (least
+// crop), then deal the 20 tiles across the rows as evenly as possible.
+function bestRows(){
+  let best = 1, bestFit = 0;
+  for(let r = 1; r <= N; r++){
+    const c = Math.ceil(N/r);
+    const a = (innerWidth/c) / (innerHeight/r);
+    const fit = Math.min(a, AR) / Math.max(a, AR);   // 1 = no crop at all
+    if(fit > bestFit){ bestFit = fit; best = r; }
+  }
+  return best;
+}
+
+function buildWall(){
+  const wall = document.getElementById('wall');
+  const rows = bestRows();
+  let left = N;
+  for(let r = 0; r < rows; r++){
+    const row = document.createElement('div');
+    row.className = 'wallRow';
+    const inRow = Math.ceil(left / (rows - r));   // even deal: e.g. 7/7/6
+    for(let i = 0; i < inRow; i++){
+      const tile = document.createElement('div');
+      tile.className = 'tile';
+      const f = document.createElement('iframe');
+      f.src = '/?wall=1';
+      f.setAttribute('scrolling', 'no');
+      tile.appendChild(f);
+      row.appendChild(tile);
+    }
+    left -= inRow;
+    wall.appendChild(row);
+  }
+  // size each iframe to cover its tile at the game's aspect (crop centred);
+  // resizing only restyles, never reparent an iframe, that reloads it
+  const fit = ()=>{
+    for(const tile of document.querySelectorAll('.tile')){
+      const w = tile.clientWidth, h = tile.clientHeight;
+      let iw = Math.max(w, h*AR), ih = iw/AR;
+      const f = tile.firstChild;
+      f.style.width = iw + 'px';
+      f.style.height = ih + 'px';
+    }
+  };
+  fit();
+  addEventListener('resize', fit);
+}
+
+// rAF-based FPS: same-origin iframes share this main thread, so this number
+// sags exactly when the 20 sims start missing frames
+function fpsMeter(){
+  const el = document.getElementById('fps');
+  let frames = 0, last = performance.now();
+  function loop(now){
+    frames++;
+    if(now - last >= 1000){
+      el.textContent = frames + ' fps';
+      frames = 0; last = now;
+    }
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

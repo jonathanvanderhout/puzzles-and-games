@@ -10,5 +10,10 @@
   },
   "devDependencies": {
     "vite": "^6.0.0"
+  },
+  "dependencies": {
+    "@dimforge/rapier2d-compat": "^0.14.0",
+    "lucide": "^1.23.0",
+    "mp4-muxer": "^5.2.2"
   }
 }

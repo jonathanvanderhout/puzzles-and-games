@@ -1,0 +1,4 @@
+# Everything is one page; the API under /api is data, not content worth indexing.
+User-agent: *
+Allow: /
+Disallow: /api/

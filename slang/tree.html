@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Branches — endless climb backdrop</title>
+<title>Branches: endless climb backdrop</title>
 <style>
   html,body{margin:0;height:100%;background:#0e1420;display:flex;
     align-items:center;justify-content:center}
@@ -88,15 +88,15 @@ function draw(){
   sky.addColorStop(0, '#1c2a44'); sky.addColorStop(1, '#0e1420');
   ctx.fillStyle = sky; ctx.fillRect(0,0,W,Hc);
 
-  // far layer — thin, dark, slow, no leaves (depth haze)
+  // far layer: thin, dark, slow, no leaves (depth haze)
   layer(0.4, 2, 1000, {len:150, w:5, bark:'rgba(52,70,58,.5)',
     barkHi:'rgba(70,92,74,.4)', leaves:false});
 
-  // mid layer — medium branches with sparse dim foliage
+  // mid layer: medium branches with sparse dim foliage
   layer(0.7, 2, 5000, {len:190, w:8, bark:'#4a3628', barkHi:'#5e4634',
     leaves:true, leaf:'rgba(47,93,58,.55)', leafS:16});
 
-  // near layer — bold branches, richer leaves, fastest
+  // near layer: bold branches, richer leaves, fastest
   layer(1.0, 1, 9000, {len:230, w:12, bark:'#5a4130', barkHi:'#74543c',
     leaves:true, leaf:'#3c7049', leafS:22});
 

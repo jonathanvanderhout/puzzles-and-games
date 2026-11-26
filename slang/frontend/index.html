@@ -2,147 +2,523 @@
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Axolotl Apple Climb — tuning prototype</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Axolotl Apple Climb: play and build physics slingshot levels</title>
+<meta name="description" content="Sling an axolotl apple to apple through hand-built levels, build your own in the editor, and play what others publish. Free in your browser, no download." />
+<!-- %VITE_SITE_ORIGIN% is substituted at build time from frontend/.env (Vite HTML
+     env replacement). Social crawlers need absolute URLs, so the origin can't be
+     relative here. Override per-deploy with .env.local or the SITE_ORIGIN docker
+     build arg; see docker-compose.yml. -->
+<link rel="canonical" href="%VITE_SITE_ORIGIN%/" />
+<meta name="theme-color" content="#0e1420" />
+<!-- social preview (Open Graph: Reddit, Discord, Facebook, iMessage…) -->
+<meta property="og:type" content="website" />
+<meta property="og:site_name" content="Axolotl Apple Climb" />
+<meta property="og:title" content="Axolotl Apple Climb" />
+<meta property="og:description" content="Sling an axolotl from apple to apple. Play a hand-built campaign, build and publish your own levels, and watch replays of other players' runs." />
+<meta property="og:url" content="%VITE_SITE_ORIGIN%/" />
+<meta property="og:image" content="%VITE_SITE_ORIGIN%/og-image.png" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta property="og:image:alt" content="An axolotl mid-flight between apples in Axolotl Apple Climb" />
+<!-- X / Twitter card -->
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="Axolotl Apple Climb" />
+<meta name="twitter:description" content="Sling an axolotl from apple to apple. Play a hand-built campaign, build and publish your own levels, and watch other players' replays." />
+<meta name="twitter:image" content="%VITE_SITE_ORIGIN%/og-image.png" />
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "VideoGame",
+  "name": "Axolotl Apple Climb",
+  "url": "%VITE_SITE_ORIGIN%/",
+  "image": "%VITE_SITE_ORIGIN%/og-image.png",
+  "description": "A free browser physics game: sling an axolotl from apple to apple with a stretchy tongue. Play a hand-built campaign plus featured and community levels, build and publish your own with the built-in editor, and watch a feed of other players' recorded runs.",
+  "genre": ["Physics", "Arcade", "Platformer"],
+  "gamePlatform": ["Web Browser", "Mobile Web"],
+  "operatingSystem": "Any",
+  "applicationCategory": "Game",
+  "playMode": "SinglePlayer",
+  "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}
+}
+</script>
+<link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png" />
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+<link rel="icon" type="image/png" sizes="64x64" href="/favicon.png" />
+<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+<!-- "Add to Home Screen" on Android installs this as a standalone app (iOS uses
+     apple-touch-icon above). icon-512.png is deliberately not declared maskable:
+     the axolotl is full-bleed, so a circle mask would clip its gills. -->
+<link rel="manifest" href="/site.webmanifest" />
 <style>
-  html,body{margin:0;height:100%;background:#0e1420;color:#cdd6e4;
+  /* =====================================================================
+     DESIGN TOKENS: one source of truth for the whole app. Layered so the
+     dev "Style" tab can tune primitives (palette, radii) and have every
+     surface follow, or tune a component group (buttons, containers) on its
+     own. Order: palette → shape scale → elevation → buttons → containers.
+     Anything hardcoded below this block is deliberately one-off (game art).
+     ===================================================================== */
+  :root{
+    /* ============ SEED COLOURS: the only colour dials ============
+       The entire palette derives from these six via color-mix(). Retune a
+       seed and its whole ramp (shades, lines, scrims, button/card colours)
+       moves with it, so the app always reads as one coherent system. */
+    --c-bg:#0a1a2a;       /* app background: the darkest neutral */
+    --c-surface:#14324d;  /* raised surfaces: sets the ocean character   */
+    --c-ink:#d8ecf7;      /* text                                          */
+    --c-accent:#6fe3c1;   /* green: brand / positive / "go"              */
+    --c-info:#6fc2ff;     /* blue: primary actions / links / highlights  */
+    --c-danger:#e07a8b;   /* red: hazards / death                        */
+
+    /* ---- derived neutrals ---- */
+    --bg: var(--c-bg);
+    --bg2: color-mix(in srgb, var(--c-bg) 85%, #000);
+    --surface: color-mix(in srgb, var(--c-bg) 55%, var(--c-surface));
+    --surface-hi: var(--c-surface);
+    --ink: var(--c-ink);
+    --ink-dim: color-mix(in srgb, var(--c-ink) 80%, var(--c-surface));
+    --muted: color-mix(in srgb, var(--c-ink) 55%, var(--c-surface));
+    --line: color-mix(in srgb, var(--c-surface) 84%, var(--c-ink));
+    --line2: color-mix(in srgb, var(--c-surface) 74%, var(--c-ink));
+    --line-hi: color-mix(in srgb, var(--c-surface) 60%, var(--c-ink));
+    /* ---- derived accent (green) ramp ---- */
+    --accent: var(--c-accent);
+    --accent-line: color-mix(in srgb, var(--c-accent) 62%, #08120b);
+    --accent-bg: color-mix(in srgb, var(--c-accent) 18%, var(--c-bg));
+    /* ---- derived info (blue) ramp ---- */
+    --blue: var(--c-info);
+    --blue-line: color-mix(in srgb, var(--c-info) 62%, #061019);
+    --blue-bg: color-mix(in srgb, var(--c-info) 20%, var(--c-bg));
+    --blue-ink: color-mix(in srgb, var(--c-info) 60%, #fff);
+    /* ---- derived danger (thorn) ramp ---- */
+    --danger: color-mix(in srgb, var(--c-danger) 52%, var(--c-bg));
+    --danger-line: color-mix(in srgb, var(--c-danger) 82%, var(--c-bg));
+    /* ---- derived scrims + frosted surface (alpha via mix w/ transparent) ---- */
+    --scrim: color-mix(in srgb, var(--c-bg) 62%, transparent);
+    --scrim-modal: color-mix(in srgb, var(--c-bg) 85%, transparent);
+    --glass: color-mix(in srgb, var(--c-bg) 55%, transparent);
+    --bg-glow: color-mix(in srgb, var(--c-bg) 60%, var(--c-surface));
+    --chip-bg: color-mix(in srgb, var(--c-bg) 72%, var(--c-surface));
+
+    /* ---- shape: radii scale + border width ---- */
+    --r-sm:8px; --r-md:11px; --r-lg:14px; --r-pill:20px; --border-w:1px;
+
+    /* ---- elevation ---- */
+    --shadow-canvas:0 10px 40px rgba(0,0,0,.5);
+    --shadow-card:0 12px 48px rgba(0,0,0,.6);
+
+    /* ---- buttons (colours derive from the seeds; shape is tunable) ---- */
+    --btn-bg:var(--surface-hi); --btn-bg-hi:color-mix(in srgb, var(--surface-hi) 80%, var(--c-ink));
+    --btn-fg:var(--ink); --btn-border:var(--line2);
+    --btn-radius:var(--r-sm); --btn-pad-y:6px; --btn-pad-x:12px; --btn-font:13px; --btn-weight:400;
+    --btn-bw:var(--border-w);
+    --btn-pri-bg:var(--blue-bg); --btn-pri-bg-hi:color-mix(in srgb, var(--blue-bg) 68%, var(--c-info));
+    --btn-pri-fg:var(--blue-ink); --btn-pri-border:var(--blue-line);
+
+    /* ---- containers (cards / modals / tiles) ---- */
+    --card-bg:var(--surface); --card-border:var(--line); --card-bw:var(--border-w);
+    --card-radius:var(--r-lg);
+
+    /* ---- end-of-run panel (bg = background at a tunable alpha) ---- */
+    --panel-alpha:.66; --panel-blur:2.5px;
+    --panel-bg:color-mix(in srgb, var(--c-bg) calc(var(--panel-alpha) * 100%), transparent);
+  }
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);
     font-family:system-ui,Segoe UI,Roboto,sans-serif;overflow:hidden}
-  #app{display:flex;height:100%;gap:0}
-  #stage{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-width:0}
+  /* #app is a column: a persistent app bar on top, the swappable view area below.
+     The four views (home / play / levels / settings) stack in #views and are shown
+     one at a time by body[data-view]. The dev tuning panel is a fixed right rail. */
+  #app{position:relative;display:flex;flex-direction:column;height:100%}
+  #views{position:relative;flex:1;min-height:0}
   canvas{background:linear-gradient(#1d3557 0%,#152743 55%,#0f1d33 100%);
-    border-radius:12px;box-shadow:0 10px 40px rgba(0,0,0,.5);touch-action:none;
-    width:min(480px, calc(100vw - 12px), calc((100vh - 120px) * 0.6));aspect-ratio:3/5}
-  #hud{display:flex;gap:14px;align-items:center;font-size:13px;flex-wrap:wrap;justify-content:center;padding:0 8px}
-  #hud b{color:#8ef0a0}
-  button{background:#24314a;color:#cdd6e4;border:1px solid #38496b;padding:6px 12px;
-    border-radius:8px;cursor:pointer;font-size:13px}
-  select{background:#24314a;color:#cdd6e4;border:1px solid #38496b;padding:5px 8px;
-    border-radius:8px;cursor:pointer;font-size:13px;max-width:180px}
-  button:hover{background:#2f3f5e}
-  button.on{background:#1d4230;border-color:#4fbf7f;color:#8ef0a0}
-  /* keyboard focus ring — visible for tab users, invisible on mouse click */
+    border-radius:var(--card-radius);box-shadow:var(--shadow-canvas);touch-action:none;
+    width:min(480px, calc(100vw - 12px), calc((100vh - 132px) * 0.6));aspect-ratio:3/5}
+  button{background:var(--btn-bg);color:var(--btn-fg);border:var(--btn-bw) solid var(--btn-border);
+    padding:var(--btn-pad-y) var(--btn-pad-x);border-radius:var(--btn-radius);
+    cursor:pointer;font-size:var(--btn-font);font-weight:var(--btn-weight)}
+  select{background:var(--btn-bg);color:var(--ink);border:var(--btn-bw) solid var(--line2);padding:5px 8px;
+    border-radius:var(--btn-radius);cursor:pointer;font-size:13px;max-width:180px}
+  button:hover{background:var(--btn-bg-hi)}
+  /* icons: chrome SVGs (.icon) and game-art canvases (.sprite) share one box so
+     they baseline-align inside text buttons regardless of the label's font-size */
+  .icon{display:inline-block;width:1em;height:1em;vertical-align:-0.125em;flex-shrink:0}
+  /* sprite canvases must not inherit the game-canvas gradient/shadow rule below */
+  .icon.sprite{vertical-align:-0.2em;background:none;border-radius:0;box-shadow:none;width:auto;height:auto}
+  img.icon.sprite{width:1em;height:1em}
+  /* Sprite placeholders are empty until hydrateSprites() drops the canvas in, so
+     reserve the box up front (data-sprite-size, or the hydrator's 24px default),
+ otherwise the first paint lays out around a zero-height node and the text
+     around it jumps when the art lands. Add a size below if you use a new one. */
+  [data-sprite]{display:inline-block;line-height:0;vertical-align:-0.2em}
+  [data-sprite]{width:24px;height:24px}
+  [data-sprite][data-sprite-size="15"]{width:15px;height:15px}
+  [data-sprite][data-sprite-size="28"]{width:28px;height:28px}
+  [data-sprite][data-sprite-size="30"]{width:30px;height:30px}
+  [data-sprite][data-sprite-size="60"]{width:60px;height:60px}
+  button.on{background:var(--accent-bg);border-color:var(--accent-line);color:var(--accent)}
+  /* keyboard focus ring: visible for tab users, invisible on mouse click */
   button:focus-visible, select:focus-visible, input:focus-visible,
-  .cmCard:focus-visible{outline:2px solid #5cdbff;outline-offset:2px}
-  /* tighten the HUD so its buttons don't crowd / wrap awkwardly on phones */
+  .cmCard:focus-visible, .modeCard:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+
+  /* ===================== the persistent top app bar ====================== */
+  /* one bar for the whole app: Back on the left (hidden on the front door),
+     a context title/tally in the middle, run controls + the always-present
+     fullscreen toggle on the right. Content is shown/hidden per body[data-view]. */
+  #appbar{display:flex;align-items:center;gap:10px;width:100%;box-sizing:border-box;
+    padding:11px 14px;padding-top:max(11px, env(safe-area-inset-top));
+    border-bottom:var(--border-w) solid var(--line);background:var(--glass);
+    font-size:13px;flex-shrink:0;z-index:6}
+  #appbar b{color:var(--accent)}
+  #barTitle{flex:1;min-width:0;text-align:center;overflow:hidden;white-space:nowrap;
+    text-overflow:ellipsis}
+  #barLabel{font-weight:600}
+  #barActions,#playActions{display:flex;align-items:center;gap:8px;flex-shrink:0}
+  #barBack{color:var(--ink-dim)}
+  /* per-view bar composition */
+  body[data-view="home"] #barBack{display:none}
+  /* in Play the label carries the level/mode name, separated from the tally */
+  body[data-view="play"] #barLabel:not(:empty)::after{content:" · ";color:var(--ink-dim);font-weight:400}
+  body:not([data-view="play"]) #playStats,
+  body:not([data-view="play"]) #playActions{display:none}
+
+  /* ============================ view switching =========================== */
+  /* every view fills the area under the bar; only the active one is shown */
+  /* desktop scrollbars: quiet slate to match the app chrome. Standards props
+     cover Firefox + modern Chrome; the ::-webkit-* rules cover Safari (each
+     browser picks whichever set it understands). Mouse/trackpad only: phones
+     keep their native overlay scrollbars. */
+  @media (pointer:fine){
+    *{scrollbar-width:thin;scrollbar-color:var(--line-hi) transparent}
+    ::-webkit-scrollbar{width:10px;height:10px}
+    ::-webkit-scrollbar-track{background:transparent}
+    ::-webkit-scrollbar-thumb{background:var(--line2);border-radius:8px;
+      border:2px solid var(--bg)}
+    ::-webkit-scrollbar-thumb:hover{background:var(--line-hi)}
+    ::-webkit-scrollbar-corner{background:transparent}
+  }
+  .view{position:absolute;inset:0;display:none;flex-direction:column}
+  body[data-view="loading"] #loading,
+  body[data-view="home"] #home,
+  body[data-view="play"] #stage,
+  body[data-view="levels"] #levels,
+  body[data-view="modes"] #modes,
+  body[data-view="watch"] #watch,
+  body[data-view="settings"] #settings{display:flex}
+
+  /* ===================== LOADING (shared-link landing) ==================== */
+  /* deliberately bare: no bar, no buttons, nothing to interact with while the
+     shared level is on its way, and nothing that looks like the Home menu */
+  body[data-view="loading"] #appbar{display:none}
+  #loading{align-items:center;justify-content:center;padding:24px 20px;
+    background:radial-gradient(120% 80% at 50% -10%, var(--bg-glow) 0%, var(--bg) 60%)}
+  .loadInner{text-align:center;display:flex;flex-direction:column;gap:6px}
+  .loadInner h1{margin:0;font-size:clamp(24px,7vw,32px);letter-spacing:.01em;color:var(--ink)}
+  .loadInner .tag{margin:0;font-size:13.5px;color:var(--muted)}
+
+  /* =============================== HOME =================================== */
+  /* NO justify-content:center here: when homeInner overflows (about text),
+     flex centering clips the top unreachably, homeInner's margin:auto does
+     the centering instead and degrades to a normal scroll when tall */
+  #home{align-items:center;padding:24px 20px;overflow-y:auto;
+    background:radial-gradient(120% 80% at 50% -10%, var(--bg-glow) 0%, var(--bg) 60%)}
+  .homeInner{display:flex;flex-direction:column;align-items:center;gap:22px;
+    width:100%;max-width:400px;margin:auto}
+  .brand{text-align:center;display:flex;flex-direction:column;align-items:center;gap:6px}
+  .brandMark{font-size:52px;line-height:1;filter:drop-shadow(0 6px 16px rgba(0,0,0,.5))}
+  .brand h1{margin:0;font-size:clamp(24px,7vw,32px);letter-spacing:.01em;color:var(--ink)}
+  .brand .tag{margin:0;font-size:13.5px;color:var(--muted)}
+  /* mode cards: the primary "what do you want to play" choice */
+  #modeCards,#modeList{display:flex;flex-direction:column;gap:12px;width:100%}
+  /* the Continuous selector shares the level browser's centred column + the
+     home screen's mode-card look, so the two selectors feel like one family */
+  #modes{padding:14px 16px 16px;overflow:hidden}
+  #modes .cmInner{justify-content:flex-start}
+  .modeCard.on{border-color:var(--accent-line);background:#15251c}
+  .modeCard{display:flex;align-items:center;gap:15px;text-align:left;width:100%;
+    padding:16px 18px;border-radius:var(--card-radius);background:var(--card-bg);
+    border:var(--card-bw) solid var(--card-border);color:var(--ink);cursor:pointer;font-family:inherit;
+    transition:background .12s,border-color .12s,transform .06s}
+  .modeCard:hover{background:var(--surface-hi);border-color:var(--line-hi)}
+  .modeCard:active{transform:scale(.99)}
+  .modeCard .mcIcon{font-size:27px;line-height:1;flex-shrink:0;width:34px;text-align:center}
+  .modeCard .mcText{display:flex;flex-direction:column;gap:2px;min-width:0}
+  .modeCard .mcName{font-size:17px;font-weight:700;color:var(--blue)}
+  .modeCard .mcDesc{font-size:12.5px;color:var(--ink-dim);opacity:.85}
+  .modeCard .mcGo{margin-left:auto;font-size:15px;color:var(--accent);opacity:.55;flex-shrink:0}
+  /* secondary actions + best-score footer */
+  .homeFoot{display:flex;gap:10px;width:100%}
+  .homeFoot button{flex:1;padding:11px;background:var(--bg2);border:var(--border-w) solid var(--line);
+    color:var(--ink-dim);font-size:13px}
+  .homeFoot button:hover{background:var(--surface);color:var(--ink)}
+  .homeBest{font-size:12.5px;color:var(--muted)}
+  .homeBest b{color:var(--accent)}
+  /* about / how-to-play prose: real indexable content below the fold, and the
+     page's only explanation of what the game is, so it's sized to actually be
+     read rather than skimmed past. It still sits under the fold, below the
+     cards, so it explains without competing for the first tap. */
+  .homeAbout{width:100%;margin-top:34px;padding-top:16px;border-top:1px solid var(--line);
+    color:var(--ink-dim);font-size:14px;line-height:1.7}
+  .homeAbout h2{margin:20px 0 6px;font-size:13px;font-weight:700;color:var(--ink);
+    text-transform:uppercase;letter-spacing:.06em}
+  .homeAbout h2:first-child{margin-top:0}
+  .homeAbout p{margin:0 0 10px}
+  .homeAbout ul{margin:0 0 10px;padding-left:18px}
+  .homeAbout li{margin:5px 0}
+  .homeAbout b{color:var(--ink);font-weight:600}
+
+  /* =============================== PLAY =================================== */
+  .iconBtn{width:34px;height:34px;padding:0;display:inline-flex;align-items:center;
+    justify-content:center;font-size:17px;line-height:1;background:var(--bg2);
+    border:var(--border-w) solid var(--line);flex-shrink:0}
+  .iconBtn:hover{background:var(--surface)}
+  /* the play area centres the canvas in whatever space the bar leaves */
+  #playArea{flex:1;display:flex;flex-direction:column;align-items:center;
+    justify-content:center;gap:8px;min-height:0;padding:8px;min-width:0}
   @media (max-width:600px){
-    #hud{gap:7px;font-size:12px}
+    #appbar{gap:7px;font-size:12px;padding:9px 10px}
     button{padding:6px 9px;font-size:12px}
+    #barActions button:not(.iconBtn){padding:6px 8px}
+    /* game area runs edge-to-edge: no gutter, no rounding against the bezel */
+    #playArea,#watchArea{padding:0;gap:0}
+    #canvasWrap canvas{width:min(100vw, calc((100vh - 116px) * 0.6));border-radius:0}
+    #msg, #msg .msgCard, #canvasWrap.pnSliding{border-radius:0}
   }
 
-  /* segmented mode toggle — two joined tabs, the active one highlighted, so the
-     current mode is always visible (not inferred from the readout) */
-  #modeToggle{display:inline-flex;border:1px solid #38496b;border-radius:8px;overflow:hidden}
-  #modeToggle button{border:0;border-radius:0;background:#1a2438;color:#8a97b8;padding:6px 14px}
-  #modeToggle button + button{border-left:1px solid #38496b}
-  #modeToggle button:hover{background:#24314a;color:#cdd6e4}
-  #modeToggle button.on{background:#1d4230;color:#8ef0a0;font-weight:600}
-
-  /* peripheral-utilities cluster: inline on desktop; a ⋯ dropdown on phones */
-  #utilWrap{position:relative;display:inline-flex;align-items:center;gap:inherit}
-  #utilGroup{display:inline-flex;align-items:center;gap:8px}
-  #moreBtn{display:none}
-  @media (max-width:600px){
-    #moreBtn{display:inline-block}
-    #utilGroup{position:absolute;top:calc(100% + 6px);right:0;z-index:30;
-      flex-direction:column;align-items:stretch;gap:6px;padding:8px;
-      background:#0b111b;border:1px solid #2a3a5c;border-radius:10px;
-      box-shadow:0 8px 24px rgba(0,0,0,.5)}
-    #utilGroup:not(.open){display:none}
-    #utilGroup button{width:100%;text-align:left}
-  }
   /* the canvas and its end-of-run overlay share one box, so the overlay covers
      exactly the play area (not the tuning panel beside it) */
   #canvasWrap{position:relative;display:inline-flex;min-height:0}
-  #msg{position:absolute;inset:0;border-radius:12px;display:none;
-    align-items:center;justify-content:center;overflow:auto;
-    background:rgba(8,12,20,.78);color:#8ef0a0;flex-direction:column;gap:14px;z-index:20;
-    text-align:center;padding:18px 14px}
-  #msgtext{font-size:clamp(19px,5vw,26px);line-height:1.2}
-  #winSub{font-size:clamp(12px,3.4vw,15px);color:#cdd6e4;opacity:.8;
-    max-width:90%;margin-top:-6px}
+
+  /* ---- desktop wide view: the world fills the whole area under the bar. ----
+     Things render at the same size as the phone format (core.js resizes the
+     canvas backing store to match), the viewport just shows more world. The
+     toggle only exists on screens wide enough for it to mean something. */
+  #wideBtn{display:none}
+  @media (min-width:700px) and (min-height:500px){ #wideBtn{display:inline-flex} }
+  body.wide[data-view="play"] #playArea{padding:0;gap:0}
+  body.wide[data-view="play"] #canvasWrap{width:100%;height:100%}
+  body.wide[data-view="play"] #canvasWrap canvas{width:100%;height:100%;
+    aspect-ratio:auto;border-radius:0}
+  body.wide[data-view="play"] #msg, body.wide[data-view="play"] #msg .msgCard{border-radius:0}
+  /* no frosted blur at wide size: backdrop-filter re-blurs the whole card on
+     every repaint inside it, so a mere button hover costs 100-300ms at
+     fullscreen area (measured). A slightly deeper scrim reads nearly the same
+     over the frozen scene and hovers paint in a frame. */
+  body.wide[data-view="play"] .msgCard{backdrop-filter:none;-webkit-backdrop-filter:none;
+    --panel-alpha:.8}
+  /* the end-of-run overlay: a dim, blurred backdrop with a raised card centred
+     over the play area. #msg.win vs no-.win keys the celebratory/stark divergence */
+  #msg{position:absolute;inset:0;border-radius:var(--card-radius);display:none;z-index:20;
+    align-items:center;justify-content:center;overflow:auto}
+  /* a full-bleed frosted panel over the play area, translucent (rgba, never
+     opacity) so the frozen scene and its settled confetti still read through,
+     while the title, stats and buttons layered on top stay fully opaque */
+  .msgCard{position:relative;overflow:hidden;display:flex;flex-direction:column;
+    align-items:center;justify-content:flex-start;gap:15px;box-sizing:border-box;
+    /* content hangs from the top: the title lands ~15% down the card (padding %
+       resolves against width; the play area is 3:5, so 25% of width ≈ 15% of height) */
+    width:100%;min-height:100%;padding:28px 22px;padding-top:25%;text-align:center;border-radius:var(--card-radius);
+    background:var(--panel-bg);
+    backdrop-filter:blur(var(--panel-blur));-webkit-backdrop-filter:blur(var(--panel-blur));
+    animation:msgFade .3s ease both}
+  /* a slim accent bar across the top sets the mood: thorn red on death… */
+  .msgCard::before{content:"";position:absolute;top:0;left:0;right:0;height:3px;background:var(--danger)}
+  /* …and a green→blue sweep plus a soft celebratory wash from the top on a win */
+  #msg.win .msgCard::before{background:linear-gradient(90deg,var(--accent),var(--blue))}
+  #msg.win .msgCard{background:
+    radial-gradient(120% 70% at 50% 0%, color-mix(in srgb, var(--c-accent) 12%, transparent), transparent 60%),
+    var(--panel-bg)}
+  #msgtext{font-size:clamp(20px,5vw,27px);line-height:1.15;font-weight:700;
+    letter-spacing:.01em;color:var(--ink)}
+  #msg.win #msgtext{color:var(--accent)}
+  #winSub{font-size:clamp(12px,3.4vw,15px);color:var(--ink-dim);opacity:.9;
+    max-width:100%;margin-top:-4px}
   /* win stats card: a compact row of value/label tiles */
   #winStats{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;max-width:100%}
-  .winTile{display:flex;flex-direction:column;align-items:center;gap:2px;
-    min-width:64px;padding:10px 12px;background:rgba(19,28,46,.7);
-    border:1px solid #2a3a5c;border-radius:12px}
-  .winTile .v{font-size:clamp(18px,4vw,24px);font-weight:700;color:#cdd6e4;
+  .winTile{display:flex;flex-direction:column;align-items:center;gap:3px;
+    min-width:62px;padding:11px 13px;background:var(--glass);
+    border:var(--border-w) solid var(--line);border-radius:var(--r-md)}
+  .winTile .v{font-size:clamp(18px,4vw,23px);font-weight:700;color:var(--ink);
     font-variant-numeric:tabular-nums;line-height:1.1}
-  .winTile .k{font-size:11px;opacity:.7;color:#aab6d4;white-space:nowrap}
-  /* replay watermark: floats over the canvas while a recorded run plays back */
-  #replayBadge{position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:15;
-    background:rgba(8,12,20,.6);border:1px solid #4fa3bf;color:#8ed8f0;
-    padding:4px 12px;border-radius:20px;font-size:12px;letter-spacing:.08em;
-    pointer-events:none}
-  #msgbtns{display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:center}
-  #msgbtns button{font-size:16px;padding:10px 18px}
-  #publishBtn{background:#1d4230;border-color:#4fbf7f;color:#8ef0a0}
-  #publishBtn:hover{background:#255a3f}
-  /* Next level is the primary action when the run is won */
-  #nextBtn{background:#1d3a4a;border-color:#4fa3bf;color:#8ed8f0;font-weight:600}
-  #nextBtn:hover{background:#255a70}
-  .hint{opacity:.6;font-size:12px;max-width:480px;text-align:center}
-  @media (max-height:700px), (max-width:600px){ .hint{display:none} }
+  .winTile .k{font-size:11px;opacity:.7;color:var(--ink-dim);white-space:nowrap}
+  /* --- next-level slide (ui/nextSlide.js): from the win screen the whole pane
+     can be pulled away shorts-style to bring the queue's next level in, exactly
+     like the watch feed. The outgoing frame freezes onto #playSnap (the win
+     card, being DOM, rides along live); the incoming level is staged for real
+     on the game canvas behind #playPeek, an opaque cover with the level's
+     name that goes transparent (.loaded) once staged, so the actual level art
+     slides in. While a slide is live the wrap clips like the watch stage; the
+     moving panes get .pnSlide transitions. */
+  #canvasWrap.pnSliding{overflow:hidden;border-radius:var(--card-radius);user-select:none}
+  body.wide[data-view="play"] #canvasWrap.pnSliding{border-radius:0}
+  #canvasWrap .pnSlide{transition:transform .24s ease-out,opacity .18s ease-out}
+  #playSnap{position:absolute;inset:0;z-index:17;display:none;width:100%;height:100%}
+  #playPeek{position:absolute;inset:0;z-index:18;display:none;flex-direction:column;
+    gap:6px;padding:18px 12px 10px;background:var(--bg);pointer-events:none;
+    text-shadow:0 1px 3px rgba(0,0,0,.55);transition:background-color .18s ease-out}
+  #playPeek.loaded{background:transparent}
+  #playPeek .peekBy{font-size:11.5px;letter-spacing:.08em;text-transform:uppercase;
+    color:var(--ink-dim)}
+  #playPeek .peekTitle{font-size:15px;font-weight:700;color:var(--blue);
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
-  /* --- tuning panel (desktop only) --- */
-  #panel{width:280px;background:#0b111b;border-left:1px solid #1e2942;padding:14px 16px;
-    overflow-y:auto;display:flex;flex-direction:column;gap:2px}
-  @media (max-width:860px){ #panel{display:none} }
-  #panel h2{font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:#7f8db0;
+  /* replay watermark: floats over the canvas while a recorded run plays back.
+     Both badges are also the way OUT: clicking one stops the replay / cancels
+     the render (same as pressing R) */
+  #replayBadge{position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:15;
+    background:var(--scrim);border:var(--border-w) solid var(--blue-line);color:var(--blue);
+    padding:4px 12px;border-radius:var(--r-pill);font-size:12px;letter-spacing:.08em;
+    cursor:pointer}
+  /* recording watermark: top-right sibling of the replay badge while the video
+     tape rolls (DOM, so neither badge appears in the captured video itself) */
+  #recBadge{position:absolute;top:10px;right:10px;z-index:15;display:flex;align-items:center;gap:6px;
+    background:var(--scrim);border:var(--border-w) solid var(--danger);color:var(--danger);
+    padding:4px 12px;border-radius:var(--r-pill);font-size:12px;letter-spacing:.08em;
+    cursor:pointer}
+  #replayBadge:hover, #recBadge:hover{background:var(--surface)}
+  #recBadge .recDot{width:8px;height:8px;border-radius:50%;background:currentColor;
+    animation:recBlink 1.2s steps(2,start) infinite}
+  @keyframes recBlink{to{opacity:0}}
+  /* "video ready" row: appears under the actions once a recording lands */
+  #videoReady{display:flex;gap:9px;align-items:center;flex-wrap:wrap;justify-content:center;width:100%}
+  #videoReady .vrLabel{font-size:13px;color:var(--ink-dim);display:inline-flex;align-items:center;gap:5px}
+  /* action rows: big primary actions on top, compact secondaries beneath.
+     flex:1 + a max-width makes every visible button in a row the same width */
+  #msgbtns{display:flex;flex-direction:column;gap:10px;align-items:center;
+    width:100%;margin-top:2px}
+  .msgPri, .msgSec{display:flex;gap:9px;justify-content:center;flex-wrap:wrap;width:100%}
+  /* breathing room around the big actions: clear air between them and the
+     stats above, and a larger drop to the secondaries, so the do-it-again
+     choice reads first and is hard to mis-tap */
+  .msgPri{margin-top:12px}
+  .msgSec{margin-top:22px}
+  .msgPri button{flex:1 1 0;min-width:150px;max-width:240px;
+    padding:13px 18px;font-size:15px;font-weight:600}
+  .msgSec button{flex:1 1 0;min-width:112px;max-width:170px;white-space:nowrap}
+  /* end-screen buttons inherit the global button system above; here we only add
+     the press animation and the colour roles (secondary → primary → publish) */
+  #msgbtns button{color:var(--ink-dim);
+    transition:background .12s,border-color .12s,color .12s,transform .06s}
+  #msgbtns button:hover{color:var(--ink)}
+  #msgbtns button:active{transform:translateY(1px)}
+  /* primary action: Next level when won, Try again when dead, both read as blue.
+     Scoped under #msgbtns so they out-specify the secondary base rule above */
+  #msgbtns #nextBtn, #msg:not(.win) #msgbtns #again{
+    background:var(--btn-pri-bg);border-color:var(--btn-pri-border);color:var(--btn-pri-fg);
+    box-shadow:0 0 0 1px rgba(92,219,255,.15), 0 6px 18px -8px rgba(92,219,255,.5)}
+  #msgbtns #nextBtn:hover, #msg:not(.win) #msgbtns #again:hover{background:var(--btn-pri-bg-hi);color:#eaf9ff}
+  #msgbtns #publishBtn{background:var(--accent-bg);border-color:var(--accent-line);color:var(--accent)}
+  #msgbtns #publishBtn:hover{background:#255a3f;color:#bff5cc}
+  /* Try again sits beside other actions in the primary row, breathing room on
+     all sides so a hurried retry tap can't land on its neighbours */
+  #msgbtns #again{margin:6px 9px}
+  /* upvote row: the card's quiet last word, pushed to the foot of the view
+     and fenced off from the action rows so "rate this level" never reads as
+     part of the what-next choices */
+  #voteRow{display:flex;justify-content:center;width:100%;margin-top:auto;
+    padding-top:16px;border-top:1px solid var(--line)}
+  #voteRow button{color:var(--ink-dim);transition:background .12s,border-color .12s,color .12s}
+  #voteRow button:hover{color:var(--ink)}
+  #voteBtn.voted{background:var(--accent-bg);border-color:var(--accent-line);color:var(--accent)}
+  #voteBtn:disabled{cursor:default}
+  @keyframes msgFade{from{opacity:0}to{opacity:1}}
+  @media (prefers-reduced-motion:reduce){ #msg,.msgCard{animation:none} }
+
+  /* =========================== settings view ============================= */
+  #settings{align-items:center;justify-content:center;padding:22px;overflow-y:auto}
+  .setInner{width:100%;max-width:360px;display:flex;flex-direction:column;gap:10px}
+  .setRow{display:flex;flex-direction:column;gap:10px}
+  .setRow button{width:100%;text-align:left;padding:12px 14px;font-size:14px;
+    background:var(--surface);border:var(--border-w) solid var(--line)}
+  .setRow button:hover{background:var(--surface-hi)}
+
+  /* --- tuning panel (dev-only: append ?dev to the URL) --- */
+  /* a fixed right-hand rail so it stays visible in every state (home, play,
+     level browser), floating above the screens and modals; #app reserves its
+     width so the rail never covers the play area */
+  #panel{position:fixed;top:0;right:0;bottom:0;width:280px;z-index:10050;
+    box-sizing:border-box;background:var(--bg2);border-left:1px solid #1e2942;padding:14px 16px;
+    overflow-y:auto;display:none;flex-direction:column;gap:2px}
+  body.dev #panel{display:flex}
+  body.dev #app{padding-right:280px}
+  /* the level designer is a full-screen overlay with its own right-hand menu;
+     hide the tuning rail while it's open so the two don't overlap */
+  body.dev.designing #panel{display:none}
+  @media (max-width:860px){ body.dev #panel{display:none} body.dev #app{padding-right:0} }
+  #panel h2{font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);
     margin:14px 0 6px}
   #panel h2:first-child{margin-top:0}
+  /* Physics ⇄ Style switch at the top of the dev panel */
+  #panelTabs{display:flex;gap:6px;margin-bottom:14px}
+  #panelTabs button{flex:1;padding:8px;font-size:12px}
+  /* colour swatch rows in the Style tab */
+  .rowC{grid-template-columns:1fr auto;align-items:center}
+  .row input[type=color]{width:44px;height:26px;padding:0;border:1px solid var(--line2);
+    border-radius:6px;background:none;cursor:pointer}
   .row{display:grid;grid-template-columns:1fr 52px;align-items:center;gap:8px;
     padding:4px 0;font-size:12px}
-  .row label{color:#aab6d4}
-  .row .val{text-align:right;font-variant-numeric:tabular-nums;color:#8ef0a0}
-  .row input[type=range]{grid-column:1/3;width:100%;accent-color:#4fbf7f;height:18px}
+  .row label{color:var(--ink-dim)}
+  .row .val{text-align:right;font-variant-numeric:tabular-nums;color:var(--accent)}
+  .row input[type=range]{grid-column:1/3;width:100%;accent-color:var(--accent-line);height:18px}
   #panel .buttons{display:flex;gap:8px;margin-top:14px}
   #panel .buttons button{flex:1}
+  #stylePresets{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px}
   .note{font-size:11px;opacity:.5;line-height:1.5;margin-top:4px}
-  /* fullscreen toggle: only useful on small / touch screens */
-  #fsBtn{display:none}
-  @media (max-width:860px){ #fsBtn{display:inline-block} }
 
-  /* --- level browser modal (Campaign / Community / Yours) --- */
-  #communityModal{position:fixed;inset:0;z-index:10000;display:none;
-    align-items:center;justify-content:center;background:rgba(9,17,28,.85);
-    font-family:system-ui,Segoe UI,Roboto,sans-serif}
-  #communityModal .sheet{background:#0b111b;border:1px solid #2a3a5c;border-radius:14px;
-    padding:22px 22px 18px;max-width:560px;width:94%;max-height:88vh;display:flex;
-    flex-direction:column;box-shadow:0 12px 48px rgba(0,0,0,.6);color:#cdd6e4}
-  #communityModal h2{margin:0 0 12px;font-size:20px;color:#8ef0a0}
-  /* primary source tabs — the three places levels come from, in one place */
+  /* --- level browser view (Campaign / Community / Yours) --- */
+  #levels{padding:14px 16px 16px;overflow:hidden}
+  .cmInner{width:100%;max-width:560px;margin:0 auto;flex:1;display:flex;
+    flex-direction:column;min-height:0}
+  /* primary source tabs: the three places levels come from, in one place */
   #cmTabs{display:flex;gap:6px;margin-bottom:12px}
-  #cmTabs button{flex:1;padding:9px 8px;font-size:13px;background:#131c2e;
-    border:1px solid #2a3a5c;border-radius:9px;color:#aab6d4;cursor:pointer}
-  #cmTabs button:hover{background:#1a2740}
-  #cmTabs button.on{background:#1d4230;border-color:#4fbf7f;color:#8ef0a0;font-weight:600}
+  #cmTabs button{flex:1;padding:9px 8px;font-size:13px;background:var(--surface);
+    border:var(--border-w) solid var(--line);border-radius:var(--r-md);color:var(--ink-dim);cursor:pointer}
+  #cmTabs button:hover{background:var(--surface-hi)}
+  #cmTabs button.on{background:var(--accent-bg);border-color:var(--accent-line);color:var(--accent);font-weight:600}
   #cmSorts{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
-  #cmSorts button{padding:6px 11px;font-size:12.5px;background:#1a2438;border:1px solid #38496b;
-    border-radius:20px;color:#aab6d4;cursor:pointer}
-  #cmSorts button.on{background:#1d4230;border-color:#4fbf7f;color:#8ef0a0}
+  #cmSorts button{padding:6px 11px;font-size:12.5px;background:var(--chip-bg);border:var(--border-w) solid var(--line2);
+    border-radius:var(--r-pill);color:var(--ink-dim);cursor:pointer}
+  #cmSorts button.on{background:var(--accent-bg);border-color:var(--accent-line);color:var(--accent)}
   #cmList{overflow-y:auto;flex:1;display:flex;flex-direction:column;gap:8px;
     margin:0 -4px;padding:2px 4px;min-height:120px}
-  .cmCard{text-align:left;width:100%;background:#131c2e;border:1px solid #2a3a5c;
-    border-radius:10px;padding:12px 14px;cursor:pointer;color:#cdd6e4;
+  .cmGroup{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;
+    color:var(--muted);margin:10px 2px 0;display:flex;align-items:center;gap:10px}
+  .cmGroup:first-child{margin-top:0}
+  .cmGroup::after{content:'';flex:1;height:1px;background:var(--line2)}
+  .cmCard{text-align:left;width:100%;background:var(--card-bg);border:var(--card-bw) solid var(--card-border);
+    border-radius:var(--r-md);padding:12px 14px;cursor:pointer;color:var(--ink);
     display:flex;justify-content:space-between;align-items:center;gap:12px;
     transition:background .12s,border-color .12s,transform .06s;font-family:inherit}
-  .cmCard:hover{background:#1a2740;border-color:#4a6096}
+  .cmCard:hover{background:var(--surface-hi);border-color:var(--line-hi)}
   .cmCard:active{transform:scale(.99)}
   .cmCard .meta{min-width:0}
-  .cmCard.current{border-color:#4fbf7f;background:#15251c}
-  .cmCard .title{font-size:15px;font-weight:700;color:#5cdbff;white-space:nowrap;
+  .cmCard.current{border-color:var(--accent-line);background:#15251c}
+  .cmCard .title{font-size:15px;font-weight:700;color:var(--blue);white-space:nowrap;
     overflow:hidden;text-overflow:ellipsis}
   .cmCard .by{font-size:11.5px;opacity:.65;margin-top:2px}
   .cmBadge{display:inline-block;font-size:10px;font-weight:700;text-transform:uppercase;
     letter-spacing:.04em;padding:2px 7px;border-radius:20px;vertical-align:middle;margin-left:2px}
-  .cmBadge.pub{background:rgba(79,191,127,.15);border:1px solid #4fbf7f;color:#8ef0a0}
+  .cmBadge.pub{background:rgba(79,191,127,.15);border:1px solid var(--accent-line);color:var(--accent)}
   .cmBadge.draft{background:rgba(120,140,180,.12);border:1px solid #3a4a6b;color:#9fb0d4}
-  .cmBadge.now{background:rgba(92,219,255,.12);border:1px solid #3a6f8b;color:#5cdbff}
+  .cmBadge.now{background:rgba(92,219,255,.12);border:1px solid #3a6f8b;color:var(--blue)}
+  /* player-progress marks: ★ all points · ✓ beaten · "played" tried only */
+  .cmBadge.star{background:rgba(255,207,106,.14);border:1px solid rgba(255,207,106,.45);color:#ffcf6a;text-transform:none}
+  .cmBadge.done{background:rgba(79,191,127,.15);border:1px solid var(--accent-line);color:var(--accent);text-transform:none}
+  .cmBadge.tried{background:rgba(120,140,180,.08);border:1px solid var(--line);color:var(--muted)}
+  /* featured mark (everyone sees it) + the admin's feature/unfeature toggle */
+  .cmBadge.feat{background:rgba(255,207,106,.14);border:1px solid rgba(255,207,106,.45);color:#ffcf6a}
+  .cmFeat{flex-shrink:0;width:34px;height:34px;padding:0;display:inline-flex;align-items:center;
+    justify-content:center;background:transparent;border:var(--btn-bw) solid var(--btn-border);
+    border-radius:var(--btn-radius);color:var(--muted);cursor:pointer;opacity:.6}
+  .cmFeat:hover{opacity:1}
+  .cmFeat.on{color:#ffcf6a;border-color:rgba(255,207,106,.45);opacity:1}
+  /* the admin takedown button rides beside the ✦ toggle; danger-red on hover
+     so unpublishing never looks like just another toggle */
+  .cmFeat.down:hover{color:var(--danger);border-color:var(--danger)}
   .cmCard .stats{display:flex;gap:14px;flex-shrink:0;text-align:center;font-size:11px}
-  .cmCard .stats .n{font-size:15px;font-weight:700;color:#8ef0a0;display:block;
+  .cmCard .stats .n{font-size:15px;font-weight:700;color:var(--accent);display:block;
     font-variant-numeric:tabular-nums;line-height:1.1}
   .cmCard .stats .lbl{opacity:.55}
-  .cmCard .cmGo{flex-shrink:0;font-size:13px;color:#8ef0a0;opacity:.6}
+  .cmCard .cmGo{flex-shrink:0;font-size:13px;color:var(--accent);opacity:.6}
   /* narrow phones: let the stats drop under the title instead of squeezing it */
   @media (max-width:430px){
     .cmCard{flex-direction:column;align-items:stretch;gap:8px}
@@ -150,88 +526,322 @@
     .cmCard .stats{justify-content:flex-start;gap:22px}
   }
   #cmMsg{text-align:center;font-size:13px;opacity:.7;padding:28px 0}
-  #cmClose{margin-top:14px;padding:10px;background:#1a2438;border:1px solid #38496b;
-    border-radius:8px;color:#aab6d4;font-size:13px;cursor:pointer}
+
+  /* --- Watch replays: shorts-style feed over the borrowed game canvas --- */
+  #watch{align-items:center;justify-content:center}
+  #watchArea{flex:1;display:flex;flex-direction:column;align-items:center;
+    justify-content:center;gap:8px;min-height:0;padding:8px;min-width:0}
+  #watchStage,#watchDock{position:relative;display:inline-flex;min-height:0}
+  #watchStage{overflow:hidden}   /* the slide transition clips at the stage edge */
+  /* shorts transition (ui/watch.js): anything sliding gets .wSlide */
+  #watchStage .wSlide{transition:transform .24s ease-out,opacity .18s ease-out,
+    background-color .18s ease-out}
+  /* the outgoing frame, frozen so the live canvas is free to stage the next
+     replay while it slides in */
+  #watchSnap{position:absolute;inset:0;z-index:17;display:none;width:100%;height:100%}
+  /* the incoming card rides exactly over the live canvas: an opaque cover with
+     the next replay's title in the info bar's spot; once the record is staged
+     (.loaded) it goes transparent so the actual level slides in under it */
+  #watchPeek{position:absolute;inset:0;z-index:18;display:none;flex-direction:column;
+    gap:6px;padding:18px 12px 10px;background:var(--bg);pointer-events:none;
+    text-shadow:0 1px 3px rgba(0,0,0,.55);transition:background-color .18s ease-out}
+  #watchPeek.loaded{background:transparent}
+  #watchPeek .peekTitle{font-size:15px;font-weight:700;color:var(--blue);
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #watchPeek .peekBy{font-size:11.5px;color:var(--ink-dim)}
+  /* HUD: frameless info pinned to the top, nav at middle-right, progress at
+     the bottom edge, everything sits directly on the canvas, no chrome */
+  #watchHud{position:absolute;inset:0;z-index:16;pointer-events:none}
+  #watchHud button{pointer-events:auto}
+  #watchInfo{position:absolute;top:0;left:0;right:0;display:flex;flex-direction:column;
+    gap:6px;padding:18px 12px 10px;text-shadow:0 1px 3px rgba(0,0,0,.55)}
+  #watchInfo .wTop{display:flex;align-items:center;justify-content:space-between;gap:10px}
+  #watchInfo .wTitle{flex:1;min-width:0;font-size:15px;font-weight:700;color:var(--blue);
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #watchInfo .wBy{font-size:11.5px;color:var(--ink-dim)}
+  #watchInfo .wRun{display:flex;align-items:center;gap:2px;font-size:11.5px;
+    color:var(--ink-dim);font-variant-numeric:tabular-nums}
+  #watchInfo .wRunBtn{background:transparent;border:none;padding:0 8px;cursor:pointer;
+    color:var(--ink-dim);font-size:16px;line-height:1;opacity:.6;text-shadow:inherit}
+  #watchInfo .wRunBtn:hover{opacity:1}
+  #watchInfo .wChips{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  #watchInfo .wChip{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;
+    color:var(--ink);font-variant-numeric:tabular-nums}
+  #watchInfo .wChip.star{color:#ffcf6a}
+  #watchInfo .wChip.won{color:var(--accent)}
+  #watchInfo .wChip.lost{color:var(--muted)}
+  #watchInfo #watchTry{flex-shrink:0;padding:7px 11px;
+    background:var(--btn-pri-bg);border-color:var(--btn-pri-border);
+    color:var(--btn-pri-fg);font-weight:600;text-shadow:none}
+  #watchInfo #watchTry:hover{background:var(--btn-pri-bg-hi)}
+  #watchNav{position:absolute;right:4px;top:50%;transform:translateY(-50%);
+    display:flex;flex-direction:column;gap:16px}
+  #watchNav .iconBtn{background:transparent;border:none;opacity:.5;padding:10px}
+  #watchNav .iconBtn:hover{background:transparent;opacity:.95}
+  /* playback position, in place of a time chip: a hairline at the bottom edge */
+  #watchProgress{position:absolute;left:0;right:0;bottom:0;height:3px;
+    background:rgba(255,255,255,.10)}
+  #watchProgressFill{height:100%;width:0;background:rgba(255,255,255,.45)}
+  #watchMsg{text-align:center;font-size:13px;opacity:.7;padding:28px 16px;max-width:340px}
+  /* while the feed drives playback the REPLAY badge is redundant chrome */
+  body.watching #replayBadge{display:none !important}
+
+  /* --- Replay wall (?wall=1, tiled 20-up by wall.html): nothing but canvas --- */
+  body.wall #appbar, body.wall #panel, body.wall #replayBadge,
+  body.wall #recBadge, body.wall #msg{display:none !important}
+  body.wall #playArea{padding:0;gap:0}
+  body.wall #canvasWrap canvas{width:100vw;height:100vh;aspect-ratio:auto;
+    border-radius:0;box-shadow:none}
+  body.wall{pointer-events:none}   /* tiles are a TV, not a controller */
 </style>
 </head>
-<body>
+<body data-view="home">
+<!-- A shared level link (?level=<id>) opens straight into the level, but the
+     level has to be fetched first. Claim the loading view here, before the
+     first paint, so the visitor never sees the Home menu flash past. main.js
+     owns the view from here on (Play on success, Home on a dead link). -->
+<script>
+  if (new URLSearchParams(location.search).get('level'))
+    document.body.dataset.view = 'loading';
+</script>
+<noscript><p style="padding:16px;color:#cdd6e4;background:#0e1420">Axolotl Apple Climb is a free browser physics game. Sling an axolotl from apple to apple, climb endless levels, build your own, and watch other players' replays. It needs JavaScript to run: please enable it and reload.</p></noscript>
 <div id="app">
-  <div id="stage">
-    <div id="hud">
-      <!-- mode: a segmented toggle that shows the CURRENT mode, not the destination -->
-      <div id="modeToggle" role="tablist" aria-label="Play mode">
-        <button data-mode="fling" role="tab" aria-selected="true" title="Sling apple to apple, climb forever">Fling</button>
-        <button data-mode="fly" role="tab" aria-selected="false" title="Wall-climb through spikes, grab coins">Fly</button>
-        <button data-mode="levels" role="tab" aria-selected="false" title="Hand-built puzzle levels">Levels</button>
+
+  <!-- ============ persistent app bar (present on every view) ============ -->
+  <div id="appbar">
+    <button id="barBack" class="iconBtn" title="Back" aria-label="Back"><span data-icon="arrow-left"></span></button>
+    <div id="barTitle">
+      <span id="barLabel"></span>
+      <span id="playStats">
+        <span id="pegBox" style="display:none">Level <b id="lvl">1</b> · <span data-sprite="apple" data-sprite-size="15"></span> <b id="score">0</b>/<span id="total">0</span></span>
+        <span id="endlessBox"><span data-sprite="apple" data-sprite-size="15"></span> <b id="apples">0</b> · Height <b id="height">0</b> m · Best <span id="best">0</span> m</span>
+      </span>
+    </div>
+    <div id="barActions">
+      <span id="playActions">
+        <button id="wideBtn" class="iconBtn" title="Fill the window with the game world" aria-label="Wide view"><span data-icon="expand"></span></button>
+        <button id="autoBtn" title="Let the AI climb for you"><span data-icon="bot"></span> Auto</button>
+        <button id="reset" class="iconBtn" title="Restart (R)" aria-label="Restart"><span data-icon="rotate-ccw"></span></button>
+      </span>
+      <button id="fsBtn" class="iconBtn" title="Fullscreen" aria-label="Fullscreen"><span data-icon="maximize"></span></button>
+    </div>
+  </div>
+
+  <div id="views">
+
+  <!-- ============ LOADING: shared-link landing (?level=<id>) ============
+       Claimed by the inline script above before first paint so a shared link
+       never flashes the Home menu on the way to the level. main.js hands the
+       view off to Play once the level lands, or to Home if the link is dead. -->
+  <div id="loading" class="view">
+    <div class="loadInner">
+      <h1>Axolotl Apple Climb</h1>
+      <p class="tag">Loading level…</p>
+    </div>
+  </div>
+
+  <!-- ===================== HOME / front door ===================== -->
+  <div id="home" class="view">
+    <div class="homeInner">
+      <div class="brand">
+        <div class="brandMark" data-sprite="axolotl" data-sprite-size="60"></div>
+        <h1>Axolotl Apple Climb</h1>
+        <p class="tag">Sling through levels. Build your own.</p>
       </div>
-      <button id="browseBtn" style="display:none" title="Browse levels to play">☰ Levels</button>
-      <span id="pegBox" style="display:none">Level <b id="lvl">1</b> · 🍎 <b id="score">0</b>/<span id="total">0</span></span>
-      <span id="endlessBox">🍎 <b id="apples">0</b> · Height: <b id="height">0</b> m · Best <span id="best">0</span> m</span>
-      <button id="autoBtn" title="Let the AI climb for you">🤖 Auto</button>
-      <button id="reset">Reset</button>
-      <!-- peripheral utilities: inline on desktop, folded into a ⋯ menu on phones -->
-      <div id="utilWrap">
-        <button id="moreBtn" title="More options" aria-haspopup="true" aria-expanded="false">⋯</button>
-        <div id="utilGroup">
-          <button id="editBtn" title="Level editor">✏️ Editor</button>
-          <button id="mute" title="Toggle sound">🔊 Sound</button>
-          <button id="fsBtn" title="Fullscreen">⛶ Fullscreen</button>
-          <button id="nameBtn" title="Your profile — name shown on shared levels">👤 …</button>
+      <div id="modeCards">
+        <!-- Continuous (the endless Fling/Fly modes) is hidden from the home
+             menu for now: Levels leads. Nothing else was removed -- the modes
+             view, the mode registry in game/modes.js and both endless modes all
+             still work; this card is the only way in, so uncommenting it here
+             restores the entry point. main.js guards the missing element. -->
+        <!--
+        <button class="modeCard" id="continuousCard">
+          <span class="mcIcon" data-sprite="fling" data-sprite-size="30"></span>
+          <span class="mcText"><span class="mcName">Continuous</span>
+            <span class="mcDesc">Endless climbs · Fling, Fly &amp; more</span></span>
+          <span class="mcGo" aria-hidden="true">☰</span>
+        </button>
+        -->
+        <button class="modeCard" id="levelsCard">
+          <span class="mcIcon" data-sprite="apple" data-sprite-size="28"></span>
+          <span class="mcText"><span class="mcName">Levels</span>
+            <span class="mcDesc">Hand-built levels · campaign, community &amp; yours</span></span>
+          <span class="mcGo" aria-hidden="true">☰</span>
+        </button>
+        <button class="modeCard" id="watchCard">
+          <span class="mcIcon"><span data-icon="clapperboard"></span></span>
+          <span class="mcText"><span class="mcName">Watch replays</span>
+            <span class="mcDesc">A feed of other players’ runs · wins &amp; wipeouts</span></span>
+          <span class="mcGo" aria-hidden="true">▶</span>
+        </button>
+      </div>
+      <div class="homeFoot">
+        <button id="editBtn" title="Build your own level"><span data-icon="pencil"></span> Make a level</button>
+        <button id="settingsBtn" title="Sound, profile, fullscreen"><span data-icon="settings"></span> Settings</button>
+      </div>
+      <div class="homeBest">Best climb <b id="homeBest">0</b> m</div>
+
+      <!-- static, crawlable description of the game, the only real text
+           content on an otherwise canvas-rendered page, so search engines
+           (and people skimming a link preview) know what this is -->
+      <section class="homeAbout">
+        <h2>What is Axolotl Apple Climb?</h2>
+        <p>A <b>free physics game in your browser</b>, no download, no
+        sign-up, on phones and desktops. You're an axolotl with a stretchy
+        tongue: latch onto an apple, pull back, and let go. The sling fires you
+        through the anchor point, and momentum does the rest.</p>
+
+        <h2>How to play</h2>
+        <ul>
+          <li><b>Drag anywhere and release</b> to aim the sling, pull further for more power.</li>
+          <li><b>Tap while airborne</b> for a puff of wind toward your finger. Puffs are limited: collect blue wind apples to stock up.</li>
+          <li><b>Two-finger drag</b> (right-drag with a mouse) pans the view while you're resting, to scout before a shot.</li>
+          <li>Keyboard: arrows or WASD puff, R restarts.</li>
+        </ul>
+
+        <h2>What you can do</h2>
+        <ul>
+          <li><b>Play hand-built levels</b>: a campaign to work through, plus
+          featured picks and everything the community has published, sorted by
+          recent, most played, top rated or most beaten.</li>
+          <li><b>Build your own</b> in the editor: place apples, obstacles,
+          portals and coins, test as you go, then publish it for everyone.</li>
+          <li><b>Share a level</b> with a link anyone can open and play.</li>
+          <li><b>Watch replays</b>: a feed of other players' recorded runs,
+          wins and wipeouts alike.</li>
+          <li><b>Collect every apple and red coin</b> in a level for a full
+          clear, and upvote the ones you liked.</li>
+        </ul>
+      </section>
+    </div>
+  </div>
+
+  <!-- ===================== PLAY ===================== -->
+  <div id="stage" class="view">
+    <div id="playArea">
+      <div id="canvasWrap">
+        <canvas id="c" width="480" height="800"></canvas>
+        <div id="replayBadge" style="display:none" role="button" title="Stop replay"><span data-icon="clapperboard"></span> REPLAY <span data-icon="x"></span></div>
+        <div id="recBadge" style="display:none" role="button" title="Cancel video render"><span class="recDot"></span><span id="recLabel">RENDERING</span><span data-icon="x"></span></div>
+        <div id="msg"><div class="msgCard"><div id="msgtext"></div>
+          <div id="winSub" style="display:none"></div>
+          <div id="winStats" style="display:none"></div>
+          <div id="msgbtns">
+            <div class="msgPri"><button id="nextBtn" style="display:none">Next level <span data-icon="chevron-right"></span></button><button id="again">Climb again</button><button id="publishBtn" style="display:none"><span data-icon="upload"></span> Publish level</button></div>
+            <div class="msgSec"><button id="replayBtn" style="display:none"><span data-icon="clapperboard"></span> Watch replay</button><button id="shareBtn" style="display:none"><span data-icon="video"></span> Share video</button><button id="shareLevelBtn" style="display:none"><span data-icon="link"></span> Share level</button><button id="winBrowse" style="display:none"><span data-icon="menu"></span> Levels</button><button id="editLevelBtn" style="display:none"><span data-icon="pencil"></span> Edit level</button></div>
+          </div>
+          <div id="videoReady" style="display:none"><span class="vrLabel"><span data-icon="check"></span> Video ready</span><button id="videoShareBtn"><span data-icon="share-2"></span> Share</button><button id="videoSaveBtn"><span data-icon="download"></span> Save</button></div>
+          <div id="voteRow" style="display:none"><button id="voteBtn"><span data-icon="thumbs-up"></span> Upvote this level</button></div>
+        </div></div>
+        <canvas id="playSnap"></canvas>
+        <div id="playPeek"><div class="peekBy"></div><div class="peekTitle"></div></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================== LEVELS (Campaign / Community / Yours) ===================== -->
+  <div id="levels" class="view">
+    <div class="cmInner">
+      <div id="cmTabs" role="tablist" aria-label="Level source">
+        <button data-src="campaign" class="on" role="tab" aria-selected="true"><span data-icon="target"></span> Campaign</button>
+        <button data-src="featured" role="tab" aria-selected="false"><span data-icon="sparkles"></span> Featured</button>
+        <button data-src="community" role="tab" aria-selected="false"><span data-icon="globe"></span> Community</button>
+        <button data-src="mine" role="tab" aria-selected="false"><span data-icon="star"></span> Yours</button>
+      </div>
+      <div id="cmSorts" role="tablist" aria-label="Sort community levels" style="display:none">
+        <button data-sort="new" class="on"><span data-icon="clock"></span> Recent</button>
+        <button data-sort="played"><span data-icon="flame"></span> Most played</button>
+        <button data-sort="top"><span data-icon="thumbs-up"></span> Top rated</button>
+        <button data-sort="completed"><span data-icon="trophy"></span> Most beaten</button>
+        <button data-sort="hardest"><span data-icon="skull"></span> Hardest</button>
+      </div>
+      <div id="cmList"></div>
+      <div id="cmMsg" style="display:none"></div>
+    </div>
+  </div>
+
+  <!-- ===================== WATCH REPLAYS ===================== -->
+  <!-- the feed borrows #canvasWrap into #watchDock while it's open (ui/watch.js) -->
+  <div id="watch" class="view">
+    <div id="watchArea">
+      <div id="watchStage">
+        <div id="watchDock"></div>
+        <canvas id="watchSnap"></canvas>
+        <div id="watchPeek">
+          <div class="peekTitle"></div>
+          <div class="peekBy"></div>
+        </div>
+        <div id="watchHud">
+          <div id="watchInfo"></div>
+          <div id="watchNav">
+            <button id="watchPrev" class="iconBtn" title="Previous level" aria-label="Previous level"><span data-icon="chevron-up"></span></button>
+            <button id="watchNext" class="iconBtn" title="Next level" aria-label="Next level"><span data-icon="chevron-down"></span></button>
+          </div>
+          <div id="watchProgress"><div id="watchProgressFill"></div></div>
         </div>
       </div>
+      <div id="watchMsg" style="display:none"></div>
     </div>
-    <div id="canvasWrap">
-      <canvas id="c" width="480" height="800"></canvas>
-      <div id="replayBadge" style="display:none">🎬 REPLAY</div>
-      <div id="msg"><div id="msgtext"></div>
-        <div id="winSub" style="display:none"></div>
-        <div id="winStats" style="display:none"></div>
-        <div id="msgbtns"><button id="publishBtn" style="display:none">📤 Publish level</button><button id="nextBtn" style="display:none">Next level ▶</button><button id="again">Climb again</button><button id="replayBtn" style="display:none">🎬 Watch replay</button><button id="winBrowse" style="display:none">☰ Levels</button></div>
+  </div>
+
+  <!-- ===================== CONTINUOUS (endless modes) ===================== -->
+  <!-- cards are built from CONTINUOUS_MODES (game/modes.js) at boot -->
+  <div id="modes" class="view">
+    <div class="cmInner">
+      <div id="modeList"></div>
+    </div>
+  </div>
+
+  <!-- ===================== SETTINGS ===================== -->
+  <div id="settings" class="view">
+    <div class="setInner">
+      <div class="setRow">
+        <button id="mute" title="Toggle sound"><span data-icon="volume-2"></span> Sound</button>
+        <button id="nameBtn" title="Your profile: name shown on shared levels"><span data-icon="user"></span> …</button>
+        <button id="adminBtn" style="display:none" title="User statistics (admin)"><span data-icon="bar-chart-3"></span> Statistics</button>
       </div>
     </div>
-    <span class="hint">Drag the axolotl and release to sling it <b>through</b> its tongue anchor.
-      Whenever it touches something you can grab it right there. <b>R</b> restarts.</span>
   </div>
 
+  </div><!-- /#views -->
+
+  <!-- dev-only tuning panel (append ?dev to the URL to show) -->
   <div id="panel">
-    <h2>Physics</h2>
-    <div id="grp-physics"></div>
-    <h2>Sling feel</h2>
-    <div id="grp-sling"></div>
-    <h2>Wind puff</h2>
-    <div id="grp-wind"></div>
-    <h2>Grab &amp; assist</h2>
-    <div id="grp-assist"></div>
-    <h2>Materials</h2>
-    <div id="grp-materials"></div>
-    <div class="buttons">
-      <button id="copyBtn">Copy values</button>
-      <button id="defBtn">Defaults</button>
+    <div id="panelTabs">
+      <button id="tabPhysics" class="on">Physics</button>
+      <button id="tabStyle">Style</button>
     </div>
-    <div class="note">Sliders are live. “Copy values” dumps the current constants to your clipboard so we can bake them in once it feels right.</div>
+    <div id="panelPhysics">
+      <h2>Physics</h2>
+      <div id="grp-physics"></div>
+      <h2>Sling feel</h2>
+      <div id="grp-sling"></div>
+      <h2>Wind puff</h2>
+      <div id="grp-wind"></div>
+      <h2>Endless</h2>
+      <div id="grp-endless"></div>
+      <h2>Grab &amp; assist</h2>
+      <div id="grp-assist"></div>
+      <h2>Materials</h2>
+      <div id="grp-materials"></div>
+      <div class="buttons">
+        <button id="copyBtn">Copy values</button>
+        <button id="defBtn">Defaults</button>
+      </div>
+      <div class="note">Sliders are live. “Copy values” dumps the current constants to your clipboard so we can bake them in once it feels right.</div>
+    </div>
+    <div id="panelStyle" style="display:none">
+      <div id="styleGroups"></div>
+      <div class="buttons">
+        <button id="copyStyleBtn">Copy CSS</button>
+        <button id="defStyleBtn">Defaults</button>
+      </div>
+      <div class="note">Style edits are live and app-wide. “Copy CSS” dumps the current :root variables to your clipboard to bake in once it feels right.</div>
+      <h2>Presets</h2>
+      <div id="stylePresets"></div>
+    </div>
   </div>
 </div>
-
-<div id="communityModal">
-  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="cmHeading">
-    <h2 id="cmHeading">Levels</h2>
-    <div id="cmTabs" role="tablist" aria-label="Level source">
-      <button data-src="campaign" class="on" role="tab" aria-selected="true">🎯 Campaign</button>
-      <button data-src="community" role="tab" aria-selected="false">🌐 Community</button>
-      <button data-src="mine" role="tab" aria-selected="false">⭐ Yours</button>
-    </div>
-    <div id="cmSorts" role="tablist" aria-label="Sort community levels" style="display:none">
-      <button data-sort="new" class="on">🆕 Recent</button>
-      <button data-sort="played">🔥 Most played</button>
-      <button data-sort="completed">🏆 Most beaten</button>
-      <button data-sort="hardest">💀 Hardest</button>
-    </div>
-    <div id="cmList"></div>
-    <div id="cmMsg" style="display:none"></div>
-    <button id="cmClose">Close</button>
-  </div>
-</div>
-
 
 <script type="module" src="/src/main.js"></script>
 </body>

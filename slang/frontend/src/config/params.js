@@ -3,7 +3,7 @@
 // place by the sliders, so importers see edits live). `DEFAULTS` snapshots the
 // starting values for the "reset to defaults" button.
 //
-// The `materials` group is generated from MATERIALS (art.js) — those sliders
+// The `materials` group is generated from MATERIALS (art.js), those sliders
 // write back into MATERIALS itself, which is the source of truth for material
 // physics shared with the level designer.
 import { MATERIALS } from '../render/art.js';
@@ -31,13 +31,16 @@ export const PARAMS = {
     {k:'puffDead',  label:'Puff dead zone', v:1.5, min:0.5, max:4,   step:0.05},
     {k:'puffPer',   label:'Puffs per apple',v:10,  min:1,   max:30,  step:1},
   ],
+  endless: [
+    {k:'spikeRise', label:'Thorn rise (m/s)', v:0.5, min:0, max:3, step:0.05},
+  ],
   assist: [
     {k:'attachPad',   label:'Apple catch pad',v:0.4,  min:0,   max:1.5, step:0.01},
     {k:'cooldown',    label:'Re-grab delay',  v:10,   min:0,   max:40,  step:1},
     {k:'exitRadius',  label:'Vortex radius',  v:0.7,  min:0.3, max:2,   step:0.05},
     {k:'settle',      label:'Settle→grab (s)',v:0.4,  min:0.1, max:3,   step:0.1},
   ],
-  // one friction/bounce/density trio per material — MATERIALS (art.js) is
+  // one friction/bounce/density trio per material: MATERIALS (art.js) is
   // the source of truth, these sliders write back into it live
   materials: Object.entries(MATERIALS).flatMap(([mk, M])=>[
     {k:`mat_${mk}_friction`,    label:`${M.label} friction`, v:M.friction,    min:0,   max:2, step:0.01},

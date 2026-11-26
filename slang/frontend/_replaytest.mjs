@@ -38,6 +38,7 @@ await page.evaluate(async () => {
   G.communityLevel = null; G.testing = false;
   G.level = G.LEVELS.length;          // first custom level
   reset();
+  document.body.dataset.view = 'play';   // app shell: the loop pauses off the Play view
 });
 
 // instrument: capture head position after every physics step, keyed by tick
@@ -86,7 +87,7 @@ await page.waitForFunction(() =>
       const t = G.head.translation();
       return { mode: G.state.mode, shots: G.shots, ticks: G.ticks, x: t.x, y: t.y };
     });
-    fail('run did not end (no overlay) — debug: ' + JSON.stringify(dbg));
+    fail('run did not end (no overlay), debug: ' + JSON.stringify(dbg));
   });
 
 const live = await page.evaluate(async () => {
@@ -138,8 +139,8 @@ for (const [t, x, y] of rep.trace) {
   if (a[0] !== x || a[1] !== y) { firstDiv = { t, live: a, replay: [x, y] }; break; }
 }
 if (firstDiv) fail(`diverged at tick ${firstDiv.t}: live ${firstDiv.live} vs replay ${firstDiv.replay}`);
-if (compared < 30) fail(`only ${compared} overlapping ticks compared — instrumentation raced?`);
-console.log(`replay: win reproduced, ${compared} ticks compared — bit-identical head positions`);
+if (compared < 30) fail(`only ${compared} overlapping ticks compared, instrumentation raced?`);
+console.log(`replay: win reproduced, ${compared} ticks compared, bit-identical head positions`);
 
 // --- rewatch + bail out mid-replay via Reset ---
 await page.click('#replayBtn');

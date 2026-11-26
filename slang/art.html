@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Axolotl — art iteration</title>
+<title>Axolotl: art iteration</title>
 <style>
   html,body{margin:0;height:100%;background:#0b111c;display:flex;
     align-items:center;justify-content:center;font-family:system-ui,sans-serif}
@@ -118,7 +118,7 @@ function drawBranch(t){
     ctx.fillStyle = 'rgba(84,158,102,.55)';
     ctx.beginPath(); ctx.ellipse(x+wob-r*0.25, y-r*0.28, r*0.55, r*0.4, 0.2, 0, TAU); ctx.fill();
   }
-  // hanging apples (decor — the fallers spawn from here too)
+  // hanging apples (decor: the fallers spawn from here too)
   drawApple(566, 96 + Math.sin(t*0.0012)*2, 10);
   drawApple(648, 66 + Math.sin(t*0.0012+2)*2, 9);
   ctx.restore();
@@ -230,7 +230,7 @@ function leg(x, y, far, front, t){
   // stubby limb
   ctx.strokeStyle = flesh; ctx.lineCap = 'round'; ctx.lineWidth = 15;
   ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(3,22); ctx.stroke();
-  // splayed little digits (4 front / 5 back — comically underpowered)
+  // splayed little digits (4 front / 5 back, comically underpowered)
   const n = front ? 4 : 5;
   ctx.strokeStyle = toe; ctx.lineWidth = 4.5;
   for(let i=0;i<n;i++){
@@ -316,7 +316,7 @@ function drawAxolotl(t, bob, dt){
   leg(-42, 36, false, false, t);
   leg( 56, 34, false, true,  t);
 
-  // near gills — the star of the show
+  // near gills: the star of the show
   gillSet(t, false);
 
   // ---------------- face ----------------
