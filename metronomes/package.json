@@ -1,0 +1,21 @@
+{
+  "name": "metronomes",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "node tests/run.mjs all",
+    "test:sim": "node tests/run.mjs sim",
+    "test:ui": "node tests/run.mjs ui"
+  },
+  "devDependencies": {
+    "playwright": "^1.61.1",
+    "vite": "^6.0.0"
+  },
+  "dependencies": {
+    "@dimforge/rapier2d-compat": "^0.14.0"
+  }
+}

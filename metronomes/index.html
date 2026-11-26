@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Metronome sync</title>
+<meta name="description" content="Metronomes on a wobbly board fall into step by themselves. Real physics, simulated live in your browser.">
+<meta property="og:title" content="Metronome sync">
+<meta property="og:description" content="Metronomes on a wobbly board fall into step by themselves. Real physics, simulated live in your browser.">
+<meta property="og:type" content="website">
+<!-- set this to the full URL where you host it (social sites want absolute URLs) -->
+<meta property="og:image" content="preview.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#14161b">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath d='M22 6h20l12 54H10z' fill='%235e4231'/%3E%3Cpath d='M28 14h8l3 30h-14z' fill='%23c9a24f'/%3E%3Cpath d='M32 48L44 10' stroke='%23dce0e8' stroke-width='3'/%3E%3Crect x='37' y='22' width='9' height='6' rx='1' transform='rotate(20 41 25)' fill='%238b7cf6'/%3E%3Ccircle cx='32' cy='48' r='4' fill='%23c9a24f'/%3E%3C/svg%3E">
+<script>
+  // Resolve the theme before first paint (same approach as SRS Badger's
+  // app.html). Unset = follow prefers-color-scheme.
+  (function(){
+    try{
+      var v = localStorage.getItem('metronomes:theme');
+      var t = v === 'dark' || v === 'light' ? v
+            : matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+      document.documentElement.setAttribute('data-theme', t);
+    }catch(e){ document.documentElement.setAttribute('data-theme', 'dark'); }
+  })();
+</script>
+<style>
+  /* ── Design tokens: SRS Badger's system (web/src/app.css) ──────────────
+     Theme-invariant values in :root; everything that changes between light
+     and dark lives in the two [data-theme] blocks. The canvas reads the same
+     tokens (src/render/draw.js), so the scene follows the theme too. */
+  :root{
+    --radius-sm:4px; --radius-md:6px; --radius-lg:10px; --pill:999px;
+    --ease:cubic-bezier(0.2,0.7,0.2,1); --ease-out:cubic-bezier(0.16,1,0.3,1);
+    --t-fast:150ms; --t-med:220ms; --t-slow:320ms;
+    --mono:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,monospace;
+    --sans:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
+  }
+  /* Dark (default): cool blue-gray, one soft violet accent */
+  :root, :root[data-theme='dark']{
+    color-scheme:dark;
+    --bg:#14161b; --surface:#1a1d24; --surface-2:#20242c; --surface-3:#2a2f39;
+    --border:rgba(255,255,255,0.06); --border-hover:rgba(255,255,255,0.14);
+    --text:#dce0e8; --text-2:#8a909e; --text-3:#5a6070;
+    --accent:#8b7cf6; --accent-hover:#a594ff; --accent-dim:rgba(139,124,246,0.12); --accent-fg:#0e1014;
+    --green:#6ec8b1; --red:#e08597; --blue:#6ba6e8; --yellow:#c9c79e; --purple:#b08bd6;
+    --wood:#a98463; --wood-edge:#7d5f45;
+    /* scene materials (canvas): walnut cases, brass, steel, tabletop, cans */
+    --case:#4a3326; --case-hi:#5e4231; --case-slot:#22170f; --case-edge:#6f4f3a;
+    --brass:#c9a24f; --brass-hi:#e8cd84; --steel:#b9c0cc;
+    --table:#232832; --table-edge:#1b1f27; --tape:#c9c79e;
+    --can:#9aa3b2; --can-in:#7c8596; --spot:rgba(139,124,246,0.10);
+    --phase-s:72%; --phase-l:66%;
+  }
+  /* Light: warm paper, ink-brown text, dusty plum accent */
+  :root[data-theme='light']{
+    color-scheme:light;
+    --bg:#fcf7eb; --surface:#fefbf3; --surface-2:#f5edd8; --surface-3:#e8dec2;
+    --border:rgba(90,65,25,0.14); --border-hover:rgba(90,65,25,0.26);
+    --text:#3a2f1f; --text-2:#6b5a40; --text-3:#9a8a6a;
+    --accent:#7a4b8f; --accent-hover:#5f3771; --accent-dim:rgba(122,75,143,0.12); --accent-fg:#fbf4e0;
+    --green:#4f7a3f; --red:#b14a3a; --blue:#3a5fa0; --yellow:#8a6a1f; --purple:#7a4f8f;
+    --wood:#c49a6c; --wood-edge:#9a7248;
+    --case:#7a4a2c; --case-hi:#8f5a37; --case-slot:#3b2414; --case-edge:#5e3820;
+    --brass:#b8892e; --brass-hi:#dcb565; --steel:#8a8f99;
+    --table:#eadfc4; --table-edge:#d6c7a2; --tape:#8a6a1f;
+    --can:#b9b2a3; --can-in:#9e9686; --spot:rgba(122,75,143,0.08);
+    --phase-s:55%; --phase-l:46%;
+  }
+
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font-family:var(--sans);
+    -webkit-font-smoothing:antialiased;line-height:1.6;letter-spacing:-0.005em}
+  button{font-family:inherit}
+
+  #app{display:flex;height:100%}
+  #main{flex:1;min-width:0;display:flex;flex-direction:column}
+
+  /* top bar: a surface strip with a hairline, like Badger's nav */
+  #bar{display:flex;align-items:center;gap:.6rem;padding:.55rem .9rem;background:var(--surface);
+    border-bottom:1px solid var(--border)}
+  #bar h1{font-size:.95rem;font-weight:600;margin:0 .6rem 0 0;letter-spacing:-0.015em}
+  .stat{font-size:.78rem;color:var(--text-2);display:inline-flex;align-items:baseline;gap:.35rem}
+  .stat b{font-family:var(--mono);font-weight:500;color:var(--text);font-size:.78rem}
+  .badge{display:inline-flex;align-items:center;font-size:.7rem;padding:.1rem .5rem;border-radius:var(--pill);
+    color:var(--yellow);background:color-mix(in srgb,var(--yellow) 12%,transparent)}
+  .grow{flex:1}
+
+  /* Badger .btn / .btn.primary, plus a ghost and a pressed state */
+  .btn{all:unset;box-sizing:border-box;cursor:pointer;padding:.4rem .8rem;font-size:.8rem;
+    border:1px solid var(--border);border-radius:var(--radius-md);background:var(--surface-2);color:var(--text);
+    transition:border-color var(--t-fast) var(--ease),background-color var(--t-fast) var(--ease),color var(--t-fast) var(--ease)}
+  .btn:hover{border-color:var(--border-hover)}
+  .btn:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-fg);font-weight:600}
+  .btn.primary:hover{filter:brightness(1.1)}
+  .btn.ghost{background:transparent;color:var(--text-2)}
+  .btn.ghost:hover{color:var(--text)}
+  .btn[aria-pressed='true']{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 45%,transparent);background:var(--accent-dim)}
+
+  #stage{flex:1;min-height:0;position:relative}
+  #c{position:absolute;inset:0;width:100%;height:100%;display:block}
+
+  /* the control panel */
+  #panel{width:320px;flex:none;background:var(--surface);border-left:1px solid var(--border);
+    padding:1rem 1.1rem 2rem;overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--surface-3) transparent}
+  #panel::-webkit-scrollbar{width:6px}
+  #panel::-webkit-scrollbar-thumb{background:var(--surface-3);border-radius:3px}
+  .eyebrow{font-size:.72rem;font-weight:500;text-transform:uppercase;letter-spacing:.09em;color:var(--text-3);
+    margin:1.2rem 0 .3rem;padding-top:1rem;border-top:1px solid var(--border)}
+  #groups > .eyebrow:first-child{margin-top:0;padding-top:0;border-top:0}
+  .lede{margin:0 0 .4rem;font-size:.72rem;color:var(--text-3);line-height:1.45}
+
+  .field{display:grid;grid-template-columns:1fr auto;align-items:baseline;gap:.1rem .6rem;padding:.45rem 0}
+  .field[hidden]{display:none}
+  .field-label{font-size:.8rem;font-weight:600;color:var(--text)}
+  .field-label .rb{font-weight:400;color:var(--text-3);margin-left:.3rem;font-size:.72rem}
+  .val{font-family:var(--mono);font-size:.72rem;color:var(--text-2);text-align:right;white-space:nowrap}
+  .field-help{grid-column:1/3;margin:0;font-size:.72rem;color:var(--text-3);line-height:1.4}
+  .field input[type=range]{grid-column:1/3;width:100%;margin:.25rem 0 0;accent-color:var(--accent);height:16px;cursor:pointer}
+
+  /* option buttons: Badger's IntensityPicker .option, compact */
+  .options{grid-column:1/3;display:flex;gap:.35rem;margin-top:.25rem}
+  .option{all:unset;box-sizing:border-box;cursor:pointer;flex:1;text-align:center;padding:.3rem .5rem;
+    font-size:.76rem;color:var(--text-2);border:1px solid var(--border);border-radius:var(--radius-md);
+    background:var(--surface-2);transition:border-color var(--t-fast) var(--ease),color var(--t-fast) var(--ease)}
+  .option:hover{border-color:var(--border-hover);color:var(--text)}
+  .option:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+  .option.selected{border-color:var(--accent);background:var(--accent-dim);color:var(--text);font-weight:600}
+
+  #panel details{margin:.3rem 0;border:1px solid var(--border);border-radius:var(--radius-md);padding:0 .6rem;background:var(--surface-2)}
+  #panel summary{cursor:pointer;font-size:.76rem;color:var(--text-2);padding:.35rem 0}
+  .sw{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:.4rem;vertical-align:1px}
+  .buttons{display:flex;gap:.5rem;margin-top:.6rem}
+  .buttons .btn{flex:1;text-align:center}
+  .note{font-size:.72rem;color:var(--text-3);line-height:1.5;margin:.6rem 0 0}
+  .note code{font-family:var(--mono);font-size:.7rem}
+  /* narrow windows: the bar keeps to one line (stats and buttons don't wrap) */
+  #bar .btn, .stat{white-space:nowrap}
+  @media (max-width:1200px){ #bar h1{display:none} #bar{gap:.45rem} #bar .btn{padding:.4rem .6rem} }
+  @media (max-width:1000px){ #bar .stat:nth-of-type(3){display:none} #themeBtn{display:none} }
+  /* tablets (an upright iPad mini leaves the bar ~450 px beside the panel): the
+     canvas already shows the in-step % and the time, so the readouts go first,
+     and if the buttons still don't fit they wrap onto a second row */
+  #bar{flex-wrap:wrap;row-gap:.4rem}
+  @media (max-width:1100px){ #bar .stat{display:none} }
+  @media (max-width:900px){ #presentBtn{display:none} }
+  /* the start card, over the paused first frame */
+  #start{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+    background:color-mix(in srgb, var(--bg) 55%, transparent);z-index:5}
+  #start[hidden]{display:none}
+  .card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);
+    padding:1.6rem 1.8rem;max-width:min(460px, 88vw);text-align:center;box-shadow:0 16px 40px rgba(0,0,0,.35)}
+  .card h2{margin:0 0 .4rem;font-size:1.5rem;letter-spacing:-0.015em}
+  .card p{margin:0 0 1.2rem;color:var(--text-2);font-size:.95rem;line-height:1.5}
+  .card .btn.primary{font-size:1rem;padding:.65rem 1.6rem}
+  .card .small{display:block;margin-top:.8rem;font-size:.75rem;color:var(--text-3)}
+  /* experiments */
+  .presets{display:grid;grid-template-columns:1fr 1fr;gap:.35rem;margin:.2rem 0 .4rem}
+  .presets .option{flex:none;text-align:left;padding:.4rem .55rem;font-size:.76rem}
+  /* the "How it works" dialog */
+  #about{border:1px solid var(--border);border-radius:var(--radius-lg);background:var(--surface);color:var(--text);
+    padding:1.4rem 1.6rem;max-width:min(560px, 92vw);max-height:86vh;overflow:auto}
+  #about::backdrop, #more::backdrop, #explain::backdrop{background:rgba(0,0,0,.55)}
+  /* click a readout on the canvas: what it means */
+  #explain{border:1px solid var(--border);border-radius:var(--radius-lg);background:var(--surface);color:var(--text);
+    padding:1.3rem 1.5rem;max-width:min(480px, 92vw);max-height:86vh;overflow:auto}
+  #explain h2{margin:0 0 .5rem;font-size:1.15rem}
+  #explain p{font-size:.88rem;line-height:1.55;color:var(--text-2);margin:.45rem 0}
+  #explain .sw{display:inline-block;width:.7em;height:.7em;border-radius:50%;vertical-align:-.05em}
+  /* phones, after the last experiment: there's more on a computer */
+  #more{border:1px solid var(--border);border-radius:var(--radius-lg);background:var(--surface);color:var(--text);
+    padding:1.3rem 1.4rem;max-width:min(420px, 92vw)}
+  #more h2{margin:0 0 .5rem;font-size:1.2rem}
+  #more p{font-size:.9rem;line-height:1.55;color:var(--text-2);margin:.4rem 0}
+  #more .row{display:flex;gap:.5rem;justify-content:flex-end;margin-top:1rem;flex-wrap:wrap}
+  #about h2{margin:0 0 .6rem;font-size:1.2rem}
+  #about h3{margin:1rem 0 .3rem;font-size:.85rem;color:var(--text-2)}
+  #about p, #about li{font-size:.88rem;line-height:1.55;color:var(--text-2);margin:.3rem 0}
+  #about kbd{font-family:var(--mono);font-size:.75rem;border:1px solid var(--border-hover);border-radius:4px;padding:0 .3rem;color:var(--text)}
+  #about .cite{font-size:.78rem;color:var(--text-3)}
+  #about .hint{font-style:italic;color:var(--text-3);margin-top:1rem}
+  /* phones: just the canvas and four buttons */
+  #mbar{display:none}
+  /* (a phone held sideways is short, not narrow: same simple layout) */
+  @media (max-width:760px), (max-height:500px) and (hover:none){
+    #bar, #panel{display:none !important}
+    #app{flex-direction:column}
+    #mbar{display:flex;gap:.4rem;padding:.5rem .6rem calc(.5rem + env(safe-area-inset-bottom));
+      background:var(--surface);border-top:1px solid var(--border)}
+    #mbar .btn{flex:1;text-align:center;padding:.6rem .4rem;font-size:.85rem}
+    #mbar .btn.wide{flex:2}
+  }
+  #c{touch-action:none}
+  /* presentation mode: just the canvas, full screen */
+  body.present #bar, body.present #panel{display:none}
+  body.present.idle{cursor:none}
+  @media (max-width:760px){ #app{flex-direction:column} #panel{width:auto;height:45%;border-left:0;border-top:1px solid var(--border)} }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="main">
+    <div id="bar">
+      <h1>Metronome sync</h1>
+      <span class="stat">time <b id="sTime">0 s</b></span>
+      <span class="stat">in step <b id="sR">0.00</b></span>
+      <span class="stat">ticking <b id="sTick">0</b></span>
+      <span class="badge" id="cpuBadge" style="display:none" title="The CPU can't step this many metronomes at the requested speed, so the sim runs slower (the physics is unchanged)">CPU-limited · <span id="sSpeed">1×</span></span>
+      <span class="grow"></span>
+      <button class="btn ghost" id="themeBtn" title="Switch light / dark">Light</button>
+      <button class="btn ghost" id="aboutBtn" title="How it works">How it works</button>
+      <button class="btn ghost" id="presentBtn" title="Full-screen presentation, for recording (P, Esc to leave)">Present</button>
+      <button class="btn" id="soundBtn" title="Sound (M)" aria-pressed="false">Sound off</button>
+      <button class="btn" id="pauseBtn" title="Space">Pause</button>
+      <button class="btn" id="restartBtn" title="Same start again (R)">Restart</button>
+      <button class="btn primary" id="newBtn" title="New random start (N)">New start</button>
+    </div>
+    <div id="stage"><canvas id="c"></canvas>
+      <div id="start">
+        <div class="card">
+          <h2>Can metronomes learn to agree?</h2>
+          <p>Set them ticking at random on a board that can roll, and watch. Real physics, simulated live.</p>
+          <button class="btn primary" id="startBtn">Start (sound on)</button>
+          <span class="small">Sound plays from the first click. You can mute it any time.</span>
+        </div>
+      </div>
+    </div>
+    <div id="mbar">
+      <button class="btn" id="mPlay">Pause</button>
+      <button class="btn" id="mSound" aria-pressed="true">Sound</button>
+      <button class="btn primary wide" id="mNext">Next experiment</button>
+      <button class="btn" id="mAbout" aria-label="How it works">?</button>
+    </div>
+  </div>
+  <aside id="panel">
+    <div id="groups"></div>
+    <div class="buttons">
+      <button class="btn" id="defBtn">Defaults</button>
+      <button class="btn" id="copyBtn">Copy params</button>
+      <button class="btn" id="linkBtn" title="A link that opens with these settings">Copy link</button>
+    </div>
+    <p class="note"><span class="rb">↺</span> restarts the run. Everything else changes live.</p>
+    <p class="note">Physics: Rapier 2D. Pendulums are rigid bodies on hinges to the board; nothing
+      links the metronomes except the board they stand on. The three added forces are published
+      physical models; see <code>src/sim/world.js</code>.</p>
+  </aside>
+</div>
+<dialog id="about">
+  <h2>How it works</h2>
+  <p>Each metronome swings on its own, a little differently from the rest. But they all stand on one light board, and the board sits on two drink cans, so it can roll. Every swing shoves the board a tiny bit (watch the magnifier: less than a few millimetres), and that wiggle shoves every other metronome back. Nothing else connects them. Bit by bit, the shoves pull them into step. Bolt the board down and they never agree.</p>
+  <h3>What's real</h3>
+  <p>The pendulums, the board and their joints are rigid bodies in the Rapier physics engine. Rapier doesn't model three things, so they're added as measured physical models: the escapement's kick that keeps each metronome going, friction in its pivot, and the cans' rolling friction. You can switch each one off and see what happens. The tempo scale is calibrated by running the pendulum, the way a real metronome's is.</p>
+  <h3>Things to try</h3>
+  <ul>
+    <li>The experiments in the panel (on a phone: <b>Next experiment</b>).</li>
+    <li>Pause, then drag a sliding weight to knock one out of step, and press Play.</li>
+    <li>Keys: <kbd>Space</kbd> pause, <kbd>R</kbd> restart, <kbd>N</kbd> new random start, <kbd>M</kbd> sound, <kbd>P</kbd> full-screen presentation.</li>
+  </ul>
+  <h3>Based on</h3>
+  <p class="cite">J. Pantaleone, "Synchronization of metronomes", American Journal of Physics 70 (10) (2002).<br>
+  G. H. Goldsztein et al., "Coupled metronomes on a moving platform with Coulomb friction", arXiv:2201.06161 (2022).</p>
+  <p class="hint">Some things break if you pull hard enough.</p>
+  <form method="dialog" style="text-align:right;margin-top:1rem"><button class="btn primary">Close</button></form>
+</dialog>
+<dialog id="more">
+  <h2>That's every experiment</h2>
+  <p>On a computer there's a lot more to play with. Every setting gets its own slider: each metronome's weight, the tempos, how heavy the board and cases are, the kick, the friction, gravity. Stack up to 144, switch the added forces off one by one, or go full screen.</p>
+  <div class="row">
+    <button class="btn" id="moreAgain" type="button">Start over</button>
+    <button class="btn primary" id="moreSend" type="button">Send me the link</button>
+  </div>
+</dialog>
+<dialog id="explain">
+  <div id="explainBody"></div>
+  <form method="dialog" style="text-align:right;margin-top:.8rem"><button class="btn primary">Close</button></form>
+</dialog>
+<template id="ex-pct">
+  <h2>% in step</h2>
+  <p>How much the metronomes agree about where they are in their swing. 100% means they all swing together. Near 0% means they're spread all round the swing, or split into two groups swinging opposite ways.</p>
+  <p><b>How it's worked out.</b> Think of one full back-and-forth swing as one trip round a circle, so each metronome's place in its swing is an angle. Give each metronome an arrow pointing at its angle and average the arrows. If they all point the same way, the average is a full-length arrow: 100%. If they point every which way, they cancel out: close to 0%. This is the Kuramoto order parameter, the standard measure of synchrony.</p>
+  <p>Only metronomes that are ticking count, since a stopped one isn't anywhere in its swing. The number is averaged over the last second. 95% means a spread of about 18°, around a twentieth of a swing.</p>
+  <p><b>In sync</b> appears once it's stayed above 95% for 3 seconds with every metronome ticking. It goes away if it falls below 80% or one stops.</p>
+</template>
+<template id="ex-dial">
+  <h2>Who's where in the swing</h2>
+  <p>Each dot is one metronome, placed by how far ahead of or behind the group it is in its swing. The top is exactly level with the group's average. Clockwise is ahead, counterclockwise is behind, and the bottom is half a swing off: swinging the opposite way.</p>
+  <p>The metronomes in the picture are coloured the same way, and the faint ring is the key: <span class="sw" style="background:hsl(255 var(--phase-s) var(--phase-l))"></span> blue-violet is with the group, <span class="sw" style="background:hsl(345 var(--phase-s) var(--phase-l))"></span> pink is ahead, <span class="sw" style="background:hsl(165 var(--phase-s) var(--phase-l))"></span> teal is behind, and <span class="sw" style="background:hsl(75 var(--phase-s) var(--phase-l))"></span> yellow-green is half a swing off. Brown means not ticking, and it's left out. Once they're in sync, everything turns blue-violet.</p>
+  <p>The arrow in the middle is the average from the % reading. It's long when the dots bunch up and short when they spread out. The % under it is right now; the big one at the top left is averaged over a second.</p>
+</template>
+<template id="ex-chart">
+  <h2>In step over time</h2>
+  <p>The % in step over the last two minutes. The dashed line is 95%, the level counted as in sync, and the marker shows when they got there.</p>
+  <p>The brown line is the share of metronomes that aren't ticking, for example because they swing too small to trip the escapement or someone stopped one. They're left out of the %.</p>
+</template>
+<template id="ex-wiggle">
+  <h2>Board wiggle</h2>
+  <p>How far the board moves side to side, in millimetres. This tiny jiggle is the only thing connecting the metronomes: each swing shoves the board, and the board shoves every other metronome a little.</p>
+  <p>While they're out of step their shoves mostly cancel and the line stays small. As they fall into step the shoves add up and the wiggle grows. Bolt the board down and it's flat, and they never sync.</p>
+</template>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>
