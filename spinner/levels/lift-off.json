@@ -1,0 +1,9 @@
+{
+  "name": "Lift off",
+  "scene": {"preset":"cootes-paradise","seed":1676357344,"time":"morning"},
+  "ball": {"x":370,"y":295},
+  "goal": {"x":370,"y":92},
+  "blocks": [
+    {"x":370,"y":360,"w":90,"h":60,"angle":0,"path":[{"x":0,"y":-228}],"start":0,"loop":false,"speed":"normal"}
+  ]
+}

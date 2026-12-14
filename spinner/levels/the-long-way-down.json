@@ -1,0 +1,58 @@
+{
+  "name": "The long way down",
+  "size": {"w":3150,"h":2500},
+  "scene": {"preset":"falls","seed":2079243630,"time":"morning"},
+  "ball": {"x":190,"y":150},
+  "goal": {"x":443,"y":2440},
+  "spinners": [
+    {"x":260,"y":190,"len":280,"angle":0,"speed":"normal","shape":"bar"},
+    {"x":650,"y":300,"len":150,"angle":0.7854,"speed":"normal","shape":"cross"}
+  ],
+  "flippers": [
+    {"x":386,"y":2300,"len":120,"angle":0,"swing":1.46,"speed":"normal","at":0}
+  ],
+  "blocks": [
+    {"x":1625,"y":1803,"w":150,"h":14,"angle":0.13,"path":[{"x":-165,"y":32}],"start":0,"loop":false,"speed":"fast"}
+  ],
+  "conveyors": [
+    {"x":2640,"y":1600,"len":580,"angle":-0.1,"speed":"normal"}
+  ],
+  "ramps": [
+    {"x":90,"y":160,"len":200,"angle":1.5708,"surface":"normal"},
+    {"x":600,"y":375,"len":607,"angle":0.1489,"surface":"normal"},
+    {"x":1150,"y":450,"len":504,"angle":0.1194,"surface":"ice"},
+    {"x":1510,"y":600,"len":197,"angle":0.4182,"surface":"normal"},
+    {"x":1732,"y":555,"len":245,"angle":2.3735,"surface":"normal"},
+    {"x":1600,"y":700,"len":120,"angle":1.5708,"surface":"normal"},
+    {"x":1644,"y":700,"len":120,"angle":1.5708,"surface":"normal"},
+    {"x":2070,"y":1258,"len":574,"angle":0.2179,"surface":"normal"},
+    {"x":3090,"y":1610,"len":100,"angle":1.5708,"surface":"normal"},
+    {"x":2395,"y":1720,"len":1397,"angle":3.0412,"surface":"normal"},
+    {"x":1325,"y":1840,"len":454,"angle":3.009,"surface":"normal"},
+    {"x":110,"y":2070,"len":349,"angle":1.3397,"surface":"rubber"},
+    {"x":266,"y":2270,"len":240,"angle":0.2531,"surface":"normal"},
+    {"x":580,"y":2241,"len":173,"angle":-0.6296,"surface":"normal"},
+    {"x":382,"y":2360,"len":120,"angle":1.5708,"surface":"normal"},
+    {"x":512,"y":2358,"len":124,"angle":1.5708,"surface":"normal"},
+    {"x":412.5,"y":2441,"len":74,"angle":0.603,"surface":"normal"},
+    {"x":477.5,"y":2441,"len":81,"angle":2.5948,"surface":"normal"}
+  ],
+  "springs": [
+    {"x":820,"y":2140,"len":150,"angle":-0.2}
+  ],
+  "seesaws": [
+    {"x":2340,"y":1420,"len":280,"angle":-0.1}
+  ],
+  "pendulums": [
+    {"x":2250,"y":1130,"len":124,"angle":1.5708,"r":18}
+  ],
+  "winds": [
+    {"x":1830,"y":960,"w":500,"h":400,"angle":0,"strength":"strong"}
+  ],
+  "hazards": [
+    {"x":180,"y":640,"w":240,"h":16,"angle":0},
+    {"x":1680,"y":1320,"w":230,"h":16,"angle":0},
+    {"x":2320,"y":1668,"w":90,"h":14,"angle":0},
+    {"x":1625,"y":2000,"w":300,"h":16,"angle":0}
+  ]
+}

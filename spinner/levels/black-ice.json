@@ -1,0 +1,15 @@
+{
+  "name": "Black ice",
+  "scene": {"preset":"lakeshore","seed":1768962766},
+  "ball": {"x":100,"y":60},
+  "goal": {"x":130,"y":405},
+  "spinners": [
+    {"x":680,"y":300,"len":260,"angle":0,"speed":"normal","shape":"bar"}
+  ],
+  "ramps": [
+    {"x":290,"y":155,"len":478,"angle":0.2754,"surface":"ice"},
+    {"x":380,"y":421,"len":441,"angle":3.0916,"surface":"ice"},
+    {"x":860,"y":295,"len":290,"angle":1.5708,"surface":"normal"},
+    {"x":100,"y":410,"len":60,"angle":1.5708,"surface":"normal"}
+  ]
+}

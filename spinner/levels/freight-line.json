@@ -1,0 +1,9 @@
+{
+  "name": "Freight line",
+  "scene": {"preset":"falls","seed":1593270009,"time":"golden"},
+  "ball": {"x":558,"y":330},
+  "goal": {"x":301,"y":232},
+  "blocks": [
+    {"x":530,"y":370,"w":200,"h":46,"angle":-0.14,"path":[{"x":0,"y":-175},{"x":-180,"y":-148}],"start":0,"loop":false,"speed":"normal"}
+  ]
+}

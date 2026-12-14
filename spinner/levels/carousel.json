@@ -1,0 +1,9 @@
+{
+  "name": "Carousel",
+  "scene": {"preset":"cootes-paradise","seed":1328843315,"time":"dusk"},
+  "ball": {"x":410,"y":108},
+  "goal": {"x":250,"y":300,"path":[{"x":400,"y":0},{"x":400,"y":100},{"x":0,"y":100}],"start":0,"loop":true,"speed":"normal"},
+  "spinners": [
+    {"x":450,"y":130,"len":180,"angle":0,"speed":"normal","shape":"bar"}
+  ]
+}

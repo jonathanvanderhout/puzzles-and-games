@@ -1,0 +1,13 @@
+{
+  "name": "Zigzag",
+  "scene": {"preset":"old-town","seed":531233877,"time":"golden"},
+  "ball": {"x":150,"y":170},
+  "goal": {"x":850,"y":360},
+  "conveyors": [
+    {"x":300,"y":200,"len":400,"angle":0,"speed":"normal"},
+    {"x":600,"y":320,"len":400,"angle":3.1416,"speed":"normal"}
+  ],
+  "hazards": [
+    {"x":360,"y":440,"w":140,"h":16,"angle":0}
+  ]
+}

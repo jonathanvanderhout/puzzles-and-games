@@ -1,0 +1,15 @@
+{
+  "name": "Teeter",
+  "scene": {"preset":"kings-forest","seed":678433168,"time":"dusk"},
+  "ball": {"x":500,"y":128},
+  "goal": {"x":200,"y":420},
+  "spinners": [
+    {"x":450,"y":150,"len":220,"angle":0,"speed":"normal","shape":"bar"}
+  ],
+  "seesaws": [
+    {"x":450,"y":300,"len":300,"angle":0}
+  ],
+  "hazards": [
+    {"x":720,"y":444,"w":200,"h":16,"angle":0}
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "name": "Quick release",
+  "scene": {"preset":"old-town","seed":1558153168},
+  "ball": {"x":560,"y":55},
+  "goal": {"x":260,"y":323},
+  "spinners": [
+    {"x":535,"y":136,"len":195,"angle":0,"speed":"fast","shape":"bar"},
+    {"x":334,"y":285,"len":180,"angle":0.24,"speed":"slow","shape":"bar"}
+  ],
+  "blocks": [
+    {"x":410,"y":206,"w":54,"h":54,"angle":0,"path":[{"x":100,"y":60}],"start":0,"loop":false,"speed":"normal"}
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "name": "Turnstile",
+  "ball": {"x":90,"y":100},
+  "goal": {"x":820,"y":200},
+  "spinners": [
+    {"x":450,"y":290,"len":170,"angle":0.3,"speed":"normal","shape":"tri"}
+  ],
+  "ramps": [
+    {"x":220,"y":190,"len":349,"angle":0.4124,"surface":"normal"},
+    {"x":660,"y":245,"len":202,"angle":-0.1489,"surface":"normal"}
+  ]
+}

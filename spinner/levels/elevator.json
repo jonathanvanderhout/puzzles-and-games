@@ -1,0 +1,11 @@
+{
+  "name": "Elevator",
+  "scene": {"preset":"lakeshore","seed":369674167,"time":"golden"},
+  "ball": {"x":450,"y":40},
+  "goal": {"x":760,"y":250,"path":[{"x":-460,"y":0}],"start":0,"loop":false,"speed":"fast"},
+  "ramps": [
+    {"x":450,"y":430,"len":300,"angle":0,"surface":"rubber"},
+    {"x":300,"y":365,"len":130,"angle":1.5708,"surface":"normal"},
+    {"x":600,"y":365,"len":130,"angle":1.5708,"surface":"normal"}
+  ]
+}

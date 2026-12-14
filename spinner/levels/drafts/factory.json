@@ -1,0 +1,20 @@
+{
+  "name": "Factory",
+  "ball": {"x":110,"y":120},
+  "goal": {"x":820,"y":410},
+  "spinners": [
+    {"x":600,"y":270,"len":240,"angle":0,"speed":"normal","shape":"bar"}
+  ],
+  "blocks": [
+    {"x":760,"y":330,"w":30,"h":90,"angle":0,"path":[{"x":0,"y":-120}],"start":0,"loop":false,"speed":"normal"}
+  ],
+  "conveyors": [
+    {"x":250,"y":150,"len":340,"angle":0,"speed":"normal"}
+  ],
+  "flaps": [
+    {"x":470,"y":160,"len":80,"angle":1.5708,"side":-1}
+  ],
+  "hazards": [
+    {"x":450,"y":448,"w":600,"h":20,"angle":0}
+  ]
+}

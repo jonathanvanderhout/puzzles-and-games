@@ -1,0 +1,12 @@
+{
+  "name": "Skyhook",
+  "scene": {"preset":"lakeshore","seed":1025042833,"time":"dusk"},
+  "ball": {"x":255,"y":325},
+  "goal": {"x":565,"y":264},
+  "spinners": [
+    {"x":459,"y":200,"len":195,"angle":0,"speed":"normal","shape":"bar"}
+  ],
+  "blocks": [
+    {"x":285,"y":370,"w":160,"h":44,"angle":0.15,"path":[{"x":0,"y":-213},{"x":85,"y":-213}],"start":0,"loop":false,"speed":"normal"}
+  ]
+}

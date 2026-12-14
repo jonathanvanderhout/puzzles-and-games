@@ -1,0 +1,15 @@
+{
+  "name": "Drawbridge",
+  "scene": {"preset":"bruce-trail","seed":1767991402,"time":"morning"},
+  "ball": {"x":220,"y":65},
+  "goal": {"x":651,"y":304},
+  "spinners": [
+    {"x":270,"y":151,"len":200,"angle":0,"speed":"slow","shape":"bar"}
+  ],
+  "blocks": [
+    {"x":427,"y":192,"w":40,"h":155,"angle":0,"path":[{"x":0,"y":-110}],"start":0,"loop":false,"speed":"normal"}
+  ],
+  "ramps": [
+    {"x":479,"y":270,"len":285,"angle":0.19,"surface":"normal"}
+  ]
+}

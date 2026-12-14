@@ -1,0 +1,9 @@
+{
+  "name": "First turn",
+  "scene": {"preset":"dundas-peak","seed":1819226907},
+  "ball": {"x":180,"y":130},
+  "goal": {"x":348,"y":315},
+  "spinners": [
+    {"x":220,"y":235,"len":250,"angle":0,"speed":"normal","shape":"bar"}
+  ]
+}

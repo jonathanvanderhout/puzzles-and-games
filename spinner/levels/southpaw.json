@@ -1,0 +1,12 @@
+{
+  "name": "Southpaw",
+  "scene": {"preset":"kings-forest","seed":1078371086,"time":"dusk"},
+  "ball": {"x":705,"y":65},
+  "goal": {"x":354,"y":355},
+  "spinners": [
+    {"x":510,"y":230,"len":220,"angle":0,"speed":"normal","shape":"bar"}
+  ],
+  "ramps": [
+    {"x":670,"y":145,"len":180,"angle":-0.24,"surface":"normal"}
+  ]
+}

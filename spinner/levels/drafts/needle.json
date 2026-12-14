@@ -1,0 +1,16 @@
+{
+  "name": "Needle",
+  "ball": {"x":160,"y":183},
+  "goal": {"x":800,"y":345},
+  "spinners": [
+    {"x":200,"y":200,"len":220,"angle":0,"speed":"normal","shape":"bar"}
+  ],
+  "ramps": [
+    {"x":700,"y":345,"len":284,"angle":0.1767,"surface":"normal"}
+  ],
+  "hazards": [
+    {"x":520,"y":115,"w":20,"h":230,"angle":0},
+    {"x":520,"y":385,"w":20,"h":150,"angle":0},
+    {"x":450,"y":452,"w":900,"h":16,"angle":0}
+  ]
+}

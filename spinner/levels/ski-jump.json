@@ -1,0 +1,23 @@
+{
+  "name": "Ski jump",
+  "size": {"w":1900,"h":1000},
+  "scene": {"preset":"lakeshore","seed":1091496361},
+  "ball": {"x":280,"y":930},
+  "goal": {"x":1700,"y":935},
+  "spinners": [
+    {"x":1090,"y":660,"len":180,"angle":0,"speed":"slow","shape":"bar"}
+  ],
+  "blocks": [
+    {"x":245,"y":960,"w":142,"h":16,"angle":0.1,"path":[{"x":0,"y":-560}],"start":0,"loop":false,"speed":"fast"}
+  ],
+  "ramps": [
+    {"x":170,"y":640,"len":680,"angle":1.5708,"surface":"normal"},
+    {"x":320,"y":725,"len":510,"angle":1.5708,"surface":"normal"},
+    {"x":666,"y":565,"len":689,"angle":0.2492,"surface":"normal"},
+    {"x":1580,"y":922.5,"len":236,"angle":0.3687,"surface":"normal"},
+    {"x":1796,"y":762.5,"len":438,"angle":1.964,"surface":"normal"}
+  ],
+  "hazards": [
+    {"x":1230,"y":990,"w":460,"h":16,"angle":0}
+  ]
+}

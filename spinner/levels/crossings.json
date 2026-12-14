@@ -1,0 +1,40 @@
+{
+  "name": "Crossings",
+  "size": {"w":1200,"h":1710},
+  "scene": {"preset":"cootes-paradise","seed":1175305610},
+  "ball": {"x":150,"y":178},
+  "goal": {"x":160,"y":1609.4},
+  "blocks": [
+    {"x":880.8,"y":354.2,"w":70,"h":12,"angle":0.2,"path":[{"x":84,"y":17}],"start":0,"loop":false,"speed":"double"},
+    {"x":994.7,"y":474.2,"w":70,"h":12,"angle":-0.2,"path":[{"x":84,"y":-17}],"start":0,"loop":false,"speed":"double"},
+    {"x":598.4,"y":803.9,"w":70,"h":12,"angle":0.2,"path":[{"x":84,"y":17}],"start":0,"loop":false,"speed":"double"},
+    {"x":1014.6,"y":970.1,"w":70,"h":12,"angle":-0.2,"path":[{"x":84,"y":-17}],"start":0,"loop":false,"speed":"double"},
+    {"x":419.5,"y":1267.6,"w":70,"h":12,"angle":0.2,"path":[{"x":84,"y":17}],"start":0,"loop":false,"speed":"normal"}
+  ],
+  "ramps": [
+    {"x":526.4,"y":282.4,"len":829,"angle":0.2,"surface":"normal"},
+    {"x":1038.4,"y":386.2,"len":85,"angle":0.2,"surface":"normal"},
+    {"x":1120,"y":342.3,"len":405,"angle":1.5708,"surface":"normal"},
+    {"x":1070.4,"y":458.8,"len":89,"angle":2.9416,"surface":"normal"},
+    {"x":541.4,"y":566.1,"len":860,"angle":2.9416,"surface":"normal"},
+    {"x":80,"y":595.7,"len":411,"angle":1.5708,"surface":"normal"},
+    {"x":368.2,"y":757.2,"len":576,"angle":0.2,"surface":"normal"},
+    {"x":897.2,"y":864.4,"len":373,"angle":0.2,"surface":"normal"},
+    {"x":1120,"y":845.7,"len":411,"angle":1.5708,"surface":"normal"},
+    {"x":1080.3,"y":956.8,"len":69,"angle":2.9416,"surface":"normal"},
+    {"x":551.3,"y":1064.1,"len":880,"angle":2.9416,"surface":"normal"},
+    {"x":80,"y":1095.7,"len":411,"angle":1.5708,"surface":"normal"},
+    {"x":278.7,"y":1239.1,"len":393,"angle":0.2,"surface":"normal"},
+    {"x":807.7,"y":1346.3,"len":556,"angle":0.2,"surface":"normal"},
+    {"x":1120,"y":1345.7,"len":411,"angle":1.5708,"surface":"normal"},
+    {"x":617,"y":1550.7,"len":1014,"angle":2.9416,"surface":"normal"},
+    {"x":80,"y":1595.7,"len":411,"angle":1.5708,"surface":"normal"}
+  ],
+  "hazards": [
+    {"x":964.8,"y":431.2,"w":104,"h":14,"angle":0},
+    {"x":994.7,"y":534.2,"w":104,"h":14,"angle":0},
+    {"x":682.4,"y":880.9,"w":104,"h":14,"angle":0},
+    {"x":1014.6,"y":1030.1,"w":104,"h":14,"angle":0},
+    {"x":503.5,"y":1344.6,"w":104,"h":14,"angle":0}
+  ]
+}

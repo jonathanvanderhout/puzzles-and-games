@@ -1,0 +1,12 @@
+{
+  "name": "Runway",
+  "scene": {"preset":"old-town","seed":267268465,"time":"morning"},
+  "ball": {"x":186,"y":60},
+  "goal": {"x":560,"y":340},
+  "spinners": [
+    {"x":240,"y":190,"len":195,"angle":0,"speed":"normal","shape":"bar"}
+  ],
+  "ramps": [
+    {"x":416,"y":265,"len":205,"angle":0.18,"surface":"normal"}
+  ]
+}

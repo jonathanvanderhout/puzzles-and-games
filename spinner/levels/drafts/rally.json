@@ -1,0 +1,9 @@
+{
+  "name": "Rally",
+  "ball": {"x":600,"y":200},
+  "goal": {"x":760,"y":110},
+  "flippers": [
+    {"x":660,"y":360,"len":126,"angle":2.8198,"swing":0.9,"speed":"normal","at":0},
+    {"x":240,"y":360,"len":126,"angle":-0.5782,"swing":0.9,"speed":"normal","at":1}
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "name": "Counterweight",
+  "scene": {"preset":"dundas-peak","seed":591905951,"time":"golden"},
+  "ball": {"x":645,"y":58},
+  "goal": {"x":295,"y":372},
+  "spinners": [
+    {"x":595,"y":150,"len":218,"angle":0,"speed":"normal","shape":"bar"},
+    {"x":354,"y":310,"len":195,"angle":0.2,"speed":"fast","shape":"bar"}
+  ],
+  "blocks": [
+    {"x":482,"y":230,"w":106,"h":30,"angle":0,"path":[{"x":-85,"y":0}],"start":0,"loop":false,"speed":"normal"}
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "name": "Clockwork",
+  "scene": {"preset":"kings-forest","seed":668539128},
+  "ball": {"x":172,"y":50},
+  "goal": {"x":732,"y":391},
+  "spinners": [
+    {"x":211,"y":140,"len":197,"angle":0,"speed":"slow","shape":"bar"},
+    {"x":386,"y":213,"len":192,"angle":0.15,"speed":"fast","shape":"bar"},
+    {"x":670,"y":326,"len":193,"angle":0,"speed":"normal","shape":"bar"}
+  ],
+  "blocks": [
+    {"x":519,"y":273,"w":120,"h":36,"angle":0,"path":[{"x":52,"y":-30},{"x":52,"y":42}],"start":0,"loop":false,"speed":"normal"},
+    {"x":614,"y":252,"w":30,"h":115,"angle":0,"path":[{"x":0,"y":-128}],"start":0,"loop":false,"speed":"fast"}
+  ]
+}

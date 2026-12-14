@@ -1,0 +1,17 @@
+{
+  "name": "Twin locks",
+  "scene": {"preset":"bruce-trail","seed":1245120370},
+  "ball": {"x":165,"y":60},
+  "goal": {"x":740,"y":299},
+  "spinners": [
+    {"x":400,"y":193,"len":201,"angle":0,"speed":"slow","shape":"bar"}
+  ],
+  "blocks": [
+    {"x":295,"y":110,"w":32,"h":110,"angle":0,"path":[{"x":0,"y":-105}],"start":0,"loop":false,"speed":"fast"},
+    {"x":543,"y":204,"w":32,"h":108,"angle":0,"path":[{"x":0,"y":-126}],"start":0,"loop":false,"speed":"fast"}
+  ],
+  "ramps": [
+    {"x":226,"y":130,"len":200,"angle":0.23,"surface":"normal"},
+    {"x":605,"y":267,"len":240,"angle":0.19,"surface":"normal"}
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "name": "Double time",
+  "ball": {"x":560,"y":263},
+  "goal": {"x":170,"y":120},
+  "spinners": [
+    {"x":420,"y":280,"len":300,"angle":0,"speed":"double","shape":"bar"}
+  ]
+}

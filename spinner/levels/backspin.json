@@ -1,0 +1,13 @@
+{
+  "name": "Backspin",
+  "scene": {"preset":"dundas-peak","seed":687538378},
+  "ball": {"x":690,"y":38},
+  "goal": {"x":281,"y":285},
+  "spinners": [
+    {"x":670,"y":130,"len":180,"angle":0,"speed":"normal","shape":"bar"},
+    {"x":355,"y":250,"len":170,"angle":0,"speed":"normal","shape":"bar"}
+  ],
+  "springs": [
+    {"x":515,"y":285,"len":150,"angle":-0.28}
+  ]
+}

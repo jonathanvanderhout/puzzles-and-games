@@ -1,0 +1,20 @@
+{
+  "name": "spinner",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node tools/dev.mjs",
+    "dev:web": "vite",
+    "build": "vite build",
+    "check": "node tools/check-levels.mjs",
+    "test:api": "cd api && ./venv/bin/pytest -q"
+  },
+  "dependencies": {
+    "@dimforge/rapier2d-compat": "^0.14.0",
+    "@fontsource-variable/fraunces": "^5.3.2",
+    "@fontsource-variable/source-sans-3": "^5.3.2"
+  },
+  "devDependencies": {
+    "vite": "^6.0.0"
+  }
+}

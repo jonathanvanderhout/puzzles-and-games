@@ -1,0 +1,15 @@
+{
+  "name": "Ferry",
+  "ball": {"x":120,"y":300},
+  "goal": {"x":830,"y":306},
+  "blocks": [
+    {"x":220,"y":335,"w":110,"h":20,"angle":0,"path":[{"x":200,"y":-120},{"x":445,"y":0}],"start":0,"loop":false,"speed":"normal"}
+  ],
+  "ramps": [
+    {"x":100,"y":311,"len":122,"angle":0.1813,"surface":"normal"},
+    {"x":795,"y":325,"len":151,"angle":0.0931,"surface":"normal"}
+  ],
+  "hazards": [
+    {"x":450,"y":448,"w":900,"h":20,"angle":0}
+  ]
+}

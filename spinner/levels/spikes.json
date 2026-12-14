@@ -1,0 +1,16 @@
+{
+  "name": "Spikes",
+  "scene": {"preset":"falls","seed":439106706,"time":"dusk"},
+  "ball": {"x":150,"y":235},
+  "goal": {"x":800,"y":225},
+  "spinners": [
+    {"x":200,"y":250,"len":220,"angle":0,"speed":"normal","shape":"bar"},
+    {"x":420,"y":250,"len":200,"angle":0,"speed":"normal","shape":"bar"}
+  ],
+  "ramps": [
+    {"x":695,"y":255,"len":330,"angle":0,"surface":"normal"}
+  ],
+  "hazards": [
+    {"x":450,"y":448,"w":900,"h":20,"angle":0}
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "name": "Viaduct",
+  "scene": {"preset":"bruce-trail","seed":116442551,"time":"golden"},
+  "ball": {"x":190,"y":40},
+  "goal": {"x":761,"y":368},
+  "spinners": [
+    {"x":220,"y":125,"len":170,"angle":0,"speed":"normal","shape":"bar"},
+    {"x":535,"y":285,"len":180,"angle":0,"speed":"normal","shape":"bar"}
+  ],
+  "ramps": [
+    {"x":372,"y":209,"len":185,"angle":0.22,"surface":"normal"},
+    {"x":671,"y":347,"len":130,"angle":0.12,"surface":"normal"}
+  ]
+}

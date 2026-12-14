@@ -1,0 +1,17 @@
+{
+  "name": "Stepping stones",
+  "ball": {"x":80,"y":235},
+  "goal": {"x":800,"y":225},
+  "blocks": [
+    {"x":230,"y":340,"w":100,"h":18,"angle":0,"path":[{"x":0,"y":-70}],"start":0,"loop":false,"speed":"normal"},
+    {"x":400,"y":260,"w":100,"h":18,"angle":0,"path":[{"x":0,"y":80}],"start":0,"loop":false,"speed":"normal"},
+    {"x":570,"y":340,"w":100,"h":18,"angle":0,"path":[{"x":0,"y":-80}],"start":0,"loop":false,"speed":"normal"}
+  ],
+  "ramps": [
+    {"x":100,"y":253.5,"len":121,"angle":0.1407,"surface":"normal"},
+    {"x":795,"y":255,"len":150,"angle":0,"surface":"normal"}
+  ],
+  "hazards": [
+    {"x":450,"y":452,"w":900,"h":16,"angle":0}
+  ]
+}

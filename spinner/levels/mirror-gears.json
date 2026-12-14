@@ -1,0 +1,10 @@
+{
+  "name": "Mirror gears",
+  "scene": {"preset":"old-town","seed":1507539247},
+  "ball": {"x":320,"y":54},
+  "goal": {"x":275,"y":375},
+  "spinners": [
+    {"x":345,"y":132,"len":215,"angle":0,"speed":"normal","shape":"bar"},
+    {"x":457,"y":252,"len":240,"angle":0,"speed":"fast","shape":"bar"}
+  ]
+}

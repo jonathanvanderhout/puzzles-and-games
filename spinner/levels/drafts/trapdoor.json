@@ -1,0 +1,19 @@
+{
+  "name": "Trapdoor",
+  "ball": {"x":450,"y":60},
+  "goal": {"x":450,"y":420},
+  "spinners": [
+    {"x":450,"y":330,"len":240,"angle":0,"speed":"normal","shape":"bar"}
+  ],
+  "blocks": [
+    {"x":450,"y":230,"w":90,"h":16,"angle":0,"path":[{"x":140,"y":0}],"start":0,"loop":false,"speed":"normal"}
+  ],
+  "ramps": [
+    {"x":362.5,"y":175,"len":135,"angle":0.3805,"surface":"normal"},
+    {"x":537.5,"y":175,"len":135,"angle":2.7611,"surface":"normal"}
+  ],
+  "hazards": [
+    {"x":160,"y":452,"w":320,"h":16,"angle":0},
+    {"x":740,"y":452,"w":320,"h":16,"angle":0}
+  ]
+}

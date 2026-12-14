@@ -1,0 +1,19 @@
+{
+  "name": "Chimney",
+  "scene": {"preset":"dundas-peak","seed":833133588},
+  "ball": {"x":150,"y":120},
+  "goal": {"x":601,"y":88},
+  "spinners": [
+    {"x":200,"y":150,"len":200,"angle":0,"speed":"normal","shape":"bar"}
+  ],
+  "ramps": [
+    {"x":410,"y":305,"len":246,"angle":0.4636,"surface":"normal"},
+    {"x":530,"y":206,"len":228,"angle":1.5708,"surface":"normal"},
+    {"x":672,"y":266,"len":348,"angle":1.5708,"surface":"normal"},
+    {"x":564.5,"y":75,"len":81,"angle":-0.4359,"surface":"normal"},
+    {"x":637.5,"y":75,"len":81,"angle":0.4359,"surface":"normal"}
+  ],
+  "winds": [
+    {"x":600,"y":260,"w":400,"h":136,"angle":-1.5708,"strength":"strong"}
+  ]
+}

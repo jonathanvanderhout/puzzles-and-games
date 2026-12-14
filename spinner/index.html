@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#faf3e5" />
+    <title>Spinner</title>
+    <meta name="description" content="A new level every day. Hold A or D to turn the board and roll the ball home. Fewer attempts, more stars." />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%227%22 fill=%22%23203a36%22/%3E%3Crect x=%224%22 y=%2214%22 width=%2224%22 height=%224%22 rx=%221%22 fill=%22%23bdd996%22 transform=%22rotate(-20 16 16)%22/%3E%3Ccircle cx=%2216%22 cy=%2216%22 r=%224%22 fill=%22%23ede7d3%22/%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="./src/style.css" />
+  </head>
+  <body data-view="today">
+    <div id="app">
+      <header id="appbar">
+        <button id="barBack" class="icon" aria-label="Back"></button>
+        <a id="brand" href="#today">Spinner</a>
+        <div id="barTitle"><span id="barLabel"></span><span id="barSub"></span></div>
+        <nav id="tabs" class="tabs-top" aria-label="Sections"></nav>
+        <div id="barRight">
+          <span id="editActions" class="group">
+            <button id="undoBtn" class="icon" aria-label="Undo (Ctrl+Z)" title="Undo (Ctrl+Z)"></button>
+            <button id="redoBtn" class="icon" aria-label="Redo (Ctrl+Shift+Z)" title="Redo (Ctrl+Shift+Z)"></button>
+            <button id="testBtn" class="pri" title="Play it right here (T)"><span id="testBtnIcon"></span><span id="testBtnLbl">Test</span></button>
+          </span>
+          <span id="zoomActions" class="group">
+            <button id="zoomBtn" class="zoomBtn" title="Camera: close, wide or the whole level (Z)"><span id="zoomIcon"></span><span id="zoomLbl">Close</span></button>
+          </span>
+          <span id="playActions" class="group">
+            <button id="restartBtn" class="icon" aria-label="Restart (R)" title="Restart (R): counts as an attempt if you've started"></button>
+          </span>
+          <a id="totals" href="#you" title="Your stars and hearts"><span id="starTotal" class="stars">★ 0</span><span id="heartTotal" class="hearts" hidden>♥ 0</span></a>
+          <button id="muteBtn" class="icon" aria-label="Sound"></button>
+        </div>
+      </header>
+
+      <main id="views">
+        <!-- TODAY -->
+        <section id="today" class="view">
+          <div class="col">
+            <p class="kicker" id="todayKicker"></p>
+            <button id="todayCard" class="thumbCard" aria-label="Play today's level"><canvas></canvas><span class="mark" id="todayMark"></span></button>
+            <h1 id="todayName"></h1>
+            <p id="todayStatus" class="status"></p>
+            <button id="todayPlay" class="pri big">Play</button>
+            <p id="todayReset" class="fine center"></p>
+            <div id="catchup" class="panel" hidden>
+              <div><b>Catch up</b><small id="catchupSub"></small></div>
+              <button id="catchupBtn">Play next</button>
+            </div>
+            <div class="fine howto">
+              <h3>How it works</h3>
+              <p>Hold <kbd>D</kbd> to turn everything clockwise, <kbd>A</kbd> to turn it back. On a phone, hold the right or left half of the screen. Roll the ball into the blue goal.</p>
+              <p>Every attempt counts, and your count starts fresh each day at midnight New York time. Win on your first attempt of the day for ★★★, within five for ★★, any time for ★. A level keeps its best day, so you can come back tomorrow and improve it.</p>
+            </div>
+            <p id="offline" class="fine center" hidden>Can't reach the server. You can still play, but nothing is recorded.</p>
+          </div>
+        </section>
+
+        <!-- ARCHIVE -->
+        <section id="archive" class="view">
+          <div class="wide">
+            <div class="head">
+              <h2>Every level so far</h2>
+              <div id="archiveFilter" class="seg compact">
+                <button data-f="all">All</button><button data-f="todo">Not beaten</button><button data-f="improve">Under ★★★</button>
+              </div>
+            </div>
+            <p id="archiveNote" class="summary"></p>
+            <p id="archiveDev" class="devNote" hidden>Dev server: upcoming levels are shown too, with Edit and ordering.</p>
+            <div id="archiveGrid" class="grid"></div>
+          </div>
+        </section>
+
+        <!-- COMMUNITY -->
+        <section id="community" class="view">
+          <div class="wide">
+            <div class="head">
+              <h2>Community levels</h2>
+              <div id="communitySort" class="seg compact">
+                <button data-s="new">New</button><button data-s="hearts">Most hearts</button><button data-s="mine">Mine</button>
+              </div>
+            </div>
+            <p class="fine">Made by players. They don't earn stars, but you can give a heart to the ones you like once you've beaten them. Make your own in <a href="#make">Make</a>.</p>
+            <div id="communityGrid" class="grid"></div>
+            <div class="center"><button id="communityMore" hidden>Load more</button></div>
+          </div>
+        </section>
+
+        <!-- YOU -->
+        <section id="you" class="view">
+          <div class="wide">
+            <div class="head">
+              <h2 id="youName"></h2>
+              <button id="youRename" class="small">Rename</button>
+            </div>
+            <p id="youId" class="fine mono"></p>
+            <div id="youTiles" class="tiles"></div>
+            <div id="marblesBox">
+              <h3 class="sub">Marbles</h3>
+              <p id="marbleNote" class="fine"></p>
+              <div id="marbleGrid" class="marbles"></div>
+              <div id="marblePanel" hidden></div>
+              <p id="marbleOdds" class="fine"></p>
+            </div>
+            <h3 class="sub">Your levels</h3>
+            <div id="yoursGrid" class="grid"></div>
+            <h3 class="sub">History</h3>
+            <div id="history"></div>
+            <div class="center"><button id="historyMore" hidden>Older</button></div>
+            <p class="fine">Your player key lives in this browser. Clearing site data starts a fresh player.</p>
+          </div>
+        </section>
+
+        <!-- PLAY -->
+        <section id="play" class="view">
+          <p id="playBanner" hidden></p>
+          <div id="playArea">
+            <canvas id="playCanvas" aria-label="Spinner board"></canvas>
+            <div id="badge" class="badge" hidden></div>
+            <div id="msg" hidden>
+              <div class="msgCard">
+                <div id="msgStars" class="bigStars"></div>
+                <h2 id="msgTitle"></h2>
+                <p id="msgSub"></p>
+                <div id="msgStats"></div>
+                <div id="msgDrop" hidden></div>
+                <div id="msgActions"></div>
+                <div id="msgMore"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- MAKE -->
+        <section id="edit" class="view">
+          <div id="edStage">
+            <div id="edCanvasWrap">
+              <canvas id="edCanvas" aria-label="Level editor board"></canvas>
+              <canvas id="edTestCanvas" aria-label="Test play"></canvas>
+              <div id="edBadge" class="badge" hidden></div>
+            </div>
+            <p id="edTestNote" class="fine"></p>
+          </div>
+          <aside id="edPanel">
+            <section>
+              <h2>Level</h2>
+              <input id="edName" placeholder="Level name" maxlength="45" aria-label="Level name" />
+              <p id="edBeaten" class="fine"></p>
+              <div class="row sizeRow">
+                <span id="edSize" class="fine mono"></span>
+                <button id="edFit" class="small" title="Show the whole level (F). Scroll to zoom, drag empty space to pan.">Fit view</button>
+              </div>
+              <div class="row sceneRow">
+                <label class="fine" for="edSnapAngle">Snap</label>
+                <select id="edSnapAngle" aria-label="Angle snap" title="Angle steps when turning or dragging an end. Hold Alt to skip snapping.">
+                  <option value="15">15°</option>
+                  <option value="5">5°</option>
+                  <option value="1">1°</option>
+                  <option value="0">Free angle</option>
+                </select>
+                <select id="edSnapGrid" aria-label="Grid snap" title="Grid for positions and lengths. Hold Alt to skip snapping.">
+                  <option value="10">10 px grid</option>
+                  <option value="5">5 px grid</option>
+                  <option value="1">1 px grid</option>
+                </select>
+              </div>
+              <div class="row sceneRow">
+                <label class="fine" for="edScreen">What players see first</label>
+                <select id="edScreen" title="Outline what the play camera shows when the level starts, on a typical screen">
+                  <option value="">Off</option>
+                  <option value="desktop">Desktop (1440 × 900)</option>
+                  <option value="laptop">Small laptop (1280 × 720)</option>
+                  <option value="phone">Phone (390 × 844)</option>
+                  <option value="sideways">Phone sideways (844 × 390)</option>
+                </select>
+              </div>
+              <p id="edScreenNote" class="fine"></p>
+              <div class="row sceneRow">
+                <label class="fine" for="edScene">Scenery</label>
+                <select id="edScene" aria-label="Place"></select>
+                <select id="edTime" aria-label="Time of day"></select>
+                <button id="edSceneShuffle" class="small" title="Another view of the same place">Shuffle</button>
+              </div>
+            </section>
+
+            <section class="editOnly">
+              <h2>Add</h2>
+              <div id="edTools" class="toolGrid"></div>
+            </section>
+
+            <section id="edSel" class="editOnly" hidden>
+              <h2 id="edSelTitle"></h2>
+              <p id="edSelBlurb" class="fine"></p>
+              <div id="edProps"></div>
+              <p id="edReadout" class="fine mono"></p>
+              <div class="row">
+                <button id="edDup" class="small" title="Ctrl+D">Duplicate</button>
+                <button id="edMirrorCopy" class="small" title="Shift+H">Mirrored copy</button>
+                <button id="edDel" class="small danger" title="Delete">Delete</button>
+              </div>
+            </section>
+
+            <section>
+              <h2>Checks</h2>
+              <ul id="edChecks"></ul>
+              <div class="row">
+                <button id="edSolve" class="small">Find a solution</button>
+                <button id="edWatchSolve" class="small" hidden>Watch it</button>
+              </div>
+              <p id="edSolveOut" class="fine"></p>
+            </section>
+
+            <section>
+              <h2>File</h2>
+              <p id="edSource" class="fine"></p>
+              <div class="row wrap">
+                <button id="edSave" class="small">Save</button>
+                <button id="edPublish" class="small pri">Publish to community</button>
+              </div>
+              <div class="row wrap">
+                <button id="edShare" class="small">Copy link</button>
+                <button id="edOpen" class="small">Open…</button>
+                <button id="edNew" class="small">New</button>
+              </div>
+              <div id="edDev" class="devBox" hidden>
+                <button id="edSaveOfficial" class="small"></button>
+                <p id="edDevNote" class="fine mono"></p>
+              </div>
+              <p id="edFileMsg" class="fine" role="status"></p>
+            </section>
+
+            <details class="fine keys">
+              <summary>Shortcuts</summary>
+              <p>
+                <kbd>T</kbd> test / back to editing · <kbd>Del</kbd> delete · <kbd>Ctrl</kbd>+<kbd>D</kbd> duplicate ·
+                <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo · <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> redo · arrows nudge (<kbd>Shift</kbd> ×10) ·
+                <kbd>A</kbd>/<kbd>D</kbd> turn the selection (15° steps) · <kbd>H</kbd> mirror · <kbd>Shift</kbd>+<kbd>H</kbd> mirrored copy · <kbd>Shift</kbd>+click or <kbd>Shift</kbd>+drag selects several · <kbd>Ctrl</kbd>+<kbd>A</kbd> all · <kbd>1</kbd>–<kbd>9</kbd> add a piece ·
+                <kbd>Ctrl</kbd>+<kbd>S</kbd> save · <kbd>Esc</kbd> deselect · hold <kbd>Alt</kbd> while dragging to skip snapping
+              </p>
+            </details>
+          </aside>
+        </section>
+      </main>
+
+      <nav id="tabbar" class="tabs-bottom" aria-label="Sections"></nav>
+    </div>
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>

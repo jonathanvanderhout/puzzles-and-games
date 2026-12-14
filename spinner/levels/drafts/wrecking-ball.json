@@ -1,0 +1,11 @@
+{
+  "name": "Wrecking ball",
+  "ball": {"x":450,"y":225},
+  "goal": {"x":800,"y":330},
+  "spinners": [
+    {"x":450,"y":250,"len":220,"angle":0,"speed":"normal","shape":"bar"}
+  ],
+  "pendulums": [
+    {"x":450,"y":30,"len":200,"angle":0.4,"r":20}
+  ]
+}

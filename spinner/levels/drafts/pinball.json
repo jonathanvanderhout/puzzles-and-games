@@ -1,0 +1,18 @@
+{
+  "name": "Pinball",
+  "ball": {"x":455,"y":40},
+  "goal": {"x":170,"y":110},
+  "flippers": [
+    {"x":250,"y":380,"len":143,"angle":-0.6889,"swing":0.9,"speed":"normal","at":1},
+    {"x":650,"y":380,"len":143,"angle":2.9305,"swing":0.9,"speed":"normal","at":0}
+  ],
+  "ramps": [
+    {"x":155,"y":215,"len":354,"angle":1.0692,"surface":"normal"},
+    {"x":745,"y":215,"len":354,"angle":2.0724,"surface":"normal"}
+  ],
+  "bumpers": [
+    {"x":450,"y":170,"r":24},
+    {"x":330,"y":240,"r":18},
+    {"x":570,"y":240,"r":18}
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "name": "Moving target",
+  "scene": {"preset":"bruce-trail","seed":2118185903},
+  "ball": {"x":120,"y":120},
+  "goal": {"x":300,"y":405,"path":[{"x":500,"y":0}],"start":0,"loop":false,"speed":"normal"},
+  "ramps": [
+    {"x":260,"y":205,"len":376,"angle":0.2965,"surface":"normal"}
+  ]
+}

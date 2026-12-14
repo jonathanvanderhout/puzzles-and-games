@@ -1,0 +1,12 @@
+{
+  "name": "Flick",
+  "scene": {"preset":"kings-forest","seed":633831352},
+  "ball": {"x":760,"y":60},
+  "goal": {"x":330,"y":150},
+  "flippers": [
+    {"x":600,"y":300,"len":138,"angle":2.8083,"swing":1,"speed":"normal","at":0}
+  ],
+  "ramps": [
+    {"x":710,"y":150,"len":197,"angle":2.7234,"surface":"normal"}
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "name": "Grand tour",
+  "scene": {"preset":"falls","seed":1081943938,"time":"dusk"},
+  "ball": {"x":136,"y":30},
+  "goal": {"x":737,"y":345},
+  "spinners": [
+    {"x":304,"y":156,"len":180,"angle":0,"speed":"normal","shape":"bar"},
+    {"x":640,"y":240,"len":190,"angle":0,"speed":"normal","shape":"bar"}
+  ],
+  "ramps": [
+    {"x":150,"y":94,"len":150,"angle":0.24,"surface":"normal"}
+  ],
+  "springs": [
+    {"x":478,"y":300,"len":175,"angle":0.27}
+  ]
+}

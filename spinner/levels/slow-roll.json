@@ -1,0 +1,12 @@
+{
+  "name": "Slow roll",
+  "scene": {"preset":"kings-forest","seed":460780208,"time":"golden"},
+  "ball": {"x":245,"y":55},
+  "goal": {"x":607,"y":344},
+  "spinners": [
+    {"x":300,"y":160,"len":245,"angle":0,"speed":"slow","shape":"bar"}
+  ],
+  "ramps": [
+    {"x":475,"y":257,"len":170,"angle":0.22,"surface":"normal"}
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "name": "Bucket brigade",
+  "ball": {"x":180,"y":60},
+  "goal": {"x":640,"y":420},
+  "spinners": [
+    {"x":180,"y":160,"len":140,"angle":0,"speed":"normal","shape":"cup"},
+    {"x":330,"y":260,"len":140,"angle":0,"speed":"normal","shape":"cup"},
+    {"x":480,"y":360,"len":140,"angle":0,"speed":"normal","shape":"cup"}
+  ]
+}

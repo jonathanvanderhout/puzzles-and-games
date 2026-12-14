@@ -1,0 +1,12 @@
+{
+  "name": "Ice rink",
+  "scene": {"preset":"lakeshore","seed":1366330397,"time":"morning"},
+  "ball": {"x":110,"y":80},
+  "goal": {"x":400,"y":380},
+  "spinners": [
+    {"x":600,"y":320,"len":260,"angle":0,"speed":"normal","shape":"bar"}
+  ],
+  "ramps": [
+    {"x":235,"y":175,"len":362,"angle":0.4266,"surface":"ice"}
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "name": "Escalator",
+  "scene": {"preset":"dundas-peak","seed":787787899},
+  "ball": {"x":170,"y":380},
+  "goal": {"x":800,"y":300},
+  "blocks": [
+    {"x":650,"y":180,"w":30,"h":60,"angle":0,"path":[{"x":0,"y":65}],"start":0,"loop":false,"speed":"normal"}
+  ],
+  "conveyors": [
+    {"x":320,"y":340,"len":431,"angle":-0.3805,"speed":"normal"}
+  ],
+  "ramps": [
+    {"x":655,"y":267.5,"len":233,"angle":0.151,"surface":"normal"}
+  ]
+}

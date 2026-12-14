@@ -1,0 +1,14 @@
+{
+  "name": "Swing set",
+  "ball": {"x":150,"y":360},
+  "goal": {"x":760,"y":130},
+  "flippers": [
+    {"x":110,"y":400,"len":153,"angle":-0.6026,"swing":0.8,"speed":"normal","at":1}
+  ],
+  "ramps": [
+    {"x":750,"y":170,"len":221,"angle":-0.0907,"surface":"normal"}
+  ],
+  "pendulums": [
+    {"x":450,"y":60,"len":220,"angle":1.5708,"r":26}
+  ]
+}

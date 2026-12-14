@@ -1,0 +1,15 @@
+{
+  "name": "High jump",
+  "scene": {"preset":"cootes-paradise","seed":880657052},
+  "ball": {"x":218,"y":42},
+  "goal": {"x":555,"y":201},
+  "spinners": [
+    {"x":437,"y":215,"len":195,"angle":0.2,"speed":"fast","shape":"bar"}
+  ],
+  "blocks": [
+    {"x":367,"y":121,"w":38,"h":140,"angle":0,"path":[{"x":0,"y":171}],"start":0,"loop":false,"speed":"fast"}
+  ],
+  "springs": [
+    {"x":234,"y":258,"len":150,"angle":0.31}
+  ]
+}

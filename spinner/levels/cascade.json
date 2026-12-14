@@ -1,0 +1,12 @@
+{
+  "name": "Cascade",
+  "scene": {"preset":"falls","seed":170209365},
+  "ball": {"x":145,"y":42},
+  "goal": {"x":720,"y":405},
+  "spinners": [
+    {"x":197,"y":128,"len":220,"angle":0,"speed":"normal","shape":"bar"},
+    {"x":381,"y":214,"len":210,"angle":0,"speed":"normal","shape":"bar"},
+    {"x":560,"y":300,"len":220,"angle":0,"speed":"normal","shape":"bar"},
+    {"x":680,"y":368,"len":145,"angle":0,"speed":"normal","shape":"bar"}
+  ]
+}

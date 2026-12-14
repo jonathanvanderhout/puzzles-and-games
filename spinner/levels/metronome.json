@@ -1,0 +1,12 @@
+{
+  "name": "Metronome",
+  "scene": {"preset":"bruce-trail","seed":912599547,"time":"dusk"},
+  "ball": {"x":450,"y":117},
+  "goal": {"x":450,"y":425},
+  "blocks": [
+    {"x":450,"y":135,"w":80,"h":14,"angle":0,"path":[{"x":120,"y":0}],"start":0,"loop":false,"speed":"slow"}
+  ],
+  "pendulums": [
+    {"x":330,"y":170,"len":170,"angle":2.5708,"r":22}
+  ]
+}

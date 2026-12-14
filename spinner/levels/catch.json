@@ -1,0 +1,26 @@
+{
+  "name": "Catch",
+  "size": {"w":1600,"h":990},
+  "scene": {"preset":"kings-forest","seed":1116268876,"time":"morning"},
+  "ball": {"x":130,"y":90},
+  "goal": {"x":230,"y":905,"path":[{"x":1160,"y":0}],"start":0.5,"loop":false,"speed":"normal"},
+  "ramps": [
+    {"x":325,"y":225,"len":515,"angle":0.4202,"surface":"normal"},
+    {"x":180,"y":702.5,"len":565,"angle":1.5708,"surface":"normal"},
+    {"x":1420,"y":642.5,"len":685,"angle":1.5708,"surface":"normal"}
+  ],
+  "springs": [
+    {"x":856,"y":670,"len":110,"angle":-0.41}
+  ],
+  "bumpers": [
+    {"x":1048,"y":491,"r":27},
+    {"x":791,"y":400,"r":31},
+    {"x":820,"y":584,"r":22},
+    {"x":868,"y":720,"r":25},
+    {"x":605,"y":506,"r":21},
+    {"x":985,"y":755,"r":26}
+  ],
+  "hazards": [
+    {"x":800,"y":972,"w":1220,"h":16,"angle":0}
+  ]
+}

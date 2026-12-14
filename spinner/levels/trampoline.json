@@ -1,0 +1,12 @@
+{
+  "name": "Trampoline",
+  "scene": {"preset":"lakeshore","seed":1348209126},
+  "ball": {"x":235,"y":35},
+  "goal": {"x":525,"y":157},
+  "spinners": [
+    {"x":395,"y":210,"len":180,"angle":0,"speed":"normal","shape":"bar"}
+  ],
+  "springs": [
+    {"x":240,"y":247,"len":145,"angle":0.18}
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "name": "Switchyard",
+  "scene": {"preset":"old-town","seed":1794698461,"time":"dusk"},
+  "ball": {"x":185,"y":40},
+  "goal": {"x":674,"y":350},
+  "spinners": [
+    {"x":202,"y":127,"len":190,"angle":0,"speed":"normal","shape":"bar"},
+    {"x":570,"y":270,"len":186,"angle":-0.12,"speed":"fast","shape":"bar"}
+  ],
+  "blocks": [
+    {"x":363,"y":205,"w":130,"h":34,"angle":0,"path":[{"x":85,"y":20},{"x":85,"y":-55}],"start":0,"loop":false,"speed":"normal"}
+  ],
+  "ramps": [
+    {"x":705,"y":367,"len":131,"angle":0.15,"surface":"normal"}
+  ]
+}

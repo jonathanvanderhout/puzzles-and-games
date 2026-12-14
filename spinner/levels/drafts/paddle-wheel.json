@@ -1,0 +1,12 @@
+{
+  "name": "Paddle wheel",
+  "ball": {"x":70,"y":160},
+  "goal": {"x":690,"y":255},
+  "spinners": [
+    {"x":330,"y":300,"len":180,"angle":0.4,"speed":"normal","shape":"cross"}
+  ],
+  "ramps": [
+    {"x":145,"y":240,"len":242,"angle":0.5191,"surface":"normal"},
+    {"x":540,"y":235,"len":221,"angle":0.0907,"surface":"normal"}
+  ]
+}

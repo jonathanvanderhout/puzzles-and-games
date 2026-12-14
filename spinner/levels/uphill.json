@@ -1,0 +1,12 @@
+{
+  "name": "Uphill",
+  "scene": {"preset":"dundas-peak","seed":786557987,"time":"dusk"},
+  "ball": {"x":280,"y":297},
+  "goal": {"x":624,"y":208},
+  "blocks": [
+    {"x":222,"y":315,"w":56,"h":68,"angle":-0.29,"path":[{"x":358,"y":-107}],"start":0,"loop":false,"speed":"normal"}
+  ],
+  "ramps": [
+    {"x":440,"y":292,"len":476,"angle":-0.29,"surface":"normal"}
+  ]
+}

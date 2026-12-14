@@ -1,0 +1,11 @@
+{
+  "name": "Switchback",
+  "scene": {"preset":"cootes-paradise","seed":1461429502,"time":"golden"},
+  "ball": {"x":310,"y":45},
+  "goal": {"x":290,"y":389},
+  "spinners": [
+    {"x":348,"y":137,"len":230,"angle":0,"speed":"normal","shape":"bar"},
+    {"x":488,"y":245,"len":232,"angle":0,"speed":"normal","shape":"bar"},
+    {"x":372,"y":340,"len":205,"angle":0,"speed":"normal","shape":"bar"}
+  ]
+}

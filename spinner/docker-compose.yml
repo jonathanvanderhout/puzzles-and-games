@@ -1,0 +1,27 @@
+# One container on port 5007, behind the same nginx setup as Slang:
+# proxy_pass http://host.docker.internal:5007 with
+#   proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+# because TRUST_PROXY=1 makes the per-IP rate limiter read that header.
+# The port is published (not network_mode: host) so bridge traffic from the
+# nginx container gets in.
+#
+# The SQLite db is a bind mount: ./data/spinner.db on the host. So are the
+# live official levels: ./data/levels (seeded from the image on first start;
+# back them up with the db).
+#
+# ADMIN_IDS: player ids (comma-separated) allowed to publish official levels
+# and set the daily schedule from the site. Your id is on your You page. Put
+# it in a .env file next to this one: ADMIN_IDS=1,7
+services:
+  spinner:
+    build: .
+    image: spinner
+    ports:
+      - "5007:5007"
+    restart: unless-stopped
+    environment:
+      PORT: "5007"
+      TRUST_PROXY: "1"
+      ADMIN_IDS: ${ADMIN_IDS:-}
+    volumes:
+      - ./data:/app/data

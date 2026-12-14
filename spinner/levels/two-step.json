@@ -1,0 +1,12 @@
+{
+  "name": "Two-step",
+  "scene": {"preset":"bruce-trail","seed":176512798,"time":"golden"},
+  "ball": {"x":200,"y":283},
+  "goal": {"x":760,"y":150},
+  "spinners": [
+    {"x":250,"y":300,"len":240,"angle":0,"speed":"normal","shape":"bar"}
+  ],
+  "flippers": [
+    {"x":400,"y":380,"len":146,"angle":-0.7217,"swing":1,"speed":"fast","at":1}
+  ]
+}

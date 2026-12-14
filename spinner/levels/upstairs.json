@@ -1,0 +1,13 @@
+{
+  "name": "Upstairs",
+  "scene": {"preset":"cootes-paradise","seed":161287438,"time":"golden"},
+  "ball": {"x":120,"y":80},
+  "goal": {"x":800,"y":205},
+  "flippers": [
+    {"x":360,"y":330,"len":126,"angle":-0.6782,"swing":1,"speed":"normal","at":1}
+  ],
+  "ramps": [
+    {"x":205,"y":170,"len":262,"angle":0.3097,"surface":"normal"},
+    {"x":670,"y":190,"len":221,"angle":0.0907,"surface":"normal"}
+  ]
+}

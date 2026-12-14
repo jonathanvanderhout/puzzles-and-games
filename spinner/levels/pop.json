@@ -1,0 +1,12 @@
+{
+  "name": "Pop",
+  "scene": {"preset":"falls","seed":1362321360},
+  "ball": {"x":312,"y":40},
+  "goal": {"x":380,"y":420},
+  "spinners": [
+    {"x":580,"y":300,"len":240,"angle":0,"speed":"normal","shape":"bar"}
+  ],
+  "bumpers": [
+    {"x":300,"y":200,"r":24}
+  ]
+}

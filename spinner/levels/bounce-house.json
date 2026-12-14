@@ -1,0 +1,13 @@
+{
+  "name": "Bounce house",
+  "scene": {"preset":"old-town","seed":1438157140,"time":"morning"},
+  "ball": {"x":385,"y":60},
+  "goal": {"x":780,"y":380},
+  "spinners": [
+    {"x":420,"y":150,"len":200,"angle":0,"speed":"normal","shape":"bar"}
+  ],
+  "ramps": [
+    {"x":330,"y":415,"len":541,"angle":0.0555,"surface":"rubber"},
+    {"x":620,"y":350,"len":180,"angle":1.5708,"surface":"normal"}
+  ]
+}
