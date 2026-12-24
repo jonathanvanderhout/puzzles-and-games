@@ -65,7 +65,10 @@ else (Open…, New, Edit) can be undone with Ctrl+Z.
 - **Shape**: drag the handles. For a ramp, conveyor or spring, dragging one
   end leaves the other where it is. Spinners and seesaws stretch about their
   pivot. Blocks, wind and hazards have two corner handles, each resizing with
-  the opposite corner held still. For a route
+  the opposite corner held still. *Free corners* turns a block into any
+  four-sided shape: each of its four corner handles then moves on its own
+  (concave is fine; a drag that would make edges cross is ignored), and
+  *Make rectangle* turns it back into the box that fits. For a route
   they are the gold waypoints, plus a diamond for where the piece
   starts. A flipper has a solid arm where it starts and a faint arm at its
   other stop; its swing can be anything from 15° to 350°. *Add bend* adds a
